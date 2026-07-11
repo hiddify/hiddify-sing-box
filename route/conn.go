@@ -16,7 +16,6 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/dialer"
-	"github.com/sagernet/sing-box/common/sniff"
 	"github.com/sagernet/sing-box/common/tlsfragment"
 	"github.com/sagernet/sing-box/common/tlsspoof"
 	"github.com/sagernet/sing-box/common/urltest"
@@ -129,6 +128,9 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
 		var dialerString string
 		if outbound, isOutbound := this.(adapter.Outbound); isOutbound {
 			dialerString = " using outbound/" + outbound.Type() + "[" + outbound.Tag() + "]"
+			if outbound.Type() == C.TypeBalancer {
+				dialerString += "[" + metadata.GetRealOutbound() + "]"
+			}
 		}
 		err = E.Cause(err, "open connection to ", remoteString, dialerString)
 		m.deleteURLTestHistory(metadata.OutboundChain, err)
@@ -160,24 +162,11 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
 	if metadata.TLSFragment || metadata.TLSRecordFragment {
 		remoteConn = tf.NewConn(remoteConn, ctx, metadata.TLSFragment, metadata.TLSRecordFragment, metadata.TLSFragmentFallbackDelay)
 	}
-	if metadata.TLSSpoof != "" {
-		spoofConn, spoofErr := tlsspoof.NewConn(remoteConn, metadata.TLSSpoofMethod, metadata.TLSSpoof)
-		if spoofErr != nil {
-			spoofErr = E.Cause(spoofErr, "tls_spoof setup")
-			remoteConn.Close()
-			N.CloseOnHandshakeFailure(conn, onClose, spoofErr)
-			m.logger.ErrorContext(ctx, spoofErr)
-			return
-		}
-		remoteConn = spoofConn
-	}
 	var done atomic.Bool
-	if closed, _ := m.kickWriteHandshake(ctx, remoteConn, conn, false, true, &done, onClose); closed {
+	if m.kickWriteHandshake(ctx, conn, remoteConn, false, &done, onClose) {
 		return
 	}
-	waitPayload := !sniff.Skip(&metadata) && !E.IsTimeout(metadata.SniffError)
-	closed, sourceEOF := m.kickWriteHandshake(ctx, conn, remoteConn, waitPayload, false, &done, onClose)
-	if closed {
+	if m.kickWriteHandshake(ctx, remoteConn, conn, true, &done, onClose) {
 		return
 	}
 	if sourceEOF {
@@ -214,6 +203,9 @@ func (m *ConnectionManager) NewPacketConnection(ctx context.Context, this N.Dial
 			var dialerString string
 			if outbound, isOutbound := this.(adapter.Outbound); isOutbound {
 				dialerString = " using outbound/" + outbound.Type() + "[" + outbound.Tag() + "]"
+				if outbound.Type() == C.TypeBalancer {
+					dialerString += "[" + metadata.GetRealOutbound() + "]"
+				}
 			}
 			err = E.Cause(err, "open packet connection to ", remoteString, dialerString)
 			m.deleteURLTestHistory(metadata.OutboundChain, err)
@@ -240,6 +232,9 @@ func (m *ConnectionManager) NewPacketConnection(ctx context.Context, this N.Dial
 			var dialerString string
 			if outbound, isOutbound := this.(adapter.Outbound); isOutbound {
 				dialerString = " using outbound/" + outbound.Type() + "[" + outbound.Tag() + "]"
+				if outbound.Type() == C.TypeBalancer {
+					dialerString += "[" + metadata.GetRealOutbound() + "]"
+				}
 			}
 			err = E.Cause(err, "listen packet connection", dialerString)
 			m.deleteURLTestHistory(metadata.OutboundChain, err)
@@ -350,7 +345,7 @@ func (m *ConnectionManager) finishConnectionCopy(ctx context.Context, source net
 	if !direction {
 		if err == nil {
 			m.logger.DebugContext(ctx, "connection upload finished")
-		} else if !E.IsClosedOrCanceled(err) {
+		} else if !E.IsClosedOrCanceled(err) && !strings.Contains(err.Error(), "NO_ERROR") {
 			m.logger.ErrorContext(ctx, "connection upload closed: ", err)
 		} else {
 			m.logger.TraceContext(ctx, "connection upload closed")
@@ -358,7 +353,7 @@ func (m *ConnectionManager) finishConnectionCopy(ctx context.Context, source net
 	} else {
 		if err == nil {
 			m.logger.DebugContext(ctx, "connection download finished")
-		} else if !E.IsClosedOrCanceled(err) {
+		} else if !E.IsClosedOrCanceled(err) && !strings.Contains(err.Error(), "NO_ERROR") && !strings.Contains(err.Error(), "response body closed") {
 			m.logger.ErrorContext(ctx, "connection download closed: ", err)
 		} else {
 			m.logger.TraceContext(ctx, "connection download closed")
@@ -366,44 +361,27 @@ func (m *ConnectionManager) finishConnectionCopy(ctx context.Context, source net
 	}
 }
 
-func (m *ConnectionManager) kickWriteHandshake(ctx context.Context, source net.Conn, destination net.Conn, waitPayload bool, direction bool, done *atomic.Bool, onClose N.CloseHandlerFunc) (bool, bool) {
+func (m *ConnectionManager) kickWriteHandshake(ctx context.Context, source net.Conn, destination net.Conn, direction bool, done *atomic.Bool, onClose N.CloseHandlerFunc) bool {
 	if !N.NeedHandshakeForWrite(destination) {
 		return false, false
 	}
 	sourceReader, readCounters := N.UnwrapCountReader(source, nil)
 	destinationWriter, writeCounters := N.UnwrapCountWriter(destination, nil)
 	var (
-		payload   *buf.Buffer
-		sourceEOF bool
-		err       error
+		cachedBuffer *buf.Buffer
+		wrotePayload bool
 	)
+	sourceReader, readCounters := N.UnwrapCountReader(source, nil)
+	destinationWriter, writeCounters := N.UnwrapCountWriter(destination, nil)
 	if cachedReader, ok := sourceReader.(N.CachedReader); ok {
-		payload = cachedReader.ReadCached()
+		cachedBuffer = cachedReader.ReadCached()
 	}
-	if payload == nil && waitPayload && source.SetReadDeadline(time.Now().Add(C.ReadPayloadTimeout)) == nil {
-		sourceReader, readCounters = N.UnwrapCountReader(source, nil)
-		payload = buf.NewPacket()
-		_, err = payload.ReadOnceFrom(sourceReader)
-		_ = source.SetReadDeadline(time.Time{})
-		if errors.Is(err, io.EOF) {
-			sourceEOF = true
-			err = nil
-		} else if E.IsTimeout(err) {
-			err = nil
-		} else if err != nil {
-			err = E.Cause(err, "read payload")
-		}
-		if err != nil || payload.IsEmpty() {
-			payload.Release()
-			payload = nil
-		}
-	}
-	switch {
-	case err != nil:
-	case payload != nil:
-		dataLen := payload.Len()
-		_, err = destinationWriter.Write(payload.Bytes())
-		payload.Release()
+	var err error
+	if cachedBuffer != nil {
+		wrotePayload = true
+		dataLen := cachedBuffer.Len()
+		_, err = destinationWriter.Write(cachedBuffer.Bytes())
+		cachedBuffer.Release()
 		if err == nil {
 			for _, counter := range readCounters {
 				counter(int64(dataLen))
@@ -411,15 +389,17 @@ func (m *ConnectionManager) kickWriteHandshake(ctx context.Context, source net.C
 			for _, counter := range writeCounters {
 				counter(int64(dataLen))
 			}
-			return false, sourceEOF
 		}
-	default:
+	} else {
 		_ = destination.SetWriteDeadline(time.Now().Add(C.ReadPayloadTimeout))
 		_, err = destinationWriter.Write(nil)
 		_ = destination.SetWriteDeadline(time.Time{})
-		if err == nil || E.IsMulti(err, os.ErrInvalid, context.DeadlineExceeded, io.EOF) || E.IsTimeout(err) {
-			return false, sourceEOF
-		}
+	}
+	if err == nil {
+		return false
+	}
+	if !wrotePayload && (E.IsMulti(err, os.ErrInvalid, context.DeadlineExceeded, io.EOF) || E.IsTimeout(err)) {
+		return false
 	}
 	if !done.Swap(true) {
 		if onClose != nil {
