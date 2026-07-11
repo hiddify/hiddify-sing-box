@@ -1,6 +1,9 @@
 package endpoint
 
-import "github.com/sagernet/sing-box/option"
+import (
+	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/option"
+)
 
 type Adapter struct {
 	endpointType string
@@ -42,5 +45,10 @@ func (a *Adapter) Dependencies() []string {
 	return a.dependencies
 }
 
-func (a *Adapter) IsEndpoint() {
+func (a *Adapter) DisplayType() string {
+	return C.ProxyDisplayName(a.Type())
+}
+
+func (a *Adapter) IsReady() bool {
+	return true
 }
