@@ -19,6 +19,11 @@ import (
 
 var _ conn.Bind = (*ClientBind)(nil)
 
+const (
+	clientBindPausePollInterval = 100 * time.Millisecond
+	clientBindRetryInterval     = time.Second
+)
+
 type ClientBind struct {
 	ctx                 context.Context
 	logger              logger.Logger
@@ -47,42 +52,61 @@ func NewClientBind(ctx context.Context, logger logger.Logger, dialer N.Dialer, d
 }
 
 func (c *ClientBind) connect() (*wireConn, error) {
-	serverConn := c.conn.Load()
-	if serverConn != nil {
-		select {
-		case <-serverConn.done:
-		default:
-			return serverConn, nil
-		}
-	}
 	c.connAccess.Lock()
-	defer c.connAccess.Unlock()
-	select {
-	case <-c.done:
+	bindCtx := c.bindCtx
+	done := c.done
+	if isDone(done) {
+		c.connAccess.Unlock()
 		return nil, net.ErrClosed
-	default:
 	}
-	serverConn = c.conn.Load()
-	if serverConn != nil {
-		select {
-		case <-serverConn.done:
-		default:
-			return serverConn, nil
+	serverConn := c.conn
+	if serverConn != nil && !isDone(serverConn.done) {
+		c.connAccess.Unlock()
+		return serverConn, nil
+	}
+	c.connAccess.Unlock()
+
+	var (
+		udpConn net.PacketConn
+		err     error
+	)
+	if c.isConnect {
+		var conn net.Conn
+		conn, err = c.dialer.DialContext(bindCtx, N.NetworkUDP, M.SocksaddrFromNetIP(c.connectAddr))
+		if err == nil {
+			udpConn = bufio.NewUnbindPacketConn(conn)
 		}
+	} else {
+		udpConn, err = c.dialer.ListenPacket(bindCtx, M.Socksaddr{Addr: netip.IPv4Unspecified()})
 	}
-	udpConn, err := c.dialer.ListenPacket(c.bindCtx, c.destination)
 	if err != nil {
 		return nil, err
 	}
 	serverConn = &wireConn{
-		PacketConn: bufio.NewPacketConn(udpConn),
+		PacketConn: udpConn,
 		done:       make(chan struct{}),
 	}
-	c.conn.Store(serverConn)
+
+	c.connAccess.Lock()
+	if done != c.done || isDone(done) {
+		c.connAccess.Unlock()
+		_ = serverConn.Close()
+		return nil, net.ErrClosed
+	}
+	if c.conn != nil && !isDone(c.conn.done) {
+		currentConn := c.conn
+		c.connAccess.Unlock()
+		_ = serverConn.Close()
+		return currentConn, nil
+	}
+	c.conn = serverConn
+	c.connAccess.Unlock()
 	return serverConn, nil
 }
 
 func (c *ClientBind) Open(port uint16) (fns []conn.ReceiveFunc, actualPort uint16, err error) {
+	c.connAccess.Lock()
+	defer c.connAccess.Unlock()
 	select {
 	case <-c.ctx.Done():
 		return nil, 0, c.ctx.Err()
@@ -97,36 +121,24 @@ func (c *ClientBind) Open(port uint16) (fns []conn.ReceiveFunc, actualPort uint1
 func (c *ClientBind) receive(slab []byte, packets []conn.ReceivedPacket) (int, error) {
 	udpConn, err := c.connect()
 	if err != nil {
-		select {
-		case <-c.done:
-			return 0, net.ErrClosed
-		default:
+		if isDone(c.done) {
+			return
 		}
 		c.logger.Error(E.Cause(err, "connect to server"))
-		select {
-		case <-c.done:
-			return 0, net.ErrClosed
-		case <-time.After(time.Second):
+		err = nil
+		if !c.waitAfterFailure() {
+			return
 		}
 		return 0, nil
 	}
 	n, addr, err := udpConn.ReadFrom(slab)
 	if err != nil {
-		select {
-		case <-c.done:
-			return 0, net.ErrClosed
-		default:
+		udpConn.Close()
+		if !isDone(c.done) {
+			c.logger.Error(E.Cause(err, "read packet"))
 		}
-		if udpConn.Close() != nil {
-			return 0, nil
-		}
-		c.logger.Error(E.Cause(err, "read packet"))
-		select {
-		case <-c.done:
-			return 0, net.ErrClosed
-		case <-time.After(time.Second):
-		}
-		return 0, nil
+		err = nil
+		return
 	}
 	source := M.SocksaddrFromNet(addr).Unwrap().AddrPort()
 	if n > 3 {
@@ -145,17 +157,21 @@ func (c *ClientBind) receive(slab []byte, packets []conn.ReceivedPacket) (int, e
 }
 
 func (c *ClientBind) Close() error {
+	c.connAccess.Lock()
 	select {
 	case <-c.done:
 	default:
 		close(c.done)
 	}
-	if c.bindDone != nil {
-		c.bindDone()
+	bindDone := c.bindDone
+	c.bindDone = nil
+	serverConn := c.conn
+	c.conn = nil
+	c.connAccess.Unlock()
+	if bindDone != nil {
+		bindDone()
 	}
-	c.connAccess.Lock()
-	defer c.connAccess.Unlock()
-	common.Close(common.PtrOrNil(c.conn.Load()))
+	common.Close(common.PtrOrNil(serverConn))
 	return nil
 }
 
@@ -193,7 +209,9 @@ func (c *ClientBind) SendWithoutModify(bufs [][]byte, ep conn.Endpoint, offset i
 func (c *ClientBind) Send(bufs [][]byte, ep conn.Endpoint, offset int) error {
 	udpConn, err := c.connect()
 	if err != nil {
-		time.Sleep(time.Second)
+		if !c.waitAfterFailure() {
+			return err
+		}
 		return err
 	}
 	destination := netip.AddrPort(ep.(remoteEndpoint))
@@ -237,6 +255,44 @@ func (c *ClientBind) SetReservedForEndpoint(destination netip.AddrPort, reserved
 	c.reservedAccess.Lock()
 	c.reservedForEndpoint[netip.AddrPortFrom(destination.Addr().Unmap(), destination.Port())] = reserved
 	c.reservedAccess.Unlock()
+}
+
+func (c *ClientBind) waitActive() bool {
+	for c.pauseManager != nil && c.pauseManager.IsPaused() {
+		if !c.waitDelay(clientBindPausePollInterval) {
+			return false
+		}
+	}
+	return !isDone(c.done)
+}
+
+func (c *ClientBind) waitAfterFailure() bool {
+	if c.pauseManager != nil && c.pauseManager.IsPaused() {
+		return c.waitActive()
+	}
+	return c.waitDelay(clientBindRetryInterval)
+}
+
+func (c *ClientBind) waitDelay(delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-c.done:
+		return false
+	case <-c.ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func isDone(done <-chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	default:
+		return false
+	}
 }
 
 type wireConn struct {
