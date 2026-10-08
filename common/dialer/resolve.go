@@ -3,8 +3,6 @@ package dialer
 import (
 	"context"
 	"net"
-	"net/netip"
-	"sync"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -30,19 +28,24 @@ type ResolveDialer interface {
 }
 
 type resolveDialer struct {
-	transport     adapter.DNSTransportManager
-	router        adapter.DNSRouter
-	dialer        N.Dialer
-	parallel      bool
-	server        string
-	initOnce      sync.Once
-	initErr       error
+	transport adapter.DNSTransportManager
+	router    adapter.DNSRouter
+	dialer    N.Dialer
+	parallel  bool
+	server    string
+	// H: resolve the manager's default server on each use instead of keeping the one current at
+	// creation (hot reload replaces servers)
+	defaultServer bool
 	queryOptions  adapter.DNSQueryOptions
 	fallbackDelay time.Duration
 }
 
 func NewResolveDialer(ctx context.Context, dialer N.Dialer, parallel bool, server string, queryOptions adapter.DNSQueryOptions, fallbackDelay time.Duration) ResolveDialer {
-	if parallelDialer, isParallel := dialer.(ParallelNetworkDialer); isParallel {
+	return newResolveDialer(ctx, dialer, parallel, server, false, queryOptions, fallbackDelay)
+}
+
+func newResolveDialer(ctx context.Context, dialer N.Dialer, parallel bool, server string, defaultServer bool, queryOptions adapter.DNSQueryOptions, fallbackDelay time.Duration) ResolveDialer {
+	if parallelDialer, isParallel := dialer.(ParallelInterfaceDialer); isParallel {
 		return &resolveParallelNetworkDialer{
 			resolveDialer{
 				transport:     service.FromContext[adapter.DNSTransportManager](ctx),
@@ -50,6 +53,7 @@ func NewResolveDialer(ctx context.Context, dialer N.Dialer, parallel bool, serve
 				dialer:        dialer,
 				parallel:      parallel,
 				server:        server,
+				defaultServer: defaultServer,
 				queryOptions:  queryOptions,
 				fallbackDelay: fallbackDelay,
 			},
@@ -62,6 +66,7 @@ func NewResolveDialer(ctx context.Context, dialer N.Dialer, parallel bool, serve
 		dialer:        dialer,
 		parallel:      parallel,
 		server:        server,
+		defaultServer: defaultServer,
 		queryOptions:  queryOptions,
 		fallbackDelay: fallbackDelay,
 	}
@@ -72,25 +77,24 @@ type resolveParallelNetworkDialer struct {
 	dialer ParallelNetworkDialer
 }
 
-func (d *resolveDialer) initialize() error {
-	d.initOnce.Do(d.initServer)
-	return d.initErr
-}
-
-func (d *resolveDialer) initServer() {
-	if d.server == "" {
-		return
+// currentQueryOptions returns the query options with the server currently registered under the
+// configured tag (or the current default server). //H
+func (d *resolveDialer) currentQueryOptions() (adapter.DNSQueryOptions, error) {
+	options := d.queryOptions
+	if d.server != "" {
+		transport, loaded := d.transport.Transport(d.server)
+		if !loaded {
+			return options, E.New("domain resolver not found: " + d.server)
+		}
+		options.Transport = transport
+	} else if d.defaultServer {
+		options.Transport = d.transport.Default()
 	}
-	transport, loaded := d.transport.Transport(d.server)
-	if !loaded {
-		d.initErr = E.New("domain resolver not found: " + d.server)
-		return
-	}
-	d.queryOptions.Transport = transport
+	return options, nil
 }
 
 func (d *resolveDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
-	err := d.initialize()
+	queryOptions, err := d.currentQueryOptions()
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +102,7 @@ func (d *resolveDialer) DialContext(ctx context.Context, network string, destina
 		return d.dialer.DialContext(ctx, network, destination)
 	}
 	ctx = log.ContextWithOverrideLevel(ctx, log.LevelDebug)
-	addresses, err := d.router.Lookup(ctx, destination.Fqdn, d.queryOptions)
+	addresses, err := d.router.Lookup(ctx, destination.Fqdn, queryOptions)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +114,7 @@ func (d *resolveDialer) DialContext(ctx context.Context, network string, destina
 }
 
 func (d *resolveDialer) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
-	conn, destinationAddress, err := d.ListenPacketWithDestination(ctx, destination)
+	queryOptions, err := d.currentQueryOptions()
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +134,7 @@ func (d *resolveDialer) ListenPacketWithDestination(ctx context.Context, destina
 		return conn, netip.Addr{}, err
 	}
 	ctx = log.ContextWithOverrideLevel(ctx, log.LevelDebug)
-	addresses, err := d.router.Lookup(ctx, destination.Fqdn, d.queryOptions)
+	addresses, err := d.router.Lookup(ctx, destination.Fqdn, queryOptions)
 	if err != nil {
 		return nil, netip.Addr{}, err
 	}
@@ -138,35 +142,49 @@ func (d *resolveDialer) ListenPacketWithDestination(ctx context.Context, destina
 }
 
 func (d *resolveDialer) QueryOptions() adapter.DNSQueryOptions {
-	return d.queryOptions
+	queryOptions, _ := d.currentQueryOptions()
+	return queryOptions
 }
 
 func (d *resolveDialer) Upstream() any {
 	return d.dialer
 }
 
-func (d *resolveParallelNetworkDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
-	if destination.IsDomain() {
-		return d.DialParallelNetwork(ctx, network, destination, nil, nil, 0)
-	}
-	err := d.initialize()
+func (d *resolveParallelNetworkDialer) DialParallelInterface(ctx context.Context, network string, destination M.Socksaddr, strategy *C.NetworkStrategy, interfaceType []C.InterfaceType, fallbackInterfaceType []C.InterfaceType, fallbackDelay time.Duration) (net.Conn, error) {
+	queryOptions, err := d.currentQueryOptions()
 	if err != nil {
 		return nil, err
 	}
-	return d.dialer.DialContext(ctx, network, destination)
+	if !destination.IsDomain() {
+		return d.dialer.DialContext(ctx, network, destination)
+	}
+	ctx = log.ContextWithOverrideLevel(ctx, log.LevelDebug)
+	addresses, err := d.router.Lookup(ctx, destination.Fqdn, queryOptions)
+	if err != nil {
+		return nil, err
+	}
+	if fallbackDelay == 0 {
+		fallbackDelay = d.fallbackDelay
+	}
+	if d.parallel {
+		return DialParallelNetwork(ctx, d.dialer, network, destination, addresses, addresses[0].Is6(), strategy, interfaceType, fallbackInterfaceType, fallbackDelay)
+	} else {
+		return DialSerialNetwork(ctx, d.dialer, network, destination, addresses, strategy, interfaceType, fallbackInterfaceType, fallbackDelay)
+	}
 }
 
-func (d *resolveParallelNetworkDialer) DialParallelNetwork(ctx context.Context, network string, destination M.Socksaddr, destinationAddresses []netip.Addr, strategy *C.NetworkStrategy, fallbackDelay time.Duration) (net.Conn, error) {
-	err := d.initialize()
+func (d *resolveParallelNetworkDialer) ListenSerialInterfacePacket(ctx context.Context, destination M.Socksaddr, strategy *C.NetworkStrategy, interfaceType []C.InterfaceType, fallbackInterfaceType []C.InterfaceType, fallbackDelay time.Duration) (net.PacketConn, error) {
+	queryOptions, err := d.currentQueryOptions()
 	if err != nil {
 		return nil, err
 	}
-	if len(destinationAddresses) == 0 && destination.IsDomain() {
-		ctx = log.ContextWithOverrideLevel(ctx, log.LevelDebug)
-		destinationAddresses, err = d.router.Lookup(ctx, destination.Fqdn, d.queryOptions)
-		if err != nil {
-			return nil, err
-		}
+	if !destination.IsDomain() {
+		return d.dialer.ListenPacket(ctx, destination)
+	}
+	ctx = log.ContextWithOverrideLevel(ctx, log.LevelDebug)
+	addresses, err := d.router.Lookup(ctx, destination.Fqdn, queryOptions)
+	if err != nil {
+		return nil, err
 	}
 	if fallbackDelay == 0 {
 		fallbackDelay = d.fallbackDelay
@@ -185,17 +203,11 @@ func (d *resolveParallelNetworkDialer) DialParallelNetwork(ctx context.Context, 
 	return nil, E.Errors(errors...)
 }
 
-func (d *resolveParallelNetworkDialer) ListenSerialNetworkPacket(ctx context.Context, destination M.Socksaddr, destinationAddresses []netip.Addr, strategy *C.NetworkStrategy) (net.PacketConn, netip.Addr, error) {
-	err := d.initialize()
-	if err != nil {
-		return nil, netip.Addr{}, err
-	}
-	if len(destinationAddresses) == 0 && destination.IsDomain() {
-		ctx = log.ContextWithOverrideLevel(ctx, log.LevelDebug)
-		destinationAddresses, err = d.router.Lookup(ctx, destination.Fqdn, d.queryOptions)
-		if err != nil {
-			return nil, netip.Addr{}, err
-		}
-	}
-	return d.dialer.ListenSerialNetworkPacket(ctx, destination, destinationAddresses, strategy)
+func (d *resolveParallelNetworkDialer) QueryOptions() adapter.DNSQueryOptions {
+	queryOptions, _ := d.currentQueryOptions()
+	return queryOptions
+}
+
+func (d *resolveParallelNetworkDialer) Upstream() any {
+	return d.dialer
 }

@@ -4,10 +4,7 @@ import (
 	"context"
 	"os"
 	"runtime"
-	"runtime/debug"
-	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -29,31 +26,30 @@ import (
 var _ adapter.Router = (*Router)(nil)
 
 type Router struct {
-	ctx                          context.Context
-	logger                       log.ContextLogger
-	inbound                      adapter.InboundManager
-	outbound                     adapter.OutboundManager
-	dns                          adapter.DNSRouter
-	dnsTransport                 adapter.DNSTransportManager
-	connection                   adapter.ConnectionManager
-	network                      adapter.NetworkManager
-	httpClientManager            adapter.HTTPClientManager
-	rules                        []adapter.Rule
-	needFindProcess              bool
-	ruleSetNeedFindProcess       atomic.Bool
-	ruleSetNeedFindProcessAccess sync.Mutex
-	hasUpdatableRuleSet          bool
-	needFindNeighbor             bool
-	leaseFiles                   []string
-	ruleSets                     []adapter.RuleSet
-	ruleSetMap                   map[string]adapter.RuleSet
-	ruleSetUpdater               *R.RuleSetUpdater
-	processSearcher              process.Searcher
-	processCache                 *freelru.Cache[processCacheKey, processCacheEntry]
-	neighborResolver             adapter.NeighborResolver
-	pauseManager                 pause.Manager
-	trackers                     []adapter.ConnectionTracker
-	platformInterface            adapter.PlatformInterface
+	ctx               context.Context
+	logger            log.ContextLogger
+	inbound           adapter.InboundManager
+	outbound          adapter.OutboundManager
+	dns               adapter.DNSRouter
+	dnsTransport      adapter.DNSTransportManager
+	connection        adapter.ConnectionManager
+	network           adapter.NetworkManager
+	httpClientManager adapter.HTTPClientManager
+	rules             []adapter.Rule
+	rulesAccess       sync.RWMutex      // H: rules and rule-sets are replaced by hot reload
+	ruleSetContents   map[string][]byte // H: options of each rule-set, to reuse unchanged ones
+	needFindProcess   bool
+	needFindNeighbor  bool
+	leaseFiles        []string
+	ruleSets          []adapter.RuleSet
+	ruleSetMap        map[string]adapter.RuleSet
+	ruleSetUpdater    *R.RuleSetUpdater
+	processSearcher   process.Searcher
+	processCache      *freelru.Cache[processCacheKey, processCacheEntry]
+	neighborResolver  adapter.NeighborResolver
+	pauseManager      pause.Manager
+	trackers          []adapter.ConnectionTracker
+	platformInterface adapter.PlatformInterface
 }
 
 func NewRouter(ctx context.Context, logFactory log.Factory, options option.RouteOptions, dnsOptions option.DNSOptions) *Router {
@@ -70,7 +66,8 @@ func NewRouter(ctx context.Context, logFactory log.Factory, options option.Route
 		httpClientManager: service.FromContext[adapter.HTTPClientManager](ctx),
 		rules:             make([]adapter.Rule, 0, len(options.Rules)),
 		ruleSetMap:        make(map[string]adapter.RuleSet),
-		needFindProcess:   hasRule(options.Rules, isProcessRule) || hasDNSRule(dnsOptions.Rules, isProcessDNSRule) || options.FindProcess || C.IsAndroid && platformInterface != nil,
+		ruleSetContents:   make(map[string][]byte),
+		needFindProcess:   hasRule(options.Rules, isProcessRule) || hasDNSRule(dnsOptions.Rules, isProcessDNSRule) || options.FindProcess,
 		needFindNeighbor:  hasRule(options.Rules, isNeighborRule) || hasDNSRule(dnsOptions.Rules, isNeighborDNSRule) || hasLocalNeighborDNSServer(dnsOptions.Servers) || options.FindNeighbor,
 		leaseFiles:        options.DHCPLeaseFiles,
 		pauseManager:      service.FromContext[pause.Manager](ctx),
@@ -101,34 +98,7 @@ func (r *Router) Initialize(rules []option.Rule, ruleSets []option.RuleSet) erro
 			}
 			r.ruleSets = append(r.ruleSets, ruleSet)
 			r.ruleSetMap[tag] = ruleSet
-			if options.Type != C.RuleSetTypeInline {
-				r.hasUpdatableRuleSet = true
-			}
-		}
-	}
-	return nil
-}
-
-func (r *Router) ValidateRuleActions() error {
-	for i, rule := range r.rules {
-		var outboundTag, serverTag string
-		switch action := rule.Action().(type) {
-		case *R.RuleActionRoute:
-			outboundTag = action.Outbound
-		case *R.RuleActionBypass:
-			outboundTag = action.Outbound
-		case *R.RuleActionResolve:
-			serverTag = action.Server
-		}
-		if outboundTag != "" {
-			if _, loaded := r.outbound.Outbound(outboundTag); !loaded {
-				return E.New("rule[", i, "]: outbound not found: ", outboundTag)
-			}
-		}
-		if serverTag != "" {
-			if _, loaded := r.dnsTransport.Transport(serverTag); !loaded {
-				return E.New("rule[", i, "]: DNS server not found: ", serverTag)
-			}
+			r.ruleSetContents[tag] = ruleSetContent(options)
 		}
 	}
 	return nil
@@ -216,31 +186,13 @@ func (r *Router) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 				r.updateRuleSetNeedFindProcess()
 			})
 		}
-		r.updateRuleSetNeedFindProcess()
-		if r.NeedFindProcess() || r.hasUpdatableRuleSet {
-			if r.platformInterface != nil && r.platformInterface.UsePlatformConnectionOwnerFinder() {
-				r.processSearcher = newPlatformSearcher(r.platformInterface)
-			} else {
-				monitor.Start("initialize process searcher")
-				searcher, err := process.NewSearcher(process.Config{
-					Logger:         r.logger,
-					PackageManager: r.network.PackageManager(),
-				})
-				monitor.Finish()
-				if err != nil {
-					if err != os.ErrInvalid {
-						r.logger.Warn(E.Cause(err, "create process searcher"))
-					}
-				} else {
-					r.processSearcher = searcher
-				}
-			}
+		if C.IsAndroid && r.platformInterface != nil {
+			needFindProcess = true
 		}
+		r.needFindProcess = needFindProcess
+		r.initProcessSearcher(monitor)
 		if r.processSearcher != nil {
 			scope.Add(r.processSearcher.Close)
-			processCache := common.Must1(freelru.New[processCacheKey, processCacheEntry](256, maphash.NewHasher[processCacheKey]().Hash32, true))
-			processCache.SetLifetime(200 * time.Millisecond)
-			r.processCache = processCache
 		}
 		for i, rule := range r.rules {
 			scope.Add(rule.Close)
@@ -266,11 +218,15 @@ func (r *Router) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 }
 
 func (r *Router) RuleSet(tag string) (adapter.RuleSet, bool) {
+	r.rulesAccess.RLock()
+	defer r.rulesAccess.RUnlock()
 	ruleSet, loaded := r.ruleSetMap[tag]
 	return ruleSet, loaded
 }
 
 func (r *Router) Rules() []adapter.Rule {
+	r.rulesAccess.RLock()
+	defer r.rulesAccess.RUnlock()
 	return r.rules
 }
 
@@ -306,5 +262,32 @@ func (r *Router) ResetNetwork() {
 	}
 	if r.processSearcher != nil {
 		r.processSearcher.ResetCache()
+	}
+}
+
+func (r *Router) initProcessSearcher(monitor *taskmonitor.Monitor) {
+	if r.needFindProcess && r.processSearcher == nil {
+		if r.platformInterface != nil && r.platformInterface.UsePlatformConnectionOwnerFinder() {
+			r.processSearcher = newPlatformSearcher(r.platformInterface)
+		} else {
+			monitor.Start("initialize process searcher")
+			searcher, err := process.NewSearcher(process.Config{
+				Logger:         r.logger,
+				PackageManager: r.network.PackageManager(),
+			})
+			monitor.Finish()
+			if err != nil {
+				if err != os.ErrInvalid {
+					r.logger.Warn(E.Cause(err, "create process searcher"))
+				}
+			} else {
+				r.processSearcher = searcher
+			}
+		}
+	}
+	if r.processSearcher != nil && r.processCache == nil {
+		processCache := common.Must1(freelru.New[processCacheKey, processCacheEntry](256, maphash.NewHasher[processCacheKey]().Hash32, true))
+		processCache.SetLifetime(200 * time.Millisecond)
+		r.processCache = processCache
 	}
 }
