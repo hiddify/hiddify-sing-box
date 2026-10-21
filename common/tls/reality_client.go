@@ -132,6 +132,11 @@ func (e *RealityClientConfig) Client(conn net.Conn) (Conn, error) {
 	return ClientHandshake(context.Background(), conn, e)
 }
 
+// H: realityClientVersion is the Xray version reported to REALITY servers. Servers compare it
+// with their minClientVer (Xray v26.7 applied 26.3.27 when unset), so it follows Xray's latest
+// release instead of sing-box's old 1.8.1, which those servers reject.
+var realityClientVersion = [3]byte{26, 10, 17}
+
 func (e *RealityClientConfig) ClientHandshake(ctx context.Context, conn net.Conn) (aTLS.Conn, error) {
 	uConfig := e.uClient.config.Clone()
 	var nowTime time.Time
@@ -148,21 +153,47 @@ func (e *RealityClientConfig) ClientHandshake(ctx context.Context, conn net.Conn
 	uConfig.InsecureSkipVerify = true
 	uConfig.SessionTicketsDisabled = true
 	uConfig.VerifyPeerCertificate = verifier.VerifyPeerCertificate
-	uConn := utls.UClient(conn, uConfig, e.uClient.id)
-	verifier.UConn = uConn
-	err := uConn.BuildHandshakeState()
+	// H: the fingerprint is changed to pass both older and v26.10+ Xray servers (see
+	// realityClientHelloSpec). The auth key comes from the X25519 share (KeyShareKeys.Ecdhe),
+	// which REALITY servers check first, as Xray's own client does.
+	spec, err := realityClientHelloSpec(e.uClient.id, uConfig)
 	if err != nil {
 		return nil, err
+	}
+	uConn := utls.UClient(conn, uConfig, utls.HelloCustom)
+	verifier.UConn = uConn
+	err = uConn.ApplyPreset(spec)
+	if err != nil {
+		return nil, err
+	}
+	err = uConn.BuildHandshakeState()
+	if err != nil {
+		return nil, err
+	}
+
+	if len(uConfig.NextProtos) > 0 {
+		for _, extension := range uConn.Extensions {
+			if alpnExtension, isALPN := extension.(*utls.ALPNExtension); isALPN {
+				alpnExtension.AlpnProtocols = uConfig.NextProtos
+				break
+			}
+		}
 	}
 
 	hello := uConn.HandshakeState.Hello
 	hello.SessionId = make([]byte, 32)
 	copy(hello.Raw[39:], hello.SessionId)
 
-	hello.SessionId[0] = 1
-	hello.SessionId[1] = 8
-	hello.SessionId[2] = 2
-	binary.BigEndian.PutUint32(hello.SessionId[4:], uint32(nowTime.Unix()))
+	var nowTime time.Time
+	if uConfig.Time != nil {
+		nowTime = uConfig.Time()
+	} else {
+		nowTime = time.Now()
+	}
+	binary.BigEndian.PutUint64(hello.SessionId, uint64(nowTime.Unix()))
+
+	copy(hello.SessionId[:3], realityClientVersion[:]) //H
+	binary.BigEndian.PutUint32(hello.SessionId[4:], uint32(time.Now().Unix()))
 	copy(hello.SessionId[8:], e.shortID[:])
 	if debug.Enabled {
 		fmt.Printf("REALITY hello.sessionId[:16]: %v\n", hello.SessionId[:16])
