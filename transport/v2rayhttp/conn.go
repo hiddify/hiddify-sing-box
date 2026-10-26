@@ -240,14 +240,7 @@ type ServerHTTPConn struct {
 }
 
 func (c *ServerHTTPConn) Write(b []byte) (n int, err error) {
-	c.writeAccess.Lock()
-	if c.serverClosed {
-		c.writeAccess.Unlock()
-		return 0, net.ErrClosed
-	}
-	c.writing = true
-	c.writeAccess.Unlock()
-	n, err = c.writer.Write(b)
+	n, err = c.HTTP2Conn.Write(b) //H: wraps HTTP/2 stream errors and maps closes, as on the client
 	if err == nil {
 		err = c.Controller.Flush()
 	}
