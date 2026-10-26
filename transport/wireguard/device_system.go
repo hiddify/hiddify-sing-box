@@ -8,13 +8,10 @@ import (
 	"os"
 	"runtime"
 	"sync"
-	"sync/atomic"
 
 	"github.com/sagernet/sing-box/adapter"
-	"github.com/sagernet/sing-box/common/kernelports"
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common"
-	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/service"
@@ -28,7 +25,6 @@ type systemDevice struct {
 	options      DeviceOptions
 	dialer       N.Dialer
 	device       tun.Tun
-	ports        atomic.Pointer[kernelports.Pool]
 	batchDevice  tun.LinuxTUN
 	readBuffers  [][]byte
 	readSizes    []int
@@ -68,15 +64,7 @@ func (w *systemDevice) Inet6Address() netip.Addr {
 	return w.inet6Address
 }
 
-func (w *systemDevice) SetDevice(device *device.Device, peers []*device.Peer) {
-}
-
-func (w *systemDevice) UpstreamPort() any {
-	ports := w.ports.Load()
-	if ports == nil {
-		return nil
-	}
-	return ports
+func (w *systemDevice) SetDevice(device *device.Device) {
 }
 
 func (w *systemDevice) Start() error {
@@ -114,12 +102,6 @@ func (w *systemDevice) Start() error {
 		tunInterface.Close()
 		return err
 	}
-	ports, err := kernelports.New()
-	if err != nil {
-		w.options.Logger.Warn(E.Cause(err, "reserve selector ports"))
-	} else {
-		w.ports.Store(ports)
-	}
 	w.options.Logger.Info("started at ", w.options.Name)
 	w.device = tunInterface
 	batchTUN, isBatchTUN := tunInterface.(tun.LinuxTUN)
@@ -134,11 +116,15 @@ func (w *systemDevice) File() *os.File {
 	return nil
 }
 
-func (w *systemDevice) Read(slab []byte, packets []wgTun.ReadPacket) (int, error) {
-	if w.batchDevice == nil {
-		n, err := w.device.Read(slab[wgTun.ReadPacketSpacing-tun.PacketOffset : len(slab)-wgTun.ReadPacketSpacing])
-		if err != nil {
-			return 0, err
+func (w *systemDevice) Read(bufs [][]byte, sizes []int, offset int) (count int, err error) {
+	if w.batchDevice != nil {
+		count, err = w.batchDevice.BatchRead(bufs, offset-tun.PacketOffset, sizes)
+	} else {
+		sizes[0], err = w.device.Read(bufs[0][offset-tun.PacketOffset:])
+		if err == nil {
+			count = 1
+		} else if errors.Is(err, tun.ErrTooManySegments) {
+			err = wgTun.ErrTooManySegments
 		}
 		if n < tun.PacketOffset {
 			return 0, io.ErrUnexpectedEOF
@@ -204,10 +190,6 @@ func (w *systemDevice) Close() error {
 		close(w.events)
 		if w.device != nil {
 			err = w.device.Close()
-		}
-		ports := w.ports.Load()
-		if ports != nil {
-			err = E.Errors(err, ports.Close())
 		}
 	})
 	return err
