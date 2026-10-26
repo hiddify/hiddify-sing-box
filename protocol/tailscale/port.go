@@ -52,7 +52,7 @@ func (t *Endpoint) JudgeFlow(network uint8, source netip.AddrPort, destination n
 		return adapter.JudgeHostFlow(t.ctx, t.network, t.logger, network, source, destination)
 	}
 	if t.started.Load() {
-		tsFilter := t.server.ExportLocalBackend().ExportFilter().Load()
+		tsFilter := t.wgEngine.GetFilter()
 		if tsFilter != nil {
 			var (
 				ipProto         ipproto.Proto
