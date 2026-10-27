@@ -14835,7 +14835,8 @@
           "enum": [
             "h2mux",
             "smux",
-            "yamux"
+            "yamux",
+            "rmux"
           ]
         },
         "max_connections": {
