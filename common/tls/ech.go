@@ -150,37 +150,29 @@ func (s *ECHClientConfig) ClientHandshake(ctx context.Context, conn net.Conn) (a
 	return tlsConn, nil
 }
 
-func (s *ECHClientConfig) handshakeConfig(ctx context.Context) (ECHCapableConfig, error) {
-	echConfigList, err := s.loadECHConfigList(ctx)
-	if err != nil {
+func (s *ECHClientConfig) fetchAndHandshake(ctx context.Context, conn net.Conn) (aTLS.Conn, error) {
+	if err := s.FetchConfig(ctx); err != nil {
 		return nil, err
 	}
-	tlsConfig := s.ECHCapableConfig.Clone().(ECHCapableConfig)
-	tlsConfig.SetECHConfigList(echConfigList)
-	return tlsConfig, nil
+	return s.Client(conn)
 }
 
-func (s *ECHClientConfig) echQueryServerName() string {
-	if s.queryServerName != "" {
-		return s.queryServerName
-	}
-	return s.ServerName()
+// FetchConfig resolves the ECH config list now. Protocols that hand a cloned *tls.Config to
+// another stack (MASQUE over http2/quic-go) call Client()/STDConfig() and never reach
+// ClientHandshake, so waiting for the first handshake would leave ECH unset. //H
+func (s *ECHClientConfig) FetchConfig(ctx context.Context) error {
+	s.access.Lock()
+	defer s.access.Unlock()
+	return s.fetchConfigLocked(ctx)
 }
 
-func (s *ECHClientConfig) loadECHConfigList(ctx context.Context) ([]byte, error) {
-	queryServerName := s.echQueryServerName()
-	s.state.access.Lock()
-	cachedEntry := s.state.entries[queryServerName]
-	s.state.access.Unlock()
-	if time.Now().Before(cachedEntry.expireAt) {
-		return cachedEntry.configList, nil
+func (s *ECHClientConfig) fetchConfigLocked(ctx context.Context) error {
+	if len(s.ECHConfigList()) > 0 && s.lastTTL != 0 && time.Since(s.lastUpdate) <= s.lastTTL {
+		return nil
 	}
-	queryOptions, err := dialer.NewDNSQueryOptions(s.ctx, s.domainResolver, true)
-	if err != nil {
-		if s.domainResolver == nil || s.domainResolver.Server == "" {
-			return nil, E.Cause(err, "fetch ECH config list for ", queryServerName, ": ECH config query requires `domain_resolver` or `route.default_domain_resolver`")
-		}
-		return nil, E.Cause(err, "fetch ECH config list for ", queryServerName)
+	queryServerName := s.queryServerName
+	if queryServerName == "" {
+		queryServerName = s.ServerName()
 	}
 	message := &mDNS.Msg{
 		MsgHdr: mDNS.MsgHdr{
@@ -194,62 +186,35 @@ func (s *ECHClientConfig) loadECHConfigList(ctx context.Context) ([]byte, error)
 			},
 		},
 	}
-	response, err := s.dnsRouter.Exchange(ctx, message, queryOptions)
+	response, err := s.dnsRouter.Exchange(ctx, message, adapter.DNSQueryOptions{})
 	if err != nil {
-		return nil, E.Cause(err, "fetch ECH config list for ", queryServerName)
+		return E.Cause(err, "fetch ECH config list")
 	}
 	if response.Rcode != mDNS.RcodeSuccess {
-		return nil, E.Cause(dns.RcodeError(response.Rcode), "fetch ECH config list for ", queryServerName)
+		return E.Cause(dns.RcodeError(response.Rcode), "fetch ECH config list")
 	}
-	var (
-		echConfigList []byte
-		timeToLive    time.Duration
-	)
 match:
 	for _, rr := range response.Answer {
-		record, isHTTPS := rr.(*mDNS.HTTPS)
-		if !isHTTPS {
-			continue
-		}
-		for _, value := range record.Value {
-			echConfig, isECHConfig := value.(*mDNS.SVCBECHConfig)
-			if isECHConfig && len(echConfig.ECH) > 0 {
-				echConfigList = echConfig.ECH
-				timeToLive = time.Duration(rr.Header().Ttl) * time.Second
-				break match
+		switch resource := rr.(type) {
+		case *mDNS.HTTPS:
+			for _, value := range resource.Value {
+				if value.Key().String() == "ech" {
+					echConfigList, err := base64.StdEncoding.DecodeString(value.String())
+					if err != nil {
+						return E.Cause(err, "decode ECH config")
+					}
+					s.lastTTL = time.Duration(rr.Header().Ttl) * time.Second
+					s.lastUpdate = time.Now()
+					s.SetECHConfigList(echConfigList)
+					break match
+				}
 			}
 		}
 	}
-	if len(echConfigList) == 0 {
-		return nil, E.New("no ECH config found in DNS records for ", queryServerName)
+	if len(s.ECHConfigList()) == 0 {
+		return E.New("no ECH config found in DNS records")
 	}
-	s.state.access.Lock()
-	defer s.state.access.Unlock()
-	currentEntry := s.state.entries[queryServerName]
-	if currentEntry.expireAt.Equal(cachedEntry.expireAt) {
-		currentEntry = echClientEntry{
-			configList: echConfigList,
-			expireAt:   time.Now().Add(timeToLive),
-		}
-		s.state.entries[queryServerName] = currentEntry
-	}
-	return currentEntry.configList, nil
-}
-
-func (s *ECHClientConfig) ECHConfigList() []byte {
-	s.state.access.Lock()
-	defer s.state.access.Unlock()
-	return s.state.entries[s.echQueryServerName()].configList
-}
-
-func (s *ECHClientConfig) SetECHConfigList(echConfigList []byte) {
-	queryServerName := s.echQueryServerName()
-	s.state.access.Lock()
-	defer s.state.access.Unlock()
-	s.state.entries[queryServerName] = echClientEntry{
-		configList: echConfigList,
-		expireAt:   time.Now().Add(C.DefaultDNSTTL * time.Second),
-	}
+	return nil
 }
 
 func (s *ECHClientConfig) Clone() Config {
