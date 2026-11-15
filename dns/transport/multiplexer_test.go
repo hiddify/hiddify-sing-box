@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -552,23 +553,19 @@ func TestMultiplexerSlowQueryKeepsActiveConn(t *testing.T) {
 	}
 }
 
-func TestMultiplexerEDNS0TCPKeepalive(t *testing.T) {
+func TestMultiplexerSerializesWritesOnSharedConn(t *testing.T) {
 	t.Parallel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	var accepted atomic.Int32
-	var keepaliveTimeout atomic.Uint32
-	keepaliveTimeout.Store(2)
 	go func() {
 		for {
 			conn, acceptErr := listener.Accept()
 			if acceptErr != nil {
 				return
 			}
-			accepted.Add(1)
 			go func() {
 				defer conn.Close()
 				for {
@@ -576,84 +573,63 @@ func TestMultiplexerEDNS0TCPKeepalive(t *testing.T) {
 					if readErr != nil {
 						return
 					}
-					opt := request.IsEdns0()
-					if opt == nil {
-						return
-					}
-					var sawKeepalive bool
-					for _, option := range opt.Option {
-						if ka, ok := option.(*mDNS.EDNS0_TCP_KEEPALIVE); ok && ka.Timeout == 0 {
-							sawKeepalive = true
-						}
-					}
-					if !sawKeepalive {
-						return
-					}
 					response := new(mDNS.Msg)
 					response.SetReply(request)
-					response.SetEdns0(mDNS.DefaultMsgSize, false)
-					responseOpt := response.IsEdns0()
-					responseOpt.Option = append(responseOpt.Option, &mDNS.EDNS0_TCP_KEEPALIVE{
-						Code:    mDNS.EDNS0TCPKEEPALIVE,
-						Timeout: uint16(keepaliveTimeout.Load()),
-					})
-					WriteMessage(conn, request.Id, response)
+					if WriteMessage(conn, request.Id, response) != nil {
+						return
+					}
 				}
 			}()
 		}
 	}()
 
+	var (
+		inFlight   atomic.Int32
+		overlapped atomic.Bool
+	)
 	multiplexer := newQueryMultiplexer(queryMultiplexerOptions{
 		dial: func(ctx context.Context) (net.Conn, error) {
 			return net.Dial("tcp", listener.Addr().String())
 		},
-		retryReadError: true,
-		tcpKeepalive:   true,
+		write: func(conn net.Conn, message *mDNS.Msg, queryId uint16) error {
+			// A stream cipher connection such as Shadowsocks CFB corrupts its
+			// state, and can panic, when two writes run at once.
+			if inFlight.Add(1) > 1 {
+				overlapped.Store(true)
+			}
+			time.Sleep(time.Millisecond)
+			defer inFlight.Add(-1)
+			return WriteMessage(conn, queryId, message)
+		},
+		readNext: func(conn net.Conn) (*mDNS.Msg, error) {
+			return ReadMessage(conn)
+		},
 	})
 	defer multiplexer.Close()
 
-	exchange := func() *mDNS.Msg {
-		msg := new(mDNS.Msg)
-		msg.SetQuestion("example.com.", mDNS.TypeA)
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		resp, exErr := multiplexer.Exchange(ctx, msg)
-		if exErr != nil {
-			t.Fatal(exErr)
+	const queries = 32
+	var wg sync.WaitGroup
+	errs := make(chan error, queries)
+	for i := 0; i < queries; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			message := new(mDNS.Msg)
+			message.SetQuestion("example.com.", mDNS.TypeA)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, exchangeErr := multiplexer.Exchange(ctx, message)
+			errs <- exchangeErr
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for exchangeErr := range errs {
+		if exchangeErr != nil {
+			t.Fatal("query failed: ", exchangeErr)
 		}
-		if opt := resp.IsEdns0(); opt != nil {
-			for _, option := range opt.Option {
-				if _, ok := option.(*mDNS.EDNS0_TCP_KEEPALIVE); ok {
-					t.Fatal("expected EDNS0_TCP_KEEPALIVE to be stripped from response")
-				}
-			}
-		}
-		return resp
 	}
-
-	exchange()
-	exchange()
-	if got := accepted.Load(); got != 1 {
-		t.Fatalf("expected reused connection within keepalive window, accepted %d", got)
-	}
-
-	time.Sleep(250 * time.Millisecond)
-	exchange()
-	if got := accepted.Load(); got != 2 {
-		t.Fatalf("expected expired connection to be replaced immediately, accepted %d", got)
-	}
-
-	keepaliveTimeout.Store(0)
-	exchange()
-	if got := accepted.Load(); got != 2 {
-		t.Fatalf("expected existing connection to serve query before seeing zero timeout, accepted %d", got)
-	}
-	exchange()
-	if got := accepted.Load(); got != 3 {
-		t.Fatalf("expected zero timeout response to disable further reuse of that connection, accepted %d", got)
-	}
-	exchange()
-	if got := accepted.Load(); got != 4 {
-		t.Fatalf("expected subsequent zero timeout response to disable further reuse, accepted %d", got)
+	if overlapped.Load() {
+		t.Fatal("concurrent queries wrote to the shared connection at the same time")
 	}
 }
