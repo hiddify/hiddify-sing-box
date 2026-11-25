@@ -252,7 +252,7 @@ func (w *Endpoint) JudgeFlow(network uint8, source netip.AddrPort, destination n
 			return adapter.JudgeHostFlow(w.ctx, w.network, w.logger, network, source, destination)
 		}
 	}
-	return adapter.JudgeFlow(w.router, adapter.InboundContext{Inbound: w.Tag(), InboundType: w.Type()}, network, source, destination, firstPacket)
+	return adapter.JudgeFlow(w.router, adapter.InboundContext{Inbound: w.Tag(), InboundType: w.Type(), User: w.peerUsers.Lookup(source.Addr())}, network, source, destination, firstPacket) //H: user
 }
 
 func (w *Endpoint) NewDNSPacket(payload []byte, source M.Socksaddr, destination M.Socksaddr, writer N.PacketWriter) {
@@ -262,6 +262,7 @@ func (w *Endpoint) NewDNSPacket(payload []byte, source M.Socksaddr, destination 
 	metadata.InboundType = w.Type()
 	metadata.Network = N.NetworkUDP
 	metadata.Source = source
+	metadata.User = w.peerUsers.Lookup(source.Addr) //H
 	metadata.Destination = destination
 	metadata.Protocol = C.ProtocolDNS
 	w.logger.InfoContext(ctx, "inbound DNS packet from ", source)
