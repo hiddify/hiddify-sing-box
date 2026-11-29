@@ -10,7 +10,7 @@ type BalancerOutboundOptions struct {
 	Strategy                  string             `json:"strategy,omitempty"`
 	DelayAcceptableRatio      float64            `json:"delay_acceptable_ratio,omitempty"` // members within this times the fastest delay are used; 0 is 2
 	TTL                       badoption.Duration `json:"ttl,omitempty"`
-	MaxRetry                  int                `json:"max_retry,omitempty"` // consistent-hashing and sticky-sessions: other buckets to try before a full search
+	MaxRetry                  int                `json:"max_retry,omitempty"` // consistent-hashing and sticky-sessions: buckets to try before a full search; consistent-hashing's 0 is 3 //H
 	// pool strategy (as lx's round_robin): the number of slots, 3 when 0. A member outside the
 	// pool takes a slot when faster by more than tolerance and tolerance_ratio, as for
 	// lowest-delay; with tolerance unset the slots keep the first working members.
