@@ -91,9 +91,10 @@ stops answering; during a regular cycle, until it stops answering.
   however slow; a cached ping never takes a member whose real ping answers.
 - **`consistent-hashing`**: the member is chosen from the destination: its registrable domain
   (for example `example.com` for `www.example.com`) or its IP address. The same destination
-  always gets the same member while that member is alive. If it is dead, the group tries up to
-  `max_retry` other picks from the hash, then the first alive member in the list. If none is
-  alive, it uses the hashed member anyway.
+  always gets the same member while that member is alive, across reconnects and restarts too. If
+  it is dead, the group tries other picks from the hash (`max_retry` picks in all, the first one
+  included; 3 when unset), then the first alive member in the list. If none is alive, it uses the
+  hashed member anyway.
 - **`sticky-sessions`**: the member is chosen from what `sticky_hash` names, the source address
   and the destination unless set. A new key gets a random member, and the group remembers it, for
   up to 1,000 keys, for `ttl`. A remembered member that is dead is replaced with another alive member, picked the
@@ -132,7 +133,7 @@ stops answering; during a regular cycle, until it stops answering.
 | `pool` | int | `3` | For `pool`: the number of slots. |
 | `sticky_hash` | list of strings | pool `["process", "domain"]`, sticky-sessions `["source_ip", "domain"]` | For `pool` and `sticky-sessions`: what a connection sticks to its member by. `["none"]` turns sticking off. |
 | `delay_acceptable_ratio` | number | `2` | How much slower than the fastest member a member may be and still be used. `2` means up to twice the fastest delay. Unset or `0` is `2`. |
-| `max_retry` | int | `0` | For `consistent-hashing` and `sticky-sessions`: how many other hash picks to try before going down the list. |
+| `max_retry` | int | `0` (3 for `consistent-hashing`) | For `consistent-hashing` and `sticky-sessions`: how many hash picks to try before going down the list. |
 | `ttl` | duration | `0` (no expiry) | For `sticky-sessions`: how long a pair keeps its member. |
 | `interrupt_exist_connections` | bool | `false` | When a member dies, or at the one move after start, also close the connections that came in from inbounds. Without it, only connections opened inside sing-box are closed. |
 | `tolerance` | int | `50` | For `lowest-delay`: how much faster, in milliseconds, another member must be to take the selection. |
