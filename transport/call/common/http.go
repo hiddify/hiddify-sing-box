@@ -79,6 +79,9 @@ func UpdateCookieFile(path string, updates map[string]string) error {
 }
 
 func HttpClient(dialer N.Dialer) *http.Client {
+	if dialer == nil { // Hiddify: callers like tests may pass no dialer; dial directly
+		dialer = defaultDialer()
+	}
 	return &http.Client{
 		Transport: headless.ChromeWindows.Transport(headless.TLSOptions{
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -86,6 +89,22 @@ func HttpClient(dialer N.Dialer) *http.Client {
 			},
 		}),
 	}
+}
+
+func defaultDialer() N.Dialer {
+	return dialerAdapter{}
+}
+
+type dialerAdapter struct{}
+
+func (dialerAdapter) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	var d net.Dialer
+	return d.DialContext(ctx, network, destination.String())
+}
+
+func (dialerAdapter) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	var d net.ListenConfig
+	return d.ListenPacket(ctx, "udp", destination.String())
 }
 
 func HttpGet(dialer N.Dialer, endpoint string) ([]byte, error) {

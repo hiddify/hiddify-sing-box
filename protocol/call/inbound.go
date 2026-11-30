@@ -96,6 +96,7 @@ func (h *Inbound) callConfig(dnsRouter adapter.DNSRouter) call.Config {
 		Mode:         h.options.Mode,
 		JoinLink:     h.options.JoinLink,
 		CookieString: h.options.Cookies.Header(),
+		Session:      h.options.Session,
 		Email:        h.options.Email,
 		Password:     h.options.Password,
 		ReadBuffer:   h.options.ReadBuffer,
