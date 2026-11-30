@@ -7,8 +7,10 @@ import (
 	"sync"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/transport/call/bale"
 	"github.com/sagernet/sing-box/transport/call/bitrix"
 	"github.com/sagernet/sing-box/transport/call/dion"
+	"github.com/sagernet/sing-box/transport/call/soroush"
 	"github.com/sagernet/sing-box/transport/call/telemost"
 	"github.com/sagernet/sing-box/transport/call/tunnel"
 	"github.com/sagernet/sing-box/transport/call/vk"
@@ -31,6 +33,7 @@ type Config struct {
 	JoinLink     string
 	Cookies      string
 	CookieString string
+	Session      string
 	Email        string
 	Password     string
 	ReadBuffer   int
@@ -139,6 +142,44 @@ func Connect(ctx context.Context, cfg Config) (*Bridge, error) {
 			}
 			return &Bridge{relay: relay, leave: leave}, nil
 		}
+	case "soroush":
+		if err := CheckMode(cfg.Platform, cfg.Mode); err != nil {
+			return nil, err
+		}
+		switch cfg.Role {
+		case RoleCreator:
+			leave, joinLink, err := soroush.ConnectCreator(ctx, cfg.Session, cookieStr, cfg.JoinLink, cfg.Mode, readBuf, cfg.Dialer, cfg.DNSRouter, cfg.Accept, log)
+			if err != nil {
+				return nil, err
+			}
+			log.Info(fmt.Sprintf("call[soroush]: join_link=%s", joinLink))
+			return &Bridge{leave: leave}, nil
+		case RoleJoiner:
+			relay, leave, err := soroush.ConnectJoiner(ctx, cfg.Session, cookieStr, cfg.JoinLink, cfg.Mode, readBuf, cfg.Dialer, cfg.DNSRouter, log)
+			if err != nil {
+				return nil, err
+			}
+			return &Bridge{relay: relay, leave: leave}, nil
+		}
+	case "bale":
+		if err := CheckMode(cfg.Platform, cfg.Mode); err != nil {
+			return nil, err
+		}
+		switch cfg.Role {
+		case RoleCreator:
+			leave, joinLink, err := bale.ConnectCreator(ctx, cfg.Session, cookieStr, cfg.JoinLink, cfg.Mode, readBuf, cfg.Dialer, cfg.DNSRouter, cfg.Accept, log)
+			if err != nil {
+				return nil, err
+			}
+			log.Info(fmt.Sprintf("call[bale]: join_link=%s", joinLink))
+			return &Bridge{leave: leave}, nil
+		case RoleJoiner:
+			relay, leave, err := bale.ConnectJoiner(ctx, cfg.Session, cookieStr, cfg.JoinLink, cfg.Mode, readBuf, cfg.Dialer, cfg.DNSRouter, log)
+			if err != nil {
+				return nil, err
+			}
+			return &Bridge{relay: relay, leave: leave}, nil
+		}
 	}
 	return nil, E.New("call: unsupported platform ", cfg.Platform)
 }
@@ -184,14 +225,15 @@ func (b *Bridge) ListenPacket(ctx context.Context, destination string) (net.Conn
 	return b.relay.ListenPacket(ctx, destination)
 }
 
-// CheckMode refuses a mode the platform does not have; only wbstream has modes.
+// CheckMode refuses a mode the platform does not have; wbstream, soroush and bale have dc and video.
 func CheckMode(platform string, mode string) error {
-	if platform != "wbstream" {
-		return nil
+	switch platform {
+	case "wbstream", "soroush", "bale":
+		switch mode {
+		case "", wbstream.TunnelModeDC, wbstream.TunnelModeVideo:
+			return nil
+		}
+		return E.New("call: unknown ", platform, " mode ", mode, ", use dc or video")
 	}
-	switch mode {
-	case "", wbstream.TunnelModeDC, wbstream.TunnelModeVideo:
-		return nil
-	}
-	return E.New("call: unknown wbstream mode ", mode, ", use dc or video")
+	return nil
 }

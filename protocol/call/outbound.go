@@ -69,6 +69,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 				Mode:         options.Mode,
 				JoinLink:     options.JoinLink,
 				CookieString: options.Cookies.Header(),
+				Session:      options.Session,
 				ReadBuffer:   options.ReadBuffer,
 				Role:         call.RoleJoiner,
 				Dialer:       outboundDialer,

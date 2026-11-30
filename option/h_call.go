@@ -63,6 +63,7 @@ type CallInboundOptions struct {
 	DialerOptions
 	CallCommonOptions
 	Cookies  CallCookieList `json:"cookies,omitempty"`
+	Session  string         `json:"session,omitempty"`
 	JoinLink string         `json:"join_link,omitempty"`
 	// Email and Password are used to re-authenticate with the dion.vc
 	// platform when the refresh cookie is missing or rejected.
@@ -75,4 +76,5 @@ type CallOutboundOptions struct {
 	CallCommonOptions
 	JoinLink string         `json:"join_link"`
 	Cookies  CallCookieList `json:"cookies,omitempty"`
+	Session  string         `json:"session,omitempty"`
 }
