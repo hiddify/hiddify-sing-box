@@ -8,6 +8,7 @@ import (
 
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/hiddify/finalmask"
+	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
@@ -54,9 +55,34 @@ func addressesFor(destination M.Socksaddr, target M.Socksaddr, destinationAddres
 	return nil
 }
 
+// udpMaskAddresses gives the addresses of a domain the udp masks are applied to, one after the
+// other. The masks get the address and not the domain, as they did when the resolve dialer gave
+// them one address at a time: to a domain they open a connected socket (see dialUDPFunc in package
+// finalmask), which cannot send to another address (udphop moves to another port on it), and the
+// address a listened socket was opened for would not be known.
+func (d *finalMaskParallelDialer) udpMaskAddresses(destination M.Socksaddr, destinationAddresses []netip.Addr) []netip.Addr {
+	if !d.masks.HasUDP() || !destination.IsDomain() {
+		return nil
+	}
+	return destinationAddresses
+}
+
 // DialParallelNetwork and ListenSerialNetworkPacket open every socket under the masks, those a
 // mask opens itself included, on the resolved addresses and the interfaces of the strategy.
 func (d *finalMaskParallelDialer) DialParallelNetwork(ctx context.Context, network string, destination M.Socksaddr, destinationAddresses []netip.Addr, strategy *C.NetworkStrategy, fallbackDelay time.Duration) (net.Conn, error) {
+	if N.NetworkName(network) == N.NetworkUDP {
+		if addresses := d.udpMaskAddresses(destination, destinationAddresses); len(addresses) > 0 {
+			var errors []error
+			for _, address := range addresses {
+				conn, err := d.DialParallelNetwork(ctx, network, M.SocksaddrFrom(address, destination.Port), nil, strategy, fallbackDelay)
+				if err == nil {
+					return conn, nil
+				}
+				errors = append(errors, err)
+			}
+			return nil, E.Errors(errors...)
+		}
+	}
 	dial := func(ctx context.Context, network string, target M.Socksaddr) (net.Conn, error) {
 		return d.parallel.DialParallelNetwork(ctx, network, target, addressesFor(destination, target, destinationAddresses), strategy, fallbackDelay)
 	}
@@ -68,6 +94,17 @@ func (d *finalMaskParallelDialer) DialParallelNetwork(ctx context.Context, netwo
 }
 
 func (d *finalMaskParallelDialer) ListenSerialNetworkPacket(ctx context.Context, destination M.Socksaddr, destinationAddresses []netip.Addr, strategy *C.NetworkStrategy) (net.PacketConn, netip.Addr, error) {
+	if addresses := d.udpMaskAddresses(destination, destinationAddresses); len(addresses) > 0 {
+		var errors []error
+		for _, address := range addresses {
+			packetConn, _, err := d.ListenSerialNetworkPacket(ctx, M.SocksaddrFrom(address, destination.Port), nil, strategy)
+			if err == nil {
+				return packetConn, address, nil
+			}
+			errors = append(errors, err)
+		}
+		return nil, netip.Addr{}, E.Errors(errors...)
+	}
 	var selected netip.Addr
 	dial := func(ctx context.Context, network string, target M.Socksaddr) (net.Conn, error) {
 		return d.parallel.DialParallelNetwork(ctx, network, target, addressesFor(destination, target, destinationAddresses), strategy, 0)
