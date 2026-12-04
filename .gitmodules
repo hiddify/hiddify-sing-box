@@ -46,3 +46,7 @@
 	path = replace/sing-openvpn
 	url = https://github.com/hiddify/sing-openvpn.git
 	branch = main
+[submodule "replace/quic-go"]
+	path = replace/quic-go
+	url = https://github.com/hiddify/quic-go.git
+	branch = hiddify
