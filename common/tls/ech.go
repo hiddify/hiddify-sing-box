@@ -12,16 +12,13 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
-	"github.com/sagernet/sing-box/common/dialer"
 	C "github.com/sagernet/sing-box/constant"
-	"github.com/sagernet/sing-box/dns"
 	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
 	aTLS "github.com/sagernet/sing/common/tls"
 	"github.com/sagernet/sing/service"
 	"github.com/sagernet/sing/service/filemanager"
 
-	mDNS "github.com/miekg/dns"
 	"golang.org/x/crypto/cryptobyte"
 )
 
@@ -187,53 +184,9 @@ func (s *ECHClientConfig) loadECHConfigList(ctx context.Context) ([]byte, error)
 	if time.Now().Before(cachedEntry.expireAt) {
 		return cachedEntry.configList, nil
 	}
-	queryOptions, err := dialer.NewDNSQueryOptions(s.ctx, s.domainResolver, true)
+	echConfigList, timeToLive, err := s.hQueryECHConfigList(ctx, queryServerName) // H: the direct resolver, then the remote one
 	if err != nil {
-		if s.domainResolver == nil || s.domainResolver.Server == "" {
-			return nil, E.Cause(err, "fetch ECH config list for ", queryServerName, ": ECH config query requires `domain_resolver` or `route.default_domain_resolver`")
-		}
-		return nil, E.Cause(err, "fetch ECH config list for ", queryServerName)
-	}
-	message := &mDNS.Msg{
-		MsgHdr: mDNS.MsgHdr{
-			RecursionDesired: true,
-		},
-		Question: []mDNS.Question{
-			{
-				Name:   mDNS.Fqdn(queryServerName),
-				Qtype:  mDNS.TypeHTTPS,
-				Qclass: mDNS.ClassINET,
-			},
-		},
-	}
-	response, err := s.dnsRouter.Exchange(ctx, message, echQueryOptions(queryOptions)) //H
-	if err != nil {
-		return nil, E.Cause(err, "fetch ECH config list for ", queryServerName)
-	}
-	if response.Rcode != mDNS.RcodeSuccess {
-		return nil, E.Cause(dns.RcodeError(response.Rcode), "fetch ECH config list for ", queryServerName)
-	}
-	var (
-		echConfigList []byte
-		timeToLive    time.Duration
-	)
-match:
-	for _, rr := range response.Answer {
-		record, isHTTPS := rr.(*mDNS.HTTPS)
-		if !isHTTPS {
-			continue
-		}
-		for _, value := range record.Value {
-			echConfig, isECHConfig := value.(*mDNS.SVCBECHConfig)
-			if isECHConfig && len(echConfig.ECH) > 0 {
-				echConfigList = echConfig.ECH
-				timeToLive = echConfigTTL(rr.Header().Ttl) //H
-				break match
-			}
-		}
-	}
-	if len(echConfigList) == 0 {
-		return nil, E.New("no ECH config found in DNS records for ", queryServerName)
+		return nil, err
 	}
 	s.state.access.Lock()
 	defer s.state.access.Unlock()
