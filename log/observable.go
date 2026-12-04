@@ -26,7 +26,7 @@ type defaultFactory struct {
 	platformWriters   atomic.Pointer[[]PlatformWriter]
 	needConsole       bool
 	needObservable    bool
-	level             Level
+	level             atomic.Uint32 //H: hot reload sets it while connections log
 	subscriber        *observable.Subscriber[Entry]
 	observer          *observable.Observer[Entry]
 	startAccess       sync.Mutex
@@ -61,9 +61,9 @@ func NewDefaultFactory(
 		filePath:       filePath,
 		needConsole:    writer != io.Discard || filePath != "",
 		needObservable: needObservable,
-		level:          LevelTrace,
 		subscriber:     observable.NewSubscriber[Entry](128),
 	}
+	factory.level.Store(uint32(LevelTrace)) //H
 	if platformWriter != nil {
 		factory.platformWriters.Store(&[]PlatformWriter{platformWriter})
 	}
@@ -123,11 +123,11 @@ func (f *defaultFactory) loadPlatformWriters() []PlatformWriter {
 }
 
 func (f *defaultFactory) Level() Level {
-	return f.level
+	return Level(f.level.Load()) //H
 }
 
 func (f *defaultFactory) SetLevel(level Level) {
-	f.level = level
+	f.level.Store(uint32(level)) //H
 }
 
 func (f *defaultFactory) Logger() ContextLogger {
@@ -147,7 +147,7 @@ func (f *defaultFactory) UnSubscribe(sub observable.Subscription[Entry]) {
 }
 
 func (f *defaultFactory) output(ctx context.Context, level Level, tag string, message string, timestamp time.Time) {
-	if level <= f.level && (f.needConsole || level == LevelPanic || level == LevelFatal) {
+	if level <= Level(f.level.Load()) && (f.needConsole || level == LevelPanic || level == LevelFatal) { //H
 		formatted := f.formatter.Format(ctx, level, tag, message, timestamp)
 		if level == LevelPanic {
 			panic(formatted)
@@ -179,7 +179,7 @@ type observableLogger struct {
 func (l *observableLogger) Log(ctx context.Context, level Level, args []any) {
 	level = OverrideLevelFromContext(level, ctx)
 	platformWriters := l.loadPlatformWriters()
-	if level > l.level && len(platformWriters) == 0 && !l.needObservable {
+	if level > Level(l.level.Load()) && len(platformWriters) == 0 && !l.needObservable { //H
 		return
 	}
 	nowTime := time.Now()
