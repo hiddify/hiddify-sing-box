@@ -58,7 +58,12 @@ func (s *HistoryStorage) LoadURLTestHistory(tag string) *adapter.URLTestHistory 
 	}
 	s.access.RLock()
 	defer s.access.RUnlock()
-	return s.delayHistory[tag]
+	history := s.delayHistory[tag]
+	if history == nil {
+		return nil
+	}
+	snapshot := *history //H: an entry is updated in place (storeLocked); the caller reads its copy without the lock
+	return &snapshot
 }
 
 func (s *HistoryStorage) DeleteURLTestHistory(tag string) {

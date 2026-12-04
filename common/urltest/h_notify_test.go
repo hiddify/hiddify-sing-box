@@ -40,3 +40,29 @@ func TestH_NotifyUpdatedWithConcurrentStore(t *testing.T) {
 		t.Fatal("NotifyUpdated and StoreURLTestHistory deadlocked")
 	}
 }
+
+// An entry is updated in place, so a reader gets its own copy: a group reads the delay of every
+// member for each connection while tests store new results (run with -race).
+func TestH_LoadURLTestHistoryWhileStoring(t *testing.T) {
+	storage := NewHistoryStorage()
+	storage.StoreURLTestHistory("a", &adapter.URLTestHistory{Delay: 1, Time: time.Now()})
+	var group sync.WaitGroup
+	group.Add(2)
+	go func() {
+		defer group.Done()
+		for i := range 2000 {
+			storage.StoreURLTestHistory("a", &adapter.URLTestHistory{Delay: uint16(i), Time: time.Now()})
+			storage.UpdateURLTestHistory(map[string]*adapter.URLTestHistory{"a": {Delay: uint16(i), Time: time.Now()}}, []string{"a"})
+		}
+	}()
+	go func() {
+		defer group.Done()
+		for range 2000 {
+			if history := storage.LoadURLTestHistory("a"); history == nil || history.Time.IsZero() {
+				t.Error("missing history")
+				return
+			}
+		}
+	}()
+	group.Wait()
+}
