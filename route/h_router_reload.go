@@ -160,8 +160,10 @@ func (r *Router) ReloadRules(ctx context.Context, ruleOptions []option.Rule, rul
 		})
 	}
 	r.updateRuleSetNeedFindProcess()
-	if r.ruleSetUpdater != nil {
-		r.hasUpdatableRuleSet = true // a remote rule-set may gain a process rule at its next update
+	for _, options := range ruleSetOptions {
+		if options.Type != C.RuleSetTypeInline {
+			r.hasUpdatableRuleSet = true // as Initialize: a file or a remote rule-set may gain a process rule at its next update
+		}
 	}
 	if hasRule(ruleOptions, isProcessRule) {
 		r.needFindProcess = true
