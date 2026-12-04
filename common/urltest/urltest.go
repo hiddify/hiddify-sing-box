@@ -49,9 +49,7 @@ func (s *HistoryStorage) SetHook(hook *observable.Subscriber[struct{}]) {
 }
 
 func (s *HistoryStorage) NotifyUpdated() {
-	s.access.RLock()
-	defer s.access.RUnlock()
-	s.notifyUpdated()
+	s.notifyUpdated() //H: it takes the read lock itself; taking it twice deadlocks with a waiting writer
 }
 
 func (s *HistoryStorage) LoadURLTestHistory(tag string) *adapter.URLTestHistory {
