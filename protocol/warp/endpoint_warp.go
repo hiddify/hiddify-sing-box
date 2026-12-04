@@ -22,7 +22,6 @@ import (
 	"github.com/sagernet/sing/common/json/badoption"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
-	"github.com/sagernet/sing/service"
 )
 
 func RegisterWARPEndpoint(registry *endpoint.Registry) {
@@ -128,9 +127,12 @@ func NewWARPEndpoint(ctx context.Context, router adapter.Router, logger log.Cont
 	warpEndpoint.startHandler = warpEndpoint.start //H: see h_mode.go
 	return warpEndpoint, nil
 }
-func GetWarpProfile(ctx context.Context, profile *option.WARPProfile) (*cloudflare.CloudflareProfile, error) {
+
+// GetWarpProfile registers or reads the device of profile; self is the tag of the endpoint that
+// asks, which is not a way to the WARP API (withWARPAPI). //H
+func GetWarpProfile(ctx context.Context, self string, profile *option.WARPProfile) (*cloudflare.CloudflareProfile, error) {
 	var result *cloudflare.CloudflareProfile
-	err := withWARPAPI(ctx, profile, func(dialer N.Dialer) error { //H: the same order for every tunnel
+	err := withWARPAPI(ctx, self, profile, func(dialer N.Dialer) error { //H: the same order for every tunnel
 		cf, err := GetWarpProfileDialer(ctx, dialer, profile)
 		result = cf
 		return err
@@ -141,40 +143,6 @@ func GetWarpProfile(ctx context.Context, profile *option.WARPProfile) (*cloudfla
 	return result, nil
 }
 
-// withWARPAPI calls register with the dialer to reach the WARP API through: profile.detour (a
-// direct connection when unset), then every outbound until one works, the ones that answer their
-// ping first, each awake while it is tried (registerDetours). //H
-func withWARPAPI(ctx context.Context, profile *option.WARPProfile, register func(dialer N.Dialer) error) error {
-	var dialer N.Dialer
-	outmanager := service.FromContext[adapter.OutboundManager](ctx)
-	if profile.Detour != "" && outmanager != nil {
-		var ok bool
-		dialer, ok = outmanager.Outbound(profile.Detour)
-		if !ok {
-			return E.New("outbound detour not found: ", profile.Detour)
-		}
-
-	}
-	err := register(dialer)
-	if err == nil {
-		return nil
-	}
-	if outmanager == nil { //H: returning (nil, nil) here made the caller dereference a nil profile
-		return err //H
-	} //H
-
-	for _, dialer := range registerDetours(ctx, outmanager.Outbounds()) { //H
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-		if registerThrough(dialer, register) == nil { //H
-			return nil
-		}
-	}
-	return err
-}
 func GetWarpProfileDialer(ctx context.Context, dialer N.Dialer, profile *option.WARPProfile) (*cloudflare.CloudflareProfile, error) {
 	api := cloudflare.NewCloudflareApiDetour(dialer)
 	if profile.AuthToken != "" && profile.ID != "" {

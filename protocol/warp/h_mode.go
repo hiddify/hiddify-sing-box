@@ -378,13 +378,13 @@ func (w *WARPEndpoint) register(kind string) (*warpProfile, error) {
 		profileOptions.ID, profileOptions.AuthToken, profileOptions.PrivateKey = "", "", ""
 	}
 	if kind == kindMASQUE {
-		return registerMASQUEProfile(w.ctx, &profileOptions)
+		return registerMASQUEProfile(w.ctx, w.tag, &profileOptions)
 	}
 	if kind == kindAWG && w.mode == modeAuto && profileOptions.ID != "" {
 		// the device of profile.id is the WireGuard one; AmneziaWG races it with its own key
 		profileOptions.ID, profileOptions.AuthToken, profileOptions.PrivateKey = "", "", ""
 	}
-	device, err := GetWarpProfile(w.ctx, &profileOptions)
+	device, err := GetWarpProfile(w.ctx, w.tag, &profileOptions)
 	if err != nil {
 		return nil, err
 	}
