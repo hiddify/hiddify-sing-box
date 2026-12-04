@@ -255,11 +255,10 @@ func (d *Daemon) stopServiceLocked(ownerUserID string) error {
 			return err
 		}
 	}
+	// a close that failed has still stopped the service: the stop goes on, and tells the error
+	var closeErr error
 	if d.startedService.Instance() != nil {
-		err = d.startedService.CloseService()
-		if err != nil {
-			return err
-		}
+		closeErr = d.startedService.CloseService()
 	}
 	d.powerManager.Close()
 	libbox.DiscardPowerReportDraft()
@@ -277,7 +276,7 @@ func (d *Daemon) stopServiceLocked(ownerUserID string) error {
 		return powerReportError
 	}
 	options.WasRunning = false
-	return saveStartOptions(ownerUserID, options)
+	return E.Errors(closeErr, saveStartOptions(ownerUserID, options))
 }
 
 func (d *Daemon) Close() {
