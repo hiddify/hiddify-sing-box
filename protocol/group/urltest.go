@@ -218,9 +218,13 @@ func (s *URLTest) ListenPacket(ctx context.Context, destination M.Socksaddr) (ne
 	}
 	conn, err := outbound.ListenPacket(ctx, destination)
 	if err == nil {
+		s.group.penaltyReset(outbound.Tag()) //H: proof of life
 		return s.group.interruptGroup.NewPacketConn(conn, interrupt.IsExternalConnectionFromContext(ctx)), nil
 	}
 	s.logger.ErrorContext(ctx, err)
+	if conn, ok := s.group.penaltyFailoverListen(ctx, destination, outbound, err); ok { //H: as DialContext
+		return s.group.interruptGroup.NewPacketConn(conn, interrupt.IsExternalConnectionFromContext(ctx)), nil //H
+	} //H
 	if !E.IsClosedOrCanceled(err) {
 		s.group.history.DeleteURLTestHistory(RealTag(outbound, N.NetworkUDP))
 		s.PerformUpdateCheck()

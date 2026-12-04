@@ -156,9 +156,9 @@ func (g *URLTestGroup) selectForUpdate(network string) (adapter.Outbound, bool) 
 		if fastest := g.fastestByDelay(network); fastest != nil {
 			return fastest, true
 		}
-		if current != nil { // no member answers: nothing to move to, and nothing to close live connections for
-			return current, false
-		}
+	}
+	if current := g.selected(network); current != nil && g.fastestByDelay(network) == nil {
+		return current, false // no member answers: nothing to move to, and nothing to close live connections for
 	}
 	return g.Select(network)
 }
@@ -171,7 +171,10 @@ func (g *URLTestGroup) selectForUpdate(network string) (adapter.Outbound, bool) 
 // other members are as old as the last time the selected one failed. The test moves the group
 // when it confirms the failure.
 func (g *URLTestGroup) updateAfterChange() bool {
-	if !g.failover || !g.failoverLost() {
+	if !g.failover {
+		return g.updateWithoutInterrupt()
+	}
+	if !g.failoverLost() {
 		return g.performUpdateCheck()
 	}
 	if last, _ := g.lastFailoverRecheck.Load().(time.Time); !last.IsZero() && time.Since(last) < failoverRecheckGap {
@@ -186,6 +189,38 @@ func (g *URLTestGroup) updateAfterChange() bool {
 		g.lastFailoverRecheck.Store(time.Now())
 	}()
 	return false
+}
+
+// updateWithoutInterrupt is performUpdateCheck for the default mode, when a connection through
+// a member failed: the group moves to the best member, and leaves the live connections alone.
+// Those through the failed member end by themselves when it is down; the others still work, and
+// upstream closed them all, so one failed connection broke every download and call of the app.
+// The regular tests still move the group and close connections, as upstream does.
+func (g *URLTestGroup) updateWithoutInterrupt() bool {
+	g.updateAccess.Lock()
+	var selected, moved bool
+	for _, network := range []string{N.NetworkTCP, N.NetworkUDP} {
+		outbound, _ := g.selectForUpdate(network)
+		if outbound == nil {
+			continue
+		}
+		var previous adapter.Outbound
+		if network == N.NetworkTCP {
+			previous = g.selectedOutboundTCP.Swap(outbound)
+		} else {
+			previous = g.selectedOutboundUDP.Swap(outbound)
+		}
+		if previous != outbound {
+			selected = true
+			moved = moved || previous != nil
+		}
+	}
+	g.updateAccess.Unlock()
+	if moved {
+		g.logger.Info("selection moved after a failed connection, live connections kept")
+		g.signalSelection()
+	}
+	return selected
 }
 
 // failoverLost reports whether a selected member has no working result.
@@ -249,7 +284,7 @@ func (g *URLTestGroup) penaltyFailoverDial(ctx context.Context, network string, 
 	g.history.DeleteURLTestHistory(RealTag(failed, network))
 	g.penaltyAdd(failed.Tag())
 	g.maybeForceRetest()
-	fallback := g.penaltyBest(network, failed)
+	fallback := g.fallbackFor(network, failed)
 	if fallback == nil {
 		return nil, false
 	}
@@ -267,6 +302,57 @@ func (g *URLTestGroup) penaltyFailoverDial(ctx context.Context, network string, 
 	}
 	g.penaltyReset(fallback.Tag())
 	g.moveSelection(network, fallback)
+	return conn, true
+}
+
+// fallbackFor is the member a failed connection tries next: the best other member with a
+// result, or else, when no other member has one (no test answered yet, or the network was down
+// at the last one), the next member after failed in the group's order.
+func (g *URLTestGroup) fallbackFor(network string, failed adapter.Outbound) adapter.Outbound {
+	if best := g.penaltyBest(network, failed); best != nil {
+		return best
+	}
+	start := 0
+	for i, detour := range g.outbounds {
+		if detour == failed {
+			start = i + 1
+			break
+		}
+	}
+	for i := range g.outbounds {
+		detour := g.outbounds[(start+i)%len(g.outbounds)]
+		if detour != failed && common.Contains(detour.Network(), network) {
+			return detour
+		}
+	}
+	return nil
+}
+
+// penaltyFailoverListen is penaltyFailoverDial for UDP: a packet connection that cannot be opened
+// through a dead member is opened through the next one.
+func (g *URLTestGroup) penaltyFailoverListen(ctx context.Context, destination M.Socksaddr, failed adapter.Outbound, listenErr error) (conn net.PacketConn, ok bool) {
+	if !isPathDeadDialError(listenErr) {
+		return nil, false
+	}
+	g.history.DeleteURLTestHistory(RealTag(failed, N.NetworkUDP))
+	g.penaltyAdd(failed.Tag())
+	g.maybeForceRetest()
+	fallback := g.fallbackFor(N.NetworkUDP, failed)
+	if fallback == nil {
+		return nil, false
+	}
+	conn, err := fallback.ListenPacket(ctx, destination)
+	if err != nil {
+		g.logger.Error(E.Cause(err, "fallback listen via ", fallback.Tag()))
+		if isPathDeadDialError(err) {
+			g.history.DeleteURLTestHistory(RealTag(fallback, N.NetworkUDP))
+			g.penaltyAdd(fallback.Tag())
+			g.maybeForceRetest()
+		}
+		return nil, false
+	}
+	g.penaltyReset(fallback.Tag())
+	g.moveSelection(N.NetworkUDP, fallback)
 	return conn, true
 }
 

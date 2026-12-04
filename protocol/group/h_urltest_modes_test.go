@@ -60,6 +60,10 @@ func (o *hProbeOutbound) DialContext(ctx context.Context, network string, destin
 }
 
 func (o *hProbeOutbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	o.dials.Add(1)
+	if o.dead.Load() {
+		return nil, context.DeadlineExceeded
+	}
 	return net.ListenPacket("udp", "127.0.0.1:0")
 }
 
