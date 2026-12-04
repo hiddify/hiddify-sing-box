@@ -110,6 +110,8 @@ func (m *Manager) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	if stage == adapter.StartStateStarted { //H
 		m.access.Lock()
 		m.started = true
+		m.sortedOutbounds = nil // H: only the start needs the order; kept, it would hold what a hot reload removes
+		m.sortedStale = true    // H: and a start after this one sorts again
 		m.access.Unlock()
 	}
 	return nil

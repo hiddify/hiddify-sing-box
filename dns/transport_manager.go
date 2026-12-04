@@ -91,6 +91,8 @@ func (m *TransportManager) Start(stage adapter.StartStage, scope *adapter.Scope)
 	if stage == adapter.StartStateStarted {
 		m.access.Lock()
 		m.started = true
+		m.sortedTransports = nil // H: only the start needs the order; kept, it would hold what a hot reload removes
+		m.sortedStale = true     // H: and a start after this one sorts again
 		m.access.Unlock()
 	}
 	return nil
