@@ -351,15 +351,18 @@ func (s *StartedService) CloseService() error {
 	s.instance = nil
 	s.updateStatus(ServiceStatus_STOPPING)
 	s.serviceAccess.Unlock()
+	// the service is closed and idle either way; the error tells a caller that what the box set
+	// in the host (a system proxy it failed to disable) may still be set
+	var err error
 	if instance != nil {
-		_ = instance.Close()
+		err = instance.Close()
 	}
 	s.serviceAccess.Lock()
 	s.startedAt = time.Time{}
 	s.updateStatus(ServiceStatus_IDLE)
 	s.serviceAccess.Unlock()
 	runtimeDebug.FreeOSMemory()
-	return nil
+	return err
 }
 
 func (s *StartedService) SetError(err error) {
