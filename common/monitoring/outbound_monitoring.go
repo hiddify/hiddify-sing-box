@@ -1339,6 +1339,7 @@ func (m *OutboundMonitoring) loadHistory() *History {
 			state.history = *his
 			state.history.IpInfoFromCache = his.IpInfo != nil //H
 			state.history.IPv6FromCache = his.IPv6 != nil     //H
+			state.fillRegionFromName(tag)                     //H: a flag in its name, when the cache has no IP info
 			state.from_cache = true
 			state.mu.Unlock()
 		}

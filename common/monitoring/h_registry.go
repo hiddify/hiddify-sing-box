@@ -47,6 +47,7 @@ func (m *OutboundMonitoring) buildRegistry(previous *monitoringRegistry) (*monit
 			}
 			old.mu.Unlock()
 		}
+		state.fillRegionFromName(outbound.Tag())
 		registry.outbounds[outbound.Tag()] = state
 	}
 	for _, outbound := range m.outboundManager.Outbounds() {
