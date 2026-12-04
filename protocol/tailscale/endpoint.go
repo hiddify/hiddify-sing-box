@@ -335,6 +335,11 @@ func (t *Endpoint) postStart(scope *adapter.Scope) error {
 		return err
 	}
 	scope.Add(t.server.Close)
+	unwatch := t.binding.watch(t.server.Sys().NetMon.Get())
+	scope.Add(func() error {
+		unwatch()
+		return nil
+	})
 	localBackend := t.server.ExportLocalBackend()
 	t.localBackend.Store(localBackend)
 	scope.Add(func() error {
@@ -1035,7 +1040,7 @@ func (t *peerDNSQueryHandler) HandlePeerDNSQuery(ctx context.Context, query []by
 		}
 		return nil, err
 	}
-	compressedResponse := *response
+	compressedResponse := response.Copy()
 	compressedResponse.Compress = true
 	return compressedResponse.Pack()
 }

@@ -83,7 +83,8 @@ func (t *GroupTransport) detourReady(transportManager adapter.DNSTransportManage
 	if transport.Type() == C.DNSTypeUDP {
 		network = N.NetworkUDP
 	}
-	for _, detour := range referrer.References() {
+	detours, _ := referrer.References() // the DNS servers it refers to only resolve its own address
+	for _, detour := range detours {
 		if !outboundReady(outboundManager, detour, network) {
 			return false
 		}

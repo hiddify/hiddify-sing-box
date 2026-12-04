@@ -369,7 +369,7 @@ func newUTLSClient(ctx context.Context, logger logger.ContextLogger, serverAddre
 			return nil, E.New("Reality is conflict with ECH")
 		}
 		config.(*UTLSClientConfig).id = hECHClientHelloID(logger, options.UTLS.Fingerprint, id) //H
-		config, err = parseECHClientConfig(ctx, config.(ECHCapableConfig), options)
+		config, err = parseECHClientConfig(ctx, config.(ECHCapableConfig), options, domainResolver, directResolver)
 		if err != nil {
 			return nil, err
 		}

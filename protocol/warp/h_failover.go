@@ -122,7 +122,7 @@ func (w *WARPEndpoint) connect(session *warpSession, config *C.WARPConfig) {
 			}
 		}
 	}
-	var inner adapter.Endpoint
+	var inner adapter.Outbound
 	if !w.retry(done, "WARP", func() error { // AmneziaWG fails its start when the detour does not work yet
 		inner, err = w.newInner(config, peerAddr, peerPort)
 		return err
@@ -172,7 +172,7 @@ func (w *WARPEndpoint) replaceInner(done <-chan struct{}, config *C.WARPConfig, 
 		}
 		return false, E.Cause(err, "WARP: replace endpoint")
 	}
-	var old adapter.Endpoint
+	var old adapter.Outbound
 	if !w.publish(done, func() {
 		old = w.endpoint
 		w.endpoint = replacement
@@ -186,9 +186,9 @@ func (w *WARPEndpoint) replaceInner(done <-chan struct{}, config *C.WARPConfig, 
 }
 
 // newInner creates and starts a WireGuard or AmneziaWG endpoint for the given peer.
-func (w *WARPEndpoint) newInner(config *C.WARPConfig, peerAddr string, peerPort uint16) (adapter.Endpoint, error) {
+func (w *WARPEndpoint) newInner(config *C.WARPConfig, peerAddr string, peerPort uint16) (adapter.Outbound, error) {
 	var (
-		inner adapter.Endpoint
+		inner adapter.Outbound
 		err   error
 	)
 	mode := w.activeMode()          // read once: auto mode may choose another tunnel meanwhile, and the options are the tunnel's
@@ -584,7 +584,7 @@ func (w *WARPEndpoint) check(session *warpSession, networkChanged bool) {
 	if pauseManager := service.FromContext[pause.Manager](w.ctx); pauseManager != nil && (pauseManager.IsDevicePaused() || pauseManager.IsNetworkPaused()) {
 		return
 	}
-	var inner adapter.Endpoint
+	var inner adapter.Outbound
 	if !w.publish(session.done, func() { inner = w.endpoint }) { // the start ended: the endpoint is not its
 		return
 	}
@@ -651,7 +651,7 @@ func (w *WARPEndpoint) check(session *warpSession, networkChanged bool) {
 }
 
 // peerStatus reads the latest handshake and the bytes sent from the inner device.
-func peerStatus(inner adapter.Endpoint) (lastHandshake time.Time, tx uint64) {
+func peerStatus(inner adapter.Outbound) (lastHandshake time.Time, tx uint64) {
 	getter, isGetter := inner.(interface{ IpcGet() (string, error) })
 	if !isGetter {
 		return

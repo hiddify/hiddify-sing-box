@@ -153,3 +153,5 @@ func (c *ClientEndpoint) connHandler(conn net.Conn, request *Request) {
 	metadata.TunnelSource = request.UUID.String()
 	c.router.RouteConnectionEx(c.ctx, conn, metadata, func(it error) {})
 }
+
+func (c *ClientEndpoint) IsEndpoint() {}

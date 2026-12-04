@@ -3,7 +3,6 @@ package wireguard
 import (
 	"context"
 	"net"
-	"net/netip"
 	"time"
 
 	C "github.com/sagernet/sing-box/constant"
@@ -11,7 +10,6 @@ import (
 	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/bufio"
 	M "github.com/sagernet/sing/common/metadata"
-	N "github.com/sagernet/sing/common/network"
 )
 
 // The bind's connection through the dialer is made with no lock held, and written without
@@ -55,7 +53,7 @@ func (c *ClientBind) hConnect() (*wireConn, error) {
 	if dial == nil {
 		dial = &hDial{done: make(chan struct{})}
 		c.dialing = dial
-		go c.hDial(dial, opened, c.bindCtx, c.connectAddr)
+		go c.hDial(dial, opened, c.bindCtx, c.destination)
 	}
 	c.connAccess.Unlock()
 	select {
@@ -81,25 +79,19 @@ func (c *ClientBind) hLiveConn() *wireConn {
 }
 
 // hDial dials for the opening of the bind whose done channel is opened.
-func (c *ClientBind) hDial(dial *hDial, opened chan struct{}, bindCtx context.Context, address netip.AddrPort) {
+func (c *ClientBind) hDial(dial *hDial, opened chan struct{}, bindCtx context.Context, destination M.Socksaddr) {
 	// only the dial is bounded; the connection may live on its context, which ends when the
 	// connection closes
 	dialCtx, cancelDial := context.WithCancel(bindCtx)
 	dialTimer := time.AfterFunc(C.TCPTimeout, cancelDial)
 	var packetConn net.PacketConn
-	if c.isConnect {
-		udpConn, err := c.dialer.DialContext(dialCtx, N.NetworkUDP, M.SocksaddrFromNetIP(address))
-		if err == nil {
-			packetConn = bufio.NewUnbindPacketConn(udpConn)
-		}
-		dial.err = err
-	} else {
-		udpConn, err := c.dialer.ListenPacket(dialCtx, M.Socksaddr{Addr: netip.IPv4Unspecified()})
-		if err == nil {
-			packetConn = bufio.NewPacketConn(udpConn)
-		}
-		dial.err = err
+	// listened, not connected, so packets the peer sends from another of its addresses arrive too;
+	// the peer's address goes to the detour as the destination
+	udpConn, err := c.dialer.ListenPacket(dialCtx, destination)
+	if err == nil {
+		packetConn = bufio.NewPacketConn(udpConn)
 	}
+	dial.err = err
 	dialTimer.Stop()
 	c.connAccess.Lock()
 	c.dialing = nil
@@ -150,4 +142,9 @@ func (c *ClientBind) hWaitAfterFailure() {
 	case <-opened:
 	case <-time.After(time.Second):
 	}
+}
+
+// hasPeerAddress reports whether the bind sends to a single peer's address, not to any address.
+func (c *ClientBind) hasPeerAddress() bool {
+	return c.destination.Addr.IsValid() && !c.destination.Addr.IsUnspecified()
 }

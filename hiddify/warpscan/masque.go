@@ -65,7 +65,7 @@ func MASQUEProbe(dialer N.Dialer, tlsConfig aTLS.Config, useHTTP2 bool) Probe {
 		conn, err := qtls.Dial(ctx, bufio.NewBindPacketConn(packetConn, M.SocksaddrFromNetIP(addrPort).UDPAddr()), tlsConfig, &quic.Config{
 			// as the tunnel: Cloudflare refuses the handshake of a client without QUIC datagrams
 			EnableDatagrams: true,
-		})
+		}, nil)
 		if err != nil {
 			return 0, err
 		}

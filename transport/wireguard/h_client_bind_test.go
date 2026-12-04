@@ -60,7 +60,7 @@ func (c *hCapture) read(t *testing.T) []byte {
 }
 
 func hOpenBind(t *testing.T, reserved [3]uint8) *ClientBind {
-	bind := NewClientBind(context.Background(), logger.NOP(), &hLoopbackDialer{}, false, netip.AddrPort{}, reserved)
+	bind := NewClientBind(context.Background(), logger.NOP(), &hLoopbackDialer{}, M.Socksaddr{}, reserved)
 	_, _, err := bind.Open(0)
 	require.NoError(t, err)
 	t.Cleanup(func() { bind.Close() })
@@ -69,7 +69,7 @@ func hOpenBind(t *testing.T, reserved [3]uint8) *ClientBind {
 
 func TestH_ClientBindOpenAfterContextCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	bind := NewClientBind(ctx, logger.NOP(), &hLoopbackDialer{}, false, netip.AddrPort{}, [3]uint8{})
+	bind := NewClientBind(ctx, logger.NOP(), &hLoopbackDialer{}, M.Socksaddr{}, [3]uint8{})
 	cancel()
 	fns, port, err := bind.Open(0)
 	require.ErrorIs(t, err, context.Canceled)
@@ -106,8 +106,10 @@ func TestH_ClientBindSendWithoutModifyKeepsReservedBytes(t *testing.T) {
 	require.Equal(t, []byte{0x09, 0x08}, capture.read(t))
 }
 
+// Since v1.15.0-alpha.16 the bind clears the reserved bytes of a received packet only when it
+// has reserved bytes for the sender: the bind is given some.
 func TestH_ClientBindReceiveClearsReserved(t *testing.T) {
-	bind := NewClientBind(context.Background(), logger.NOP(), &hLoopbackDialer{}, false, netip.AddrPort{}, [3]uint8{})
+	bind := NewClientBind(context.Background(), logger.NOP(), &hLoopbackDialer{}, M.Socksaddr{}, [3]uint8{7, 7, 7})
 	fns, _, err := bind.Open(0)
 	require.NoError(t, err)
 	defer bind.Close()
@@ -122,14 +124,13 @@ func TestH_ClientBindReceiveClearsReserved(t *testing.T) {
 	_, err = capture.conn.WriteTo([]byte{0x02, 0x07, 0x07, 0x07, 0x05}, bindAddr)
 	require.NoError(t, err)
 
-	packets := [][]byte{make([]byte, 64)}
-	sizes := make([]int, 1)
-	eps := make([]conn.Endpoint, 1)
-	count, err := fns[0](packets, sizes, eps)
+	slab := make([]byte, 64)
+	packets := make([]conn.ReceivedPacket, 1)
+	count, err := fns[0](slab, packets)
 	require.NoError(t, err)
 	require.Equal(t, 1, count)
-	require.Equal(t, []byte{0x02, 0, 0, 0, 0x05}, packets[0][:sizes[0]])
-	require.Equal(t, capture.addrPort().String(), eps[0].DstToString())
+	require.Equal(t, []byte{0x02, 0, 0, 0, 0x05}, slab[packets[0].Offset:packets[0].Offset+packets[0].Size])
+	require.Equal(t, capture.addrPort().String(), packets[0].Endpoint.DstToString())
 }
 
 func hKey(t *testing.T) wgtypes.Key {

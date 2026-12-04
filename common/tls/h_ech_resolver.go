@@ -12,10 +12,11 @@ import (
 // handshake with it failed until the cache expired (hiddify-app#2539).
 const echConfigMaxAge = 10 * time.Minute
 
-// echQueryOptions is the query of an ECH config: through the DNS resolvers by the DNS rules, as
-// any query, but never answered from the DNS cache, so the answer is the server's current one.
-func echQueryOptions() adapter.DNSQueryOptions {
-	return adapter.DNSQueryOptions{DisableCache: true}
+// echQueryOptions is the query of an ECH config: through the resolver the outbound names, as any
+// query, but never answered from the DNS cache, so the answer is the server's current one.
+func echQueryOptions(options adapter.DNSQueryOptions) adapter.DNSQueryOptions {
+	options.DisableCache = true
+	return options
 }
 
 // echConfigTTL is how long a fetched ECH config is kept: the record's TTL, at most echConfigMaxAge.

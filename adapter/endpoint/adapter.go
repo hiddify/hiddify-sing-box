@@ -46,6 +46,9 @@ func (a *Adapter) Dependencies() []string {
 	return a.dependencies
 }
 
+func (a *Adapter) IsEndpoint() {
+}
+
 func (a *Adapter) DisplayType() string { //H
 	return C.ProxyDisplayName(a.Type()) //H
 } //H

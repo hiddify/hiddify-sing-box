@@ -106,7 +106,7 @@ func TestH_HTTP3TunnelFailureFallback(t *testing.T) {
 			client, err := NewClientWithTLS(t.Context(), log.NewNOPFactory().Logger(), N.SystemDialer,
 				option.ServerOptions{Server: address.AddrString(), ServerPort: address.Port},
 				option.OutboundTLSOptions{Enabled: true, Insecure: mode != "certificate"},
-				ClientOptions{Version: 3})
+				nil, ClientOptions{Version: 3})
 			require.NoError(t, err)
 			t.Cleanup(func() { client.Close() })
 			tcp := &fallbackTestDialer{}

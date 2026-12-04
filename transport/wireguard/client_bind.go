@@ -5,7 +5,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
-	"sync/atomic" //H
+	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing/common"
@@ -27,7 +27,7 @@ type ClientBind struct {
 	reservedAccess      sync.RWMutex
 	reservedForEndpoint map[netip.AddrPort][3]uint8
 	connAccess          sync.Mutex
-	conn                atomic.Pointer[wireConn] //H: read without the lock on the fast path
+	conn                atomic.Pointer[wireConn]
 	done                chan struct{}
 	destination         M.Socksaddr
 	reserved            [3]uint8
@@ -50,11 +50,10 @@ func NewClientBind(ctx context.Context, logger logger.Logger, dialer N.Dialer, d
 }
 
 func (c *ClientBind) connect() (*wireConn, error) {
-	serverConn := c.conn.Load() //H
+	serverConn := c.conn.Load()
 	if serverConn != nil {
 		select {
 		case <-serverConn.done:
-			serverConn = nil
 		default:
 			return serverConn, nil
 		}
@@ -84,28 +83,34 @@ func (c *ClientBind) receive(slab []byte, packets []conn.ReceivedPacket) (int, e
 	if err != nil {
 		select {
 		case <-c.done:
-			return
+			return 0, net.ErrClosed
 		default:
 		}
 		c.logger.Error(E.Cause(err, "connect to server"))
-		err = nil
-		c.pauseManager.WaitActiveContext(c.bindCtx)
 		select {
 		case <-c.done:
+			return 0, net.ErrClosed
 		case <-time.After(time.Second):
 		}
 		return 0, nil
 	}
 	n, addr, err := udpConn.ReadFrom(slab)
 	if err != nil {
-		udpConn.Close()
 		select {
 		case <-c.done:
+			return 0, net.ErrClosed
 		default:
-			c.logger.Error(E.Cause(err, "read packet"))
-			err = nil
 		}
-		return
+		if udpConn.Close() != nil {
+			return 0, nil
+		}
+		c.logger.Error(E.Cause(err, "read packet"))
+		select {
+		case <-c.done:
+			return 0, net.ErrClosed
+		case <-time.After(time.Second):
+		}
+		return 0, nil
 	}
 	source := M.SocksaddrFromNet(addr).Unwrap().AddrPort()
 	if n > 3 {
@@ -134,7 +139,7 @@ func (c *ClientBind) Close() error {
 	if c.bindDone != nil {
 		c.bindDone()
 	}
-	common.Close(common.PtrOrNil(c.conn.Load())) //H
+	common.Close(common.PtrOrNil(c.conn.Load())) //H: connAccess is held since the top
 	return nil
 }
 
@@ -186,7 +191,7 @@ func (c *ClientBind) SendWithoutModify(bufs [][]byte, ep conn.Endpoint, offset i
 		if offset > 0 {
 			buf = buf[offset:]
 		}
-		_, err = udpConn.WriteToUDPAddrPort(buf, destination)
+		_, err = udpConn.WriteTo(buf, M.SocksaddrFromNetIP(destination).UDPAddr())
 		if err != nil {
 			udpConn.Close()
 			return err

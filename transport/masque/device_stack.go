@@ -171,7 +171,8 @@ func (w *stackDevice) File() *os.File {
 	return nil
 }
 
-func (w *stackDevice) Read(bufs [][]byte, sizes []int, offset int) (count int, err error) {
+func (w *stackDevice) Read(slab []byte, packets []wgTun.ReadPacket) (int, error) {
+	buffer := slab[wgTun.ReadPacketSpacing : len(slab)-wgTun.ReadPacketSpacing]
 	select {
 	case packet, ok := <-w.outbound:
 		if !ok {
@@ -179,17 +180,14 @@ func (w *stackDevice) Read(bufs [][]byte, sizes []int, offset int) (count int, e
 		}
 		defer packet.DecRef()
 		var copyN int
-		/*rangeIterate(packet.Data().AsRange(), func(view *buffer.View) {
-			copyN += copy(bufs[0][offset+copyN:], view.AsSlice())
-		})*/
 		for _, view := range packet.AsSlices() {
-			copyN += copy(bufs[0][offset+copyN:], view)
+			copyN += copy(buffer[copyN:], view)
 		}
-		sizes[0] = copyN
+		packets[0] = wgTun.ReadPacket{Offset: wgTun.ReadPacketSpacing, Size: copyN}
 		return 1, nil
 	case packet := <-w.packetOutbound:
 		defer packet.Release()
-		sizes[0] = copy(bufs[0][offset:], packet.Bytes())
+		packets[0] = wgTun.ReadPacket{Offset: wgTun.ReadPacketSpacing, Size: copy(buffer, packet.Bytes())}
 		return 1, nil
 	case <-w.done:
 		return 0, os.ErrClosed

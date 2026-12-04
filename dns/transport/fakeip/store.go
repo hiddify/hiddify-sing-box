@@ -128,7 +128,12 @@ func (s *Store) Start() error {
 		s.inet4.current = metadata.Inet4Current
 		s.inet6.current = metadata.Inet6Current
 	} else {
-		s.resetCurrent() //H
+		if s.inet4.addressRange.IsValid() {
+			s.inet4.current = s.inet4.addressRange.Addr().Next()
+		}
+		if s.inet6.addressRange.IsValid() {
+			s.inet6.current = s.inet6.addressRange.Addr().Next()
+		}
 		_ = storage.FakeIPReset()
 	}
 	s.inet4.reservedEnd = s.inet4.current
@@ -136,16 +141,6 @@ func (s *Store) Start() error {
 	s.storage = storage
 	return nil
 }
-
-func (s *Store) resetCurrent() { //H
-	s.reservedCount = 0 //H
-	if s.inet4Range.IsValid() {
-		s.inet4Current = s.inet4Range.Addr().Next()
-	}
-	if s.inet6Range.IsValid() {
-		s.inet6Current = s.inet6Range.Addr().Next()
-	}
-} //H
 
 func (s *Store) Contains(address netip.Addr) bool {
 	return s.inet4.addressRange.Contains(address) || s.inet6.addressRange.Contains(address)
@@ -271,20 +266,15 @@ func (s *Store) Lookup(address netip.Addr) (string, bool) {
 	return s.storage.FakeIPLoad(address)
 }
 
-// Reset drops all mappings and restarts allocation from the beginning of the ranges. //H
-// From reF1nd/sing-box 08fc1d8a. //H
 func (s *Store) Reset() error {
-	s.addressAccess.Lock()         //H
-	defer s.addressAccess.Unlock() //H
-	err := s.storage.FakeIPReset() //H
-	if err != nil {                //H
-		return err //H
-	} //H
-	s.resetCurrent()                                             //H
-	return s.storage.FakeIPSaveMetadata(&adapter.FakeIPMetadata{ //H
-		Inet4Range:   s.inet4Range,   //H
-		Inet6Range:   s.inet6Range,   //H
-		Inet4Current: s.inet4Current, //H
-		Inet6Current: s.inet6Current, //H
-	}) //H
+	s.addressAccess.Lock()
+	defer s.addressAccess.Unlock()
+	for s.inflightStores > 0 {
+		s.storeCond.Wait()
+	}
+	err := s.storage.FakeIPReset()
+	if err != nil {
+		return err
+	}
+	return s.restartAllocation() //H the flushed store allocates from the start of its ranges
 }

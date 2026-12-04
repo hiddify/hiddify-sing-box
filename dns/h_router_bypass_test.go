@@ -381,6 +381,9 @@ func TestH_ClearCachePurgesReverseMapping(t *testing.T) {
 	cache, err := freelru.New[netip.Addr, string](16, maphash.NewHasher[netip.Addr]().Hash32, true)
 	require.NoError(t, err)
 	router.dnsReverseMapping = cache
+	// NewRouter makes both with reverse_mapping, and records nothing without the second
+	router.dnsECHPublicNames, err = freelru.New[string, string](16, maphash.NewHasher[string]().Hash32, true)
+	require.NoError(t, err)
 	router.ctx = service.ContextWith[adapter.NetworkManager](router.ctx, hNetworkManager{}) // ClearCache flushes the system cache
 	message := hQuery("example.com")
 	router.recordReverseMapping(message, FixedResponse(0, message.Question[0], []netip.Addr{netip.MustParseAddr("1.2.3.4")}, 60), nil)

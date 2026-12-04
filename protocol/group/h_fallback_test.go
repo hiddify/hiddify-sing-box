@@ -146,5 +146,6 @@ func TestH_FallbackPacket(t *testing.T) {
 	conn.Close()
 	require.Equal(t, "second", fallback.Now())
 	require.Equal(t, second, fallback.Selected(N.NetworkUDP))
-	require.Equal(t, []string{"first", "second"}, fallback.References())
+	references, _ := fallback.References()
+	require.Equal(t, []string{"first", "second"}, references)
 }

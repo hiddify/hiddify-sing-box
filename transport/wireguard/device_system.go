@@ -134,16 +134,11 @@ func (w *systemDevice) File() *os.File {
 	return nil
 }
 
-func (w *systemDevice) Read(bufs [][]byte, sizes []int, offset int) (count int, err error) {
-	if w.batchDevice != nil {
-		count, err = w.batchDevice.BatchRead(bufs, offset-tun.PacketOffset, sizes)
-	} else {
-		sizes[0], err = w.device.Read(bufs[0][offset-tun.PacketOffset:])
-		if err == nil {
-			sizes[0] -= tun.PacketOffset
-			count = 1
-		} else if errors.Is(err, tun.ErrTooManySegments) {
-			err = wgTun.ErrTooManySegments
+func (w *systemDevice) Read(slab []byte, packets []wgTun.ReadPacket) (int, error) {
+	if w.batchDevice == nil {
+		n, err := w.device.Read(slab[wgTun.ReadPacketSpacing-tun.PacketOffset : len(slab)-wgTun.ReadPacketSpacing])
+		if err != nil {
+			return 0, err
 		}
 		if n < tun.PacketOffset {
 			return 0, io.ErrUnexpectedEOF

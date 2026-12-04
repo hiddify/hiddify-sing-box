@@ -17,17 +17,18 @@ import (
 var _ adapter.DNSTransportManager = (*TransportManager)(nil)
 
 type TransportManager struct {
-	registry                 adapter.DNSTransportRegistry
-	outbound                 adapter.OutboundManager
-	defaultTag               string
-	access                   sync.RWMutex
-	transports               []adapter.DNSTransport
-	transportByTag           map[string]adapter.DNSTransport
-	defaultTransport         adapter.DNSTransport
-	defaultTransportFallback func() (adapter.DNSTransport, error)
-	fakeIPTransport          adapter.FakeIPTransport
-	scope                    *adapter.Scope // H: where servers created by hot reload are started
-	started                  bool
+	registry         adapter.DNSTransportRegistry
+	outbound         adapter.OutboundManager
+	defaultTag       string
+	access           sync.RWMutex
+	transports       []adapter.DNSTransport
+	transportByTag   map[string]adapter.DNSTransport
+	defaultTransport adapter.DNSTransport
+	fakeIPTransport  adapter.FakeIPTransport
+	sortedTransports []adapter.DNSTransport
+	sortedStale      bool           // H: a server was added or removed after Initialize, before the start
+	scope            *adapter.Scope // H: where servers created by hot reload are started
+	started          bool
 }
 
 func NewTransportManager(registry adapter.DNSTransportRegistry, outbound adapter.OutboundManager, defaultTag string) *TransportManager {
@@ -54,39 +55,33 @@ func (m *TransportManager) Initialize(defaultTransportFallback func() (adapter.D
 		m.transportByTag[defaultTransport.Tag()] = defaultTransport
 		m.defaultTransport = defaultTransport
 	}
+	return m.sortLocked() //H
+}
+
+// sortLocked orders the servers by their dependencies; call with access held. //H
+func (m *TransportManager) sortLocked() error {
 	sortedTransports, err := m.sortTransports(m.transports)
 	if err != nil {
 		return err
 	}
 	m.sortedTransports = sortedTransports
+	m.sortedStale = false
 	return nil
 }
 
 func (m *TransportManager) Start(stage adapter.StartStage, scope *adapter.Scope) error {
-	m.access.Lock()
-	m.scope = scope
-	if stage == adapter.StartStateInitialize {
-		if m.defaultTag != "" && m.defaultTransport == nil {
+	m.access.Lock()    //H
+	m.scope = scope    //H
+	if m.sortedStale { // H: servers created or removed after Initialize start in order too
+		err := m.sortLocked()
+		if err != nil {
 			m.access.Unlock()
-			return E.New("default DNS server not found: ", m.defaultTag)
-		}
-		if m.defaultTransport == nil {
-			defaultTransport, err := m.defaultTransportFallback()
-			if err != nil {
-				m.access.Unlock()
-				return E.Cause(err, "default DNS server fallback")
-			}
-			m.transports = append(m.transports, defaultTransport)
-			m.transportByTag[defaultTransport.Tag()] = defaultTransport
-			m.defaultTransport = defaultTransport
+			return err
 		}
 	}
-	transports := m.transports
-	m.access.Unlock()
-	if stage == adapter.StartStateStart {
-		return m.startTransports(scope, transports)
-	}
-	for _, transport := range transports {
+	sortedTransports := m.sortedTransports
+	m.access.Unlock() //H
+	for _, transport := range sortedTransports {
 		name := "dns/" + transport.Type() + "[" + transport.Tag() + "]"
 		err := scope.Start(name, transport, stage)
 		if err != nil {
@@ -220,6 +215,7 @@ func (m *TransportManager) remove(tag string, ignoreDependents bool) error {
 		m.fakeIPTransport = nil
 	}
 	started := m.started
+	m.sortedStale = m.sortedStale || !started //H
 	m.access.Unlock()
 	if started {
 		return adapter.CloseLate(m.scope, transport)
@@ -265,6 +261,7 @@ func (m *TransportManager) Create(ctx context.Context, logger log.ContextLogger,
 		m.transports = append(m.transports, transport)
 	}
 	m.transportByTag[tag] = transport
+	m.sortedStale = m.sortedStale || !started //H
 	err = m.setRoles(tag, transport, replaced && m.defaultTransport == existsTransport)
 	m.access.Unlock()
 	if replaced {

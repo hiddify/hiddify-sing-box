@@ -27,7 +27,13 @@ type http2ClientConn struct {
 }
 
 func newHTTP2ClientConn(transport *http2.Transport, conn net.Conn) (*http2ClientConn, error) {
-	clientConn, err := transportHTTP2NewClientConn(http2TransportInit(transport), conn, nil)
+	stdTransport := http2TransportInit(transport)
+	// H: http2NewClientConn needs the HTTP/2 transport that net/http creates lazily, on the
+	// first use of the http.Transport; without it every connection fails with
+	// errors.ErrUnsupported. Clone is the cheapest exported method that runs that setup
+	// (a sync.Once) and changes nothing else.
+	stdTransport.Clone() //H
+	clientConn, err := transportHTTP2NewClientConn(stdTransport, conn, nil)
 	if err != nil {
 		return nil, err
 	}

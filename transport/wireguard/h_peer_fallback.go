@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/hiddify/peerfallback"
+	M "github.com/sagernet/sing/common/metadata"
 	"github.com/sagernet/wireguard-go/conn"
 )
 
@@ -20,7 +21,7 @@ func newPeerFallback(e *Endpoint, bind conn.Bind) *peerFallback {
 		return nil
 	}
 	clientBind, isClient := bind.(*ClientBind)
-	if isClient && !clientBind.isConnect {
+	if isClient && !clientBind.hasPeerAddress() {
 		clientBind = nil
 	}
 	publicKey := hex.EncodeToString(e.peers[0].publicKey[:])
@@ -58,7 +59,7 @@ func (e *Endpoint) pathChanged() {
 // moveTo makes the bind send to address: the connection through the dialer is made again.
 func (c *ClientBind) moveTo(address netip.AddrPort) {
 	c.connAccess.Lock()
-	c.connectAddr = address
+	c.destination = M.SocksaddrFromNetIP(address)
 	current := c.conn.Load()
 	c.connAccess.Unlock()
 	if current != nil {

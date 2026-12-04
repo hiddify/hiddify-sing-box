@@ -170,7 +170,7 @@ func (t *Transport) SearchDomains() []string {
 		return nil
 	}
 	systemConfig := t.configSource.Configuration()
-	if t.resolved != nil && systemConfig.SystemdResolved {
+	if t.resolved != nil && systemConfig.SystemdResolved && !t.resolved.Fallback() { //H resolv.conf answers in fallback: its search domains
 		return t.resolved.SearchDomains()
 	}
 	return systemConfig.Search

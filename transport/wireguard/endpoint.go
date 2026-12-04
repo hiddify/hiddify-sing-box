@@ -198,10 +198,10 @@ func (e *Endpoint) Start(postStart bool) error {
 				destination = M.SocksaddrFromNetIP(e.peers[0].endpoint)
 			}
 		}
-		clientBind := NewClientBind(e.options.Context, e.options.Logger, e.options.Dialer, isConnect, connectAddr, reserved) //H
-		clientBind.onReconnect = e.pathChanged                                                                               //H: MTU discovery, fallback
-		e.clientBind.Store(clientBind)                                                                                       //H
-		bind = clientBind                                                                                                    //H
+		clientBind := NewClientBind(e.options.Context, e.options.Logger, e.options.Dialer, destination, reserved) //H
+		clientBind.onReconnect = e.pathChanged                                                                    //H: MTU discovery, fallback
+		e.clientBind.Store(clientBind)                                                                            //H
+		bind = clientBind                                                                                         //H
 	}
 	if isUDPListener || len(e.peers) > 1 {
 		for _, peer := range e.peers {

@@ -108,7 +108,7 @@ func (d *hSilentDialer) ListenPacket(ctx context.Context, destination M.Socksadd
 func TestH_ClientBindCloseDuringASilentDial(t *testing.T) {
 	dialer := &hSilentDialer{release: make(chan struct{})}
 	defer close(dialer.release)
-	bind := NewClientBind(context.Background(), logger.NOP(), dialer, true, netip.MustParseAddrPort("127.0.0.1:51820"), [3]uint8{})
+	bind := NewClientBind(context.Background(), logger.NOP(), dialer, M.SocksaddrFromNetIP(netip.MustParseAddrPort("127.0.0.1:51820")), [3]uint8{})
 	_, _, err := bind.Open(0)
 	require.NoError(t, err)
 	results := make(chan error, 4)
@@ -134,7 +134,7 @@ func TestH_ClientBindCloseDuringASilentDial(t *testing.T) {
 // An aborted bind stays closed: the endpoint closes with it, and a reconnect that was on its
 // way must not open it again behind the close.
 func TestH_ClientBindAbortIsForGood(t *testing.T) {
-	bind := NewClientBind(context.Background(), logger.NOP(), &hLoopbackDialer{}, false, netip.AddrPort{}, [3]uint8{})
+	bind := NewClientBind(context.Background(), logger.NOP(), &hLoopbackDialer{}, M.Socksaddr{}, [3]uint8{})
 	_, _, err := bind.Open(0)
 	require.NoError(t, err)
 	require.NoError(t, bind.Close())

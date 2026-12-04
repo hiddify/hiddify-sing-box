@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
 	"testing"
 
 	"golang.org/x/net/http2"
@@ -20,9 +21,16 @@ func (w serverTestWriter) Write([]byte) (int, error) {
 	return w.n, w.err
 }
 
+// serverTestFlusher is the response writer the server conn flushes through its controller.
 type serverTestFlusher struct {
 	flushed bool
 }
+
+func (f *serverTestFlusher) Header() http.Header { return http.Header{} }
+
+func (f *serverTestFlusher) Write(b []byte) (int, error) { return len(b), nil }
+
+func (f *serverTestFlusher) WriteHeader(int) {}
 
 func (f *serverTestFlusher) Flush() {
 	f.flushed = true
@@ -48,8 +56,8 @@ func TestH_ServerHTTPConnWrite(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			flusher := new(serverTestFlusher)
 			conn := &ServerHTTPConn{
-				HTTP2Conn: NewHTTPConn(nil, serverTestWriter{n: test.n, err: test.err}),
-				Flusher:   flusher,
+				HTTP2Conn:  NewHTTPConn(nil, serverTestWriter{n: test.n, err: test.err}),
+				Controller: http.NewResponseController(flusher),
 			}
 			n, err := conn.Write([]byte("payload"))
 			if n != test.n {

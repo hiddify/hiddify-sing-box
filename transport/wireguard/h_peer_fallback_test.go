@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sagernet/sing/common/logger"
+	M "github.com/sagernet/sing/common/metadata"
 )
 
 // A move redials a bind connected to the peer's address, and only that kind of bind.
@@ -15,10 +16,10 @@ func TestH_PeerFallbackMove(t *testing.T) {
 		options: EndpointOptions{Context: context.Background(), Logger: logger.NOP(), PeerFallback: []netip.AddrPort{v6}},
 		peers:   []peerConfig{{endpoint: v4}},
 	}
-	connected := NewClientBind(context.Background(), logger.NOP(), nil, true, v4, [3]uint8{})
+	connected := NewClientBind(context.Background(), logger.NOP(), nil, M.SocksaddrFromNetIP(v4), [3]uint8{})
 	f := newPeerFallback(e, connected)
 	f.Check() // nothing sent: no move
-	if connected.connectAddr != v4 {
+	if connected.destination != M.SocksaddrFromNetIP(v4) {
 		t.Fatal("moved while idle")
 	}
 	if newPeerFallback(&Endpoint{options: e.options, peers: []peerConfig{{}}}, connected) != nil {

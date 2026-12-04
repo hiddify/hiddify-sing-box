@@ -315,6 +315,7 @@ type topLazyEndpoint struct {
 
 func (e topLazyEndpoint) Type() string                                               { return "wireguard" }
 func (e topLazyEndpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error { return nil }
+func (e topLazyEndpoint) IsEndpoint()                                                {}
 
 // Keep top picks among the lazy endpoints as among the lazy outbounds: a slow endpoint rests like
 // a slow outbound, a fast one is kept, and an endpoint that is not lazy is not its business.
@@ -350,3 +351,4 @@ type fakeEndpoint struct {
 }
 
 func (e *fakeEndpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error { return nil }
+func (e *fakeEndpoint) IsEndpoint()                                                {}

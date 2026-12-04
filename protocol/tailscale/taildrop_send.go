@@ -184,7 +184,7 @@ func (t *Endpoint) taildropTargets() (canShareFiles bool, targets map[string]boo
 	}
 	nodeBackend := localBackend.NodeBackend()
 	self := nodeBackend.Self()
-	if !self.Valid() || !self.CapMap().Contains(tailcfg.CapabilityFileSharing) {
+	if !self.Valid() || !self.CapMap().Contains(nodecap.FileSharing) {
 		return false, nil
 	}
 	targets = make(map[string]bool)

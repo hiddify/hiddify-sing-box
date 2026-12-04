@@ -41,7 +41,7 @@ func TestH_MASQUEClientPinsPublicKeySHA256(t *testing.T) {
 	pin := strings.ToUpper(hex.EncodeToString(sum[:]))
 
 	verify := func(options option.MASQUEOutboundTLSOptions) error {
-		config, err := NewMASQUEClient(context.Background(), log.NewNOPFactory().Logger(), "edge", [][]byte{clientCert}, clientKey, &otherKey.PublicKey, options)
+		config, err := NewMASQUEClient(context.Background(), log.NewNOPFactory().Logger(), "edge", [][]byte{clientCert}, clientKey, &otherKey.PublicKey, options, nil)
 		require.NoError(t, err)
 		return config.(*STDClientConfig).config.VerifyPeerCertificate([][]byte{edgeCert}, nil)
 	}

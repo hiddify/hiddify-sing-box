@@ -134,15 +134,13 @@ func (c *http3ClientImpl) dialConn(ctx context.Context, offer *dialOffer) (*http
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, wrapHTTP3Error(err)
+		err = wrapHTTP3Error(err) //H: TLS failures stay visible, not "HTTP/3 unavailable"
+		offer.err = err
+		return nil, err
 	}
-	quicConn, err := qtls.DialEarly(ctx, rawConn, c.tlsConfig, c.quicConfig)
-	if err != nil {
-		rawConn.Close()
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, wrapHTTP3Error(err)
+	if !current {
+		quicConn.CloseWithError(0, "")
+		return nil, net.ErrClosed
 	}
 	c.conn = &http3Conn{ClientConn: c.transport.NewClientConn(quicConn), streams: 1}
 	return c.conn, nil
@@ -196,7 +194,7 @@ func (c *http3ClientImpl) openRequestStream(ctx context.Context, extendedConnect
 			if ctx.Err() != nil {
 				err = ctx.Err()
 			} else {
-				err = E.Cause1(ErrHTTP3Unavailable, err)
+				err = wrapHTTP3Error(err) //H
 			}
 		}
 		c.release(conn, keepSession)
@@ -207,10 +205,7 @@ func (c *http3ClientImpl) openRequestStream(ctx context.Context, extendedConnect
 func (c *http3ClientImpl) openStream(ctx context.Context, request *http.Request, extendedConnect bool, keepSession bool) (*http3.RequestStream, *http3Conn, error) {
 	conn, stream, err := c.openRequestStream(ctx, extendedConnect, keepSession)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, nil, ctx.Err()
-		}
-		return nil, nil, wrapHTTP3Error(err)
+		return nil, nil, err
 	}
 	stop := context.AfterFunc(ctx, func() {
 		stream.CancelRead(0)
@@ -299,8 +294,18 @@ func (c *http3ClientImpl) OpenTunnel(ctx context.Context, request tunnelRequest)
 	}
 	return &http3RequestDatagramStream{
 		stream:           stream,
-		datagramsEnabled: clientConn.Settings().EnableDatagrams,
+		datagramsEnabled: conn.Settings().EnableDatagrams,
+		onClose:          func() { c.release(conn, keepSession) },
 	}, nil
+}
+
+func (c *http3ClientImpl) CloseIdleConnections() {
+	c.access.Lock()
+	defer c.access.Unlock()
+	if c.conn != nil && c.conn.streams == 0 {
+		c.conn.CloseWithError(0, "")
+		c.conn = nil
+	}
 }
 
 func (c *http3ClientImpl) ResetConnection() {
@@ -394,6 +399,7 @@ func (c *http3StreamConn) NeedAdditionalReadDeadline() bool {
 type http3RequestDatagramStream struct {
 	stream           *http3.RequestStream
 	datagramsEnabled bool
+	onClose          func()
 	closed           atomic.Bool
 }
 
@@ -423,7 +429,9 @@ func (s *http3RequestDatagramStream) wrapError(err error) error {
 }
 
 func (s *http3RequestDatagramStream) Close() error {
-	s.closed.Store(true)
+	if s.closed.Swap(true) {
+		return nil
+	}
 	s.stream.SetWriteDeadline(time.Now())
 	s.stream.CancelRead(0)
 	err := s.stream.Close()

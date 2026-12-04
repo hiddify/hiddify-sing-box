@@ -17,16 +17,17 @@ import (
 var _ adapter.OutboundManager = (*Manager)(nil)
 
 type Manager struct {
-	registry                adapter.OutboundRegistry
-	endpoint                adapter.EndpointManager
-	defaultTag              string
-	access                  sync.RWMutex
-	outbounds               []adapter.Outbound
-	outboundByTag           map[string]adapter.Outbound
-	defaultOutbound         adapter.Outbound
-	defaultOutboundFallback func() (adapter.Outbound, error)
-	scope                   *adapter.Scope // H: where outbounds created by hot reload are started
-	started                 bool
+	registry        adapter.OutboundRegistry
+	endpoint        adapter.EndpointManager
+	defaultTag      string
+	access          sync.RWMutex
+	outbounds       []adapter.Outbound
+	outboundByTag   map[string]adapter.Outbound
+	defaultOutbound adapter.Outbound
+	sortedOutbounds []adapter.Outbound
+	sortedStale     bool           // H: an outbound was added or removed after Initialize, before the start
+	scope           *adapter.Scope // H: where outbounds created by hot reload are started
+	started         bool
 
 	insecure map[string]string // H: why each outbound is not secure (option.InsecureReason)
 }
@@ -60,43 +61,42 @@ func (m *Manager) Initialize(defaultOutboundFallback func() (adapter.Outbound, e
 		m.outboundByTag[directOutbound.Tag()] = directOutbound
 		m.defaultOutbound = directOutbound
 	}
+	return m.sortLocked() //H
+}
+
+// sortLocked orders the outbounds and endpoints by their dependencies; call with access held. //H
+func (m *Manager) sortLocked() error {
 	sortedOutbounds, err := sortOutbounds(slices.Concat(m.outbounds, common.Map(m.endpoint.Endpoints(), func(it adapter.Endpoint) adapter.Outbound { return it })))
 	if err != nil {
 		return err
 	}
 	m.sortedOutbounds = sortedOutbounds
+	m.sortedStale = false
 	return nil
 }
 
 func (m *Manager) Start(stage adapter.StartStage, scope *adapter.Scope) error {
-	m.access.Lock()
-	m.scope = scope
-	if stage == adapter.StartStateInitialize {
-		if m.defaultTag != "" && m.defaultOutbound == nil {
-			defaultEndpoint, loaded := m.endpoint.Get(m.defaultTag)
-			if !loaded {
-				m.access.Unlock()
-				return E.New("default outbound not found: ", m.defaultTag)
+	m.access.Lock()    //H
+	m.scope = scope    //H
+	if m.sortedStale { // H: outbounds created or removed after Initialize start in order too
+		err := m.sortLocked()
+		if err != nil {
+			m.access.Unlock()
+			return err
+		}
+	}
+	sortedOutbounds := m.sortedOutbounds
+	m.access.Unlock() //H
+	for _, outbound := range sortedOutbounds {
+		if endpoint, isEndpoint := outbound.(adapter.Endpoint); isEndpoint {
+			if stage == adapter.StartStateStart {
+				err := m.endpoint.StartEndpoint(endpoint)
+				if err != nil {
+					return err
+				}
 			}
 			continue
 		}
-		if m.defaultOutbound == nil {
-			directOutbound, err := m.defaultOutboundFallback()
-			if err != nil {
-				m.access.Unlock()
-				return E.Cause(err, "create direct outbound for fallback")
-			}
-			m.outbounds = append(m.outbounds, directOutbound)
-			m.outboundByTag[directOutbound.Tag()] = directOutbound
-			m.defaultOutbound = directOutbound
-		}
-	}
-	outbounds := m.outbounds
-	m.access.Unlock()
-	if stage == adapter.StartStateStart {
-		return m.startOutbounds(scope, append(outbounds, common.Map(m.endpoint.Endpoints(), func(it adapter.Endpoint) adapter.Outbound { return it })...))
-	}
-	for _, outbound := range outbounds {
 		lifecycle, isLifecycle := adapter.AsLifecycle(outbound) // H: also closes outbounds that only have Close
 		if !isLifecycle {
 			continue
@@ -107,7 +107,7 @@ func (m *Manager) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 			return err
 		}
 	}
-	if stage == adapter.StartStateStarted {
+	if stage == adapter.StartStateStarted { //H
 		m.access.Lock()
 		m.started = true
 		m.access.Unlock()
@@ -134,22 +134,7 @@ func sortOutbounds(outbounds []adapter.Outbound) ([]adapter.Outbound, error) {
 			}
 			sorted[outboundTag] = true
 			canContinue = true
-			if endpoint, isEndpoint := outboundToStart.(adapter.Endpoint); isEndpoint {
-				err := m.endpoint.StartEndpoint(endpoint)
-				if err != nil {
-					return err
-				}
-				continue
-			}
-			lifecycle, isLifecycle := adapter.AsLifecycle(outboundToStart) // H
-			if !isLifecycle {
-				continue
-			}
-			name := "outbound/" + outboundToStart.Type() + "[" + outboundTag + "]"
-			err := scope.Start(name, lifecycle, adapter.StartStateStart)
-			if err != nil {
-				return err
-			}
+			sortedOutbounds = append(sortedOutbounds, outboundToSort)
 		}
 		if len(sorted) == len(outbounds) {
 			break
@@ -242,6 +227,7 @@ func (m *Manager) remove(tag string, ignoreDependents bool) error {
 		}
 	}
 	started := m.started
+	m.sortedStale = m.sortedStale || !started //H
 	m.access.Unlock()
 	if started {
 		return adapter.CloseLate(m.scope, outbound)
@@ -303,6 +289,7 @@ func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.
 	}
 	m.outboundByTag[tag] = outbound
 	m.insecure[tag] = option.InsecureReason(options) //H
+	m.sortedStale = m.sortedStale || !started        //H
 	if tag == m.defaultTag || (m.defaultTag == "" && m.defaultOutbound == nil) || m.defaultOutbound == existsOutbound && replaced {
 		m.defaultOutbound = outbound
 	}

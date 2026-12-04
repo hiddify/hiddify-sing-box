@@ -27,7 +27,6 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/sagernet/sing-box/adapter"
 	tf "github.com/sagernet/sing-box/common/tlsfragment" //H
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
@@ -153,7 +152,7 @@ func (e *RealityClientConfig) Client(conn net.Conn) (Conn, error) {
 
 // H: realityClientVersion is the Xray version reported to REALITY servers. Servers compare it
 // with their minClientVer (Xray v26.7 applied 26.3.27 when unset), so it follows Xray's latest
-// release instead of sing-box's old 1.8.1, which those servers reject.
+// release instead of sing-box's own version, which those servers reject.
 var realityClientVersion = [3]byte{26, 10, 17}
 
 func (e *RealityClientConfig) ClientHandshake(ctx context.Context, conn net.Conn) (aTLS.Conn, error) { //H
@@ -167,9 +166,6 @@ func (e *RealityClientConfig) ClientHandshake(ctx context.Context, conn net.Conn
 } //H
 
 func (e *RealityClientConfig) clientHandshake(ctx context.Context, conn net.Conn, classical bool) (aTLS.Conn, error) { //H
-	verifier := &realityVerifier{
-		serverName: e.uClient.ServerName(),
-	}
 	uConfig := e.uClient.config.Clone()
 	var nowTime time.Time
 	if uConfig.Time != nil {
@@ -219,16 +215,8 @@ func (e *RealityClientConfig) clientHandshake(ctx context.Context, conn net.Conn
 	hello.SessionId = make([]byte, 32)
 	copy(hello.Raw[39:], hello.SessionId)
 
-	var nowTime time.Time
-	if uConfig.Time != nil {
-		nowTime = uConfig.Time()
-	} else {
-		nowTime = time.Now()
-	}
-	binary.BigEndian.PutUint64(hello.SessionId, uint64(nowTime.Unix()))
-
 	copy(hello.SessionId[:3], realityClientVersion[:]) //H
-	binary.BigEndian.PutUint32(hello.SessionId[4:], uint32(time.Now().Unix()))
+	binary.BigEndian.PutUint32(hello.SessionId[4:], uint32(nowTime.Unix()))
 	copy(hello.SessionId[8:], e.shortID[:])
 	if debug.Enabled {
 		fmt.Printf("REALITY hello.sessionId[:16]: %v\n", hello.SessionId[:16])
@@ -276,8 +264,8 @@ func (e *RealityClientConfig) clientHandshake(ctx context.Context, conn net.Conn
 	}
 
 	if !verifier.verified {
-		go realityClientFallback(e.ctx, uConn, e.uClient.ServerName(), e.uClient.id)
-		return nil, errRealityVerificationFailed //H
+		go realityClientFallback(e.ctx, e.HandshakeTimeout(), uConn, e.uClient.ServerName(), e.uClient.id)
+		return nil, errRealityVerificationFailed
 	}
 
 	return &realityClientConnWrapper{uConn}, nil

@@ -673,7 +673,7 @@ func (s *ServerEndpoint) DetachReturn(returnPath tun.Return) error {
 }
 
 func (s *ServerEndpoint) JudgeFlow(network uint8, source netip.AddrPort, destination netip.AddrPort, firstPacket []byte) tun.FlowVerdict {
-	return judgeOpenVPNFlow(s.router, s.Tag(), s.Type(), s.lookupPeerUser(source.Addr()), s.localAddresses, network, source, destination, firstPacket) //H: user
+	return s.judgeFlow(s.ctx, s, s.lookupPeerUser(source.Addr()), s.localAddresses, network, source, destination, firstPacket) //H: user
 }
 
 func (s *ServerEndpoint) NewDNSPacket(payload []byte, source M.Socksaddr, destination M.Socksaddr, writer N.PacketWriter) {

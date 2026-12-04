@@ -152,7 +152,7 @@ func (w *WARPEndpoint) adopt(candidate *WARPEndpoint) error {
 	close(session.finished) // no start runs in it: the tunnel is the candidate's
 	done := session.done
 	w.replaceAccess.Lock()
-	var old adapter.Endpoint
+	var old adapter.Outbound
 	adopted := w.publish(done, func() {
 		old = w.endpoint
 		w.endpoint = inner

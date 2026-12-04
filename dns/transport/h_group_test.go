@@ -32,12 +32,15 @@ type hGroupMember struct {
 }
 
 // References is the member's detour, as a remote DNS server gives it.
-func (m *hGroupMember) References() []string {
+func (m *hGroupMember) References() ([]string, []string) {
 	if m.detour == "" {
-		return nil
+		return nil, nil
 	}
-	return []string{m.detour}
+	return []string{m.detour}, nil
 }
+
+// detourReady finds the detour by this interface: a member that stops being one is never held back.
+var _ adapter.Referrer = (*hGroupMember)(nil)
 
 // hStatusOutbound is an outbound or endpoint with the status a test sets.
 type hStatusOutbound struct {

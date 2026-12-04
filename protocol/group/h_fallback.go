@@ -96,8 +96,8 @@ func (s *Fallback) All() []string {
 }
 
 // References keeps every member in use: any of them may carry the next connection.
-func (s *Fallback) References() []string {
-	return s.tags
+func (s *Fallback) References() ([]string, []string) {
+	return s.tags, nil
 }
 
 func (s *Fallback) Selected(network string) adapter.Outbound {

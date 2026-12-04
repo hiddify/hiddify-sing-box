@@ -22,9 +22,10 @@ import (
 )
 
 type systemBinding struct {
-	control      func(network, address string, conn syscall.RawConn) error
-	listenPacket func(ctx context.Context, network, address string) (nettype.PacketConn, error)
-	defaultRoute func() (netmon.DefaultRouteDetails, error)
+	interfaceFinder control.InterfaceFinder
+	control         func(network, address string, conn syscall.RawConn) error
+	listenPacket    func(ctx context.Context, network, address string) (nettype.PacketConn, error)
+	defaultRoute    func() (netmon.DefaultRouteDetails, error)
 }
 
 func newSystemBinding(ctx context.Context, logger logger.ContextLogger) (systemBinding, error) {
@@ -58,8 +59,9 @@ func newSystemBinding(ctx context.Context, logger logger.ContextLogger) (systemB
 				}
 			}), nil
 		})
+		binding.interfaceFinder = interfaceFinder
 		binding.defaultRoute = func() (netmon.DefaultRouteDetails, error) {
-			defaultInterface := network.InterfaceMonitor().DefaultInterface()
+			defaultInterface := interfaceMonitor.DefaultInterface()
 			if defaultInterface == nil {
 				return netmon.DefaultRouteDetails{}, nil
 			}

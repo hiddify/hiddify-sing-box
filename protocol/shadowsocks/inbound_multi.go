@@ -35,15 +35,18 @@ var (
 
 type MultiInbound struct {
 	inbound.Adapter
-	ctx         context.Context
-	router      adapter.ConnectionRouterEx
-	logger      logger.ContextLogger
-	listener    *listener.Listener
-	service     shadowsocks.MultiService[int]
-	usersAccess sync.RWMutex
-	users       []option.ShadowsocksUser
-	tracker     adapter.SSMTracker
-	obfs        obfsServer
+	ctx      context.Context
+	router   adapter.ConnectionRouterEx
+	logger   logger.ContextLogger
+	listener *listener.Listener
+	service  shadowsocks.MultiService[multiUser]
+	tracker  adapter.SSMTracker
+	obfs     obfsServer //H
+}
+
+type multiUser struct {
+	index int
+	name  string
 }
 
 func newMultiInbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.ShadowsocksInboundOptions) (*MultiInbound, error) {
@@ -150,8 +153,8 @@ func (h *MultiInbound) NewPacket(buffer *buf.Buffer, source M.Socksaddr) {
 }
 
 func (h *MultiInbound) newConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext) error {
-	markAuthenticated(ctx)
-	userIndex, loaded := auth.UserFromContext[int](ctx)
+	markAuthenticated(ctx) //H
+	user, loaded := auth.UserFromContext[multiUser](ctx)
 	if !loaded {
 		return os.ErrInvalid
 	}

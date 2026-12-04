@@ -381,8 +381,8 @@ func createHTTPClient(dest M.Socksaddr, dialer N.Dialer, options *option.V2RayXH
 				if dErr != nil {
 					return nil, dErr
 				}
-				quicConn, dErr := qtls.DialEarly(ctx, udpConn, tlsConfig, cfg) //H
-				if dErr != nil {                                               //H
+				quicConn, dErr := qtls.DialEarly(ctx, udpConn, tlsConfig, cfg, nil) //H
+				if dErr != nil {                                                    //H
 					udpConn.Close()  //H
 					return nil, dErr //H
 				} //H

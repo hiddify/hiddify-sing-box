@@ -22,17 +22,23 @@ type hFakeIPTransport struct {
 
 func (t *hFakeIPTransport) Store() adapter.FakeIPStore { return t.store }
 
+type hOtherTransport struct{ adapter.DNSTransport }
+
+// hFakeIPTransportManager lists a FakeIP server among others, as the flush finds it.
 type hFakeIPTransportManager struct {
 	adapter.DNSTransportManager
 	transport adapter.FakeIPTransport
 }
 
-func (m *hFakeIPTransportManager) FakeIP() adapter.FakeIPTransport { return m.transport }
+func (m *hFakeIPTransportManager) Transports() []adapter.DNSTransport {
+	return []adapter.DNSTransport{&hOtherTransport{}, m.transport}
+}
 
 // /cache/fakeip/flush must clear the FakeIP store in use; with store_fakeip off that is the
 // in-memory store, which the cache file reset never touched.
 func TestH_FlushFakeIPClearsMemoryStore(t *testing.T) {
-	store := fakeip.NewStore(context.Background(), logger.NOP(), netip.MustParsePrefix("198.18.0.0/15"), netip.Prefix{})
+	store, err := fakeip.NewStore(context.Background(), logger.NOP(), netip.MustParsePrefix("198.18.0.0/15"), netip.Prefix{})
+	require.NoError(t, err)
 	require.NoError(t, store.Start())
 	address, err := store.Create("example.com", false)
 	require.NoError(t, err)

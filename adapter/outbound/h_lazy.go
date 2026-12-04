@@ -52,7 +52,7 @@ var (
 	_ adapter.InterfaceUpdateListener = (*Lazy)(nil)
 	_ adapter.StatusErrorer           = (*Lazy)(nil)
 	_ adapter.OutboundWithMultiplex   = (*Lazy)(nil)
-	_ adapter.Endpoint                = (*Lazy)(nil)
+	_ adapter.Endpoint                = (*LazyEndpoint)(nil)
 	_ adapter.HeldLazy                = (*Lazy)(nil)
 )
 
@@ -120,7 +120,7 @@ func NewLazyEndpoint(ctx context.Context, router adapter.Router, logger log.Cont
 	if options.Type == "" || options.Type == C.TypeHLazy {
 		return nil, E.New("lazy endpoint: missing type")
 	}
-	return &Lazy{
+	return &LazyEndpoint{&Lazy{
 		ctx:    ctx,
 		router: router,
 		logger: logger,
@@ -133,8 +133,16 @@ func NewLazyEndpoint(ctx context.Context, router adapter.Router, logger log.Cont
 		typ:          options.Type,
 		options:      options.Options,
 		dependencies: options.Dependencies,
-	}, nil
+	}}, nil
 }
+
+// LazyEndpoint is the stand-in of a lazy endpoint. Only it carries the endpoint marker, so the
+// outbound manager hands it to the endpoint manager while a lazy outbound stays an outbound.
+type LazyEndpoint struct {
+	*Lazy
+}
+
+func (l *LazyEndpoint) IsEndpoint() {}
 
 // Type is the type of the real outbound: what the lazy one stands for.
 func (l *Lazy) Type() string {

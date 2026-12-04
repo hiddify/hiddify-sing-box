@@ -14,7 +14,7 @@ import (
 	"github.com/sagernet/sing/common/logger"
 )
 
-func NewMASQUEClient(ctx context.Context, logger logger.ContextLogger, serverName string, cert [][]byte, privateKey *ecdsa.PrivateKey, peerPublicKey *ecdsa.PublicKey, options option.MASQUEOutboundTLSOptions) (Config, error) {
+func NewMASQUEClient(ctx context.Context, logger logger.ContextLogger, serverName string, cert [][]byte, privateKey *ecdsa.PrivateKey, peerPublicKey *ecdsa.PublicKey, options option.MASQUEOutboundTLSOptions, domainResolver *option.DomainResolveOptions) (Config, error) {
 	var tlsConfig tls.Config
 	tlsConfig.ServerName = serverName
 	tlsConfig.InsecureSkipVerify = true
@@ -84,7 +84,7 @@ func NewMASQUEClient(ctx context.Context, logger logger.ContextLogger, serverNam
 	if options.ECH != nil && options.ECH.Enabled { //H
 		// ECH is applied to the underlying client; the tunnel hands this config to http2/quic-go,
 		// so the ClientHello carries the encrypted config list.
-		echConfig, err := parseECHClientConfig(ctx, config.(ECHCapableConfig), option.OutboundTLSOptions{ECH: options.ECH})
+		echConfig, err := parseECHClientConfig(ctx, config.(ECHCapableConfig), option.OutboundTLSOptions{ECH: options.ECH}, domainResolver, false)
 		if err != nil {
 			return nil, err
 		}

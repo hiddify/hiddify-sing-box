@@ -48,7 +48,6 @@ type DBusResolvedResolver struct {
 	updateCancel      context.CancelFunc
 	updateRunAccess   sync.Mutex
 	closed            bool
-	signalChan        chan *dbus.Signal
 }
 
 type resolvedServerSet struct {
@@ -181,10 +180,10 @@ func (t *DBusResolvedResolver) Start() error {
 	if err != nil {
 		return E.Cause(err, "configure resolved properties listener")
 	}
-	t.signalChan = make(chan *dbus.Signal, 16)
-	t.systemBus.Signal(t.signalChan)
+	signalChan := make(chan *dbus.Signal, 1)
+	t.systemBus.Signal(signalChan)
+	go t.loopUpdateStatus(signalChan)
 	t.updateStatus(t.ctx)
-	go t.loopUpdateStatus()
 	return nil
 }
 
@@ -241,6 +240,14 @@ func (t *DBusResolvedResolver) ServerAddresses() []netip.Addr {
 		return nil
 	}
 	return serverSet.serverAddresses
+}
+
+func (t *DBusResolvedResolver) SearchDomains() []string {
+	serverSet := t.savedServerSet.Load()
+	if serverSet == nil {
+		return nil
+	}
+	return serverSet.searchDomains
 }
 
 func (t *DBusResolvedResolver) Fallback() bool {
@@ -391,8 +398,8 @@ func (s *resolvedScope) match(name string) int {
 	return resolvedScopeMaybe
 }
 
-func (t *DBusResolvedResolver) loopUpdateStatus() {
-	for signal := range t.signalChan {
+func (t *DBusResolvedResolver) loopUpdateStatus(signalChan <-chan *dbus.Signal) {
+	for signal := range signalChan {
 		switch signal.Name {
 		case "org.freedesktop.DBus.NameOwnerChanged":
 			if len(signal.Body) != 3 {

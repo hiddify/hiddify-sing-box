@@ -372,7 +372,7 @@ func (s *Server) Serve(listener net.Listener) error {
 
 func (s *Server) ServePacket(listener net.PacketConn) error {
 	if s.network() == N.NetworkUDP {
-		quicListener, err := qtls.ListenEarly(listener, s.tlsConfig, s.quicConfig)
+		quicListener, err := qtls.ListenEarly(listener, s.tlsConfig, s.quicConfig, qtls.ListenOptions{})
 		if err != nil {
 			return err
 		}

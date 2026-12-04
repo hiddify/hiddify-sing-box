@@ -47,6 +47,8 @@ type Endpoint struct {
 	dnsRouter      adapter.DNSRouter
 	logger         logger.ContextLogger
 	localAddresses []netip.Prefix
+	system         bool
+	network        adapter.NetworkManager
 	peerUsers      *peeruser.Users //H
 	endpoint       *wireguard.Endpoint
 	onDemand       bool

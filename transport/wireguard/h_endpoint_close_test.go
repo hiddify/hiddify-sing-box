@@ -97,11 +97,10 @@ func TestH_EndpointCloseWithStalledDetour(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, ep.Initialize(nil))
-	go func() {
-		if ep.Start(false) == nil {
-			ep.Start(true)
-		}
-	}()
+	hWithin(t, "the start", func() { // ended before the close: the two are not called at once
+		require.NoError(t, ep.Start(false))
+		require.NoError(t, ep.Start(true))
+	})
 	select {
 	case <-stalled.writing:
 	case <-time.After(5 * time.Second):

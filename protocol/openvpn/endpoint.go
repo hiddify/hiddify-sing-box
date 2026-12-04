@@ -34,8 +34,10 @@ func RegisterEndpoint(registry *endpoint.Registry) {
 
 type endpointBase struct {
 	endpoint.Adapter
-	router adapter.Router
-	logger log.ContextLogger
+	router  adapter.Router
+	logger  log.ContextLogger
+	system  bool
+	network adapter.NetworkManager
 
 	peerUser func(address netip.Addr) string //H: the user owning a tunnel address, see h_peer_user.go
 }
@@ -102,7 +104,7 @@ func loopbackAddressFor(address netip.Addr) netip.Addr {
 	return netip.IPv6Loopback()
 }
 
-func judgeOpenVPNFlow(router adapter.Router, tag string, endpointType string, user string, localAddresses []netip.Prefix, network uint8, source netip.AddrPort, destination netip.AddrPort, firstPacket []byte) tun.FlowVerdict { //H: user
+func (e *endpointBase) judgeFlow(ctx context.Context, endpoint adapter.Endpoint, user string, localAddresses []netip.Prefix, network uint8, source netip.AddrPort, destination netip.AddrPort, firstPacket []byte) tun.FlowVerdict { //H: user
 	for _, localPrefix := range localAddresses {
 		if destination.Addr() == localPrefix.Addr() {
 			if e.system {
@@ -111,7 +113,7 @@ func judgeOpenVPNFlow(router adapter.Router, tag string, endpointType string, us
 			return adapter.JudgeHostFlow(ctx, e.network, e.logger, network, source, destination)
 		}
 	}
-	return adapter.JudgeFlow(router, adapter.InboundContext{Inbound: tag, InboundType: endpointType, User: user}, network, source, destination, firstPacket) //H: user
+	return adapter.JudgeFlow(e.router, adapter.InboundContext{Inbound: endpoint.Tag(), InboundType: endpoint.Type(), User: user}, network, source, destination, firstPacket) //H: user
 }
 
 func keyDirectionValue(direction string) (int, error) {

@@ -48,6 +48,22 @@ do about it. Items marked **Required** break or misbehave until they are handled
   configs fail to load in the default build; keep the app from generating them, or build with the
   tag.
 
+- **sing-box v1.15.0-alpha.16.** The fork is now on upstream v1.15.0-alpha.16, and the forks
+  under `replace/` on the matching upstream pins (`sing`, `sing-tun`, `sing-mux`, `sing-vmess`,
+  `wireguard-go`, `quic-go` and `tailscale` on new `-alpha16` branches). What hiddify-core must
+  change:
+  - **Required:** sing-tun removed `tun.Options.AutoRedirectTProxyMark` and
+    `DefaultAutoRedirectTProxyMark`; the TPROXY mark is now worked out from the auto_redirect input,
+    output and reset marks. hiddify-core's `v2/hcore/leftovers.go` records those three marks
+    (`input_mark`, `output_mark`, `reset_mark`) instead of `tproxy_mark`.
+  - `adapter.Referrer.References()` returns `(outbounds, dnsServers)`, and an endpoint must have
+    `IsEndpoint()` (embed `endpoint.Adapter`).
+  - `github.com/xchacha20-poly1305/sing-trusttunnel` moves to its main branch
+    (`3bafeabed757`), which follows sing-quic's new API.
+  - The ECH config of an outbound is now looked up through its `domain_resolver`, else
+    `route.default_domain_resolver` (upstream: a lookup by the DNS rules could wait on the proxy
+    that needs it). Still never from the DNS cache, and kept at most 10 minutes.
+
 ## Configuration the app generates
 
 - **Required — WARP by id and auth_token.** A `warp` profile given by `id` and `auth_token` now

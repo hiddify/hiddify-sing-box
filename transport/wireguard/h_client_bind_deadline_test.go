@@ -34,7 +34,7 @@ func TestH_ClientBindConnectGivesUp(t *testing.T) {
 		t.Skip("waits for the TCP timeout")
 	}
 	t.Parallel()
-	bind := NewClientBind(context.Background(), logger.NOP(), hHangingDialer{}, true, netip.MustParseAddrPort("127.0.0.1:51820"), [3]uint8{})
+	bind := NewClientBind(context.Background(), logger.NOP(), hHangingDialer{}, M.SocksaddrFromNetIP(netip.MustParseAddrPort("127.0.0.1:51820")), [3]uint8{})
 	_, _, err := bind.Open(0)
 	require.NoError(t, err)
 	defer bind.Close()

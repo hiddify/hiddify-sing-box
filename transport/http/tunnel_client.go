@@ -45,11 +45,11 @@ func (c *Client) OpenTunnel(ctx context.Context, protocol string, path string) (
 }
 
 func (c *Client) openTunnel(ctx context.Context, request tunnelRequest) (net.Conn, DatagramStream, error) {
-	if c.http3Available() {
-		attemptCtx, cancel := c.http3AttemptContext(ctx)
-		stream, err := c.http3.OpenTunnel(attemptCtx, request)
-		err = http3AttemptError(ctx, attemptCtx, err)
-		cancel()
+	if c.http3Available() && !c.http3ExtendedConnectUnsupported.Load() {
+		attemptCtx, cancel := c.http3AttemptContext(ctx)       //H
+		stream, err := c.http3.OpenTunnel(attemptCtx, request) //H
+		err = http3AttemptError(ctx, attemptCtx, err)          //H
+		cancel()                                               //H
 		if err == nil {
 			c.clearHTTP3Broken()
 			return nil, stream, nil

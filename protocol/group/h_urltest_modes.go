@@ -139,10 +139,7 @@ func (g *URLTestGroup) selectForUpdate(network string) (adapter.Outbound, bool) 
 		}
 	}
 	if g.failover {
-		current := g.selectedOutboundTCP
-		if network == N.NetworkUDP {
-			current = g.selectedOutboundUDP
-		}
+		current := g.selected(network)
 		if current != nil && g.historyOf(current, network) != nil {
 			if _, degraded := g.degraded.LoadAndDelete(network); degraded {
 				if fastest := g.fastestByDelay(network); fastest != nil && fastest != current &&
@@ -159,6 +156,14 @@ func (g *URLTestGroup) selectForUpdate(network string) (adapter.Outbound, bool) 
 	return g.Select(network)
 }
 
+// selected is the selected member of network, nil when none is selected yet.
+func (g *URLTestGroup) selected(network string) adapter.Outbound {
+	if network == N.NetworkUDP {
+		return g.selectedOutboundUDP.Load()
+	}
+	return g.selectedOutboundTCP.Load()
+}
+
 // pickForDial is the member for a new connection: the selected one, unless penalties rank first.
 func (g *URLTestGroup) pickForDial(network string) adapter.Outbound {
 	if g.penaltyEmergency(network) {
@@ -166,11 +171,7 @@ func (g *URLTestGroup) pickForDial(network string) adapter.Outbound {
 			return best
 		}
 	}
-	selected := g.selectedOutboundTCP
-	if network == N.NetworkUDP {
-		selected = g.selectedOutboundUDP
-	}
-	if selected != nil {
+	if selected := g.selected(network); selected != nil {
 		return selected
 	}
 	outbound, _ := g.Select(network)
@@ -184,11 +185,9 @@ func (g *URLTestGroup) moveSelection(network string, detour adapter.Outbound) {
 	var changed bool
 	switch network {
 	case N.NetworkTCP:
-		changed = g.selectedOutboundTCP != detour
-		g.selectedOutboundTCP = detour
+		changed = g.selectedOutboundTCP.Swap(detour) != detour
 	case N.NetworkUDP:
-		changed = g.selectedOutboundUDP != detour
-		g.selectedOutboundUDP = detour
+		changed = g.selectedOutboundUDP.Swap(detour) != detour
 	}
 	g.updateAccess.Unlock()
 	if changed {
@@ -199,11 +198,13 @@ func (g *URLTestGroup) moveSelection(network string, detour adapter.Outbound) {
 
 // penaltyFailoverDial handles a failed dial: a penalty for a dead path, and one more try through
 // the best other member. ok is false when there was no other try or it failed too; the caller
-// then returns the first error.
+// then returns the first error. Upstream leaves the test result of a member whose dial timed out
+// (E.IsClosedOrCanceled); a dead path loses it here.
 func (g *URLTestGroup) penaltyFailoverDial(ctx context.Context, network string, destination M.Socksaddr, failed adapter.Outbound, dialErr error) (conn net.Conn, ok bool) {
 	if !isPathDeadDialError(dialErr) {
 		return nil, false
 	}
+	g.history.DeleteURLTestHistory(RealTag(failed, network))
 	g.penaltyAdd(failed.Tag())
 	g.maybeForceRetest()
 	fallback := g.penaltyBest(network, failed)
@@ -213,7 +214,9 @@ func (g *URLTestGroup) penaltyFailoverDial(ctx context.Context, network string, 
 	conn, err := fallback.DialContext(ctx, network, destination)
 	if err != nil {
 		g.logger.Error(E.Cause(err, "fallback dial via ", fallback.Tag()))
-		g.history.DeleteURLTestHistory(fallback.Tag())
+		if isPathDeadDialError(err) || !E.IsClosedOrCanceled(err) { // not when the app canceled it
+			g.history.DeleteURLTestHistory(RealTag(fallback, network))
+		}
 		if isPathDeadDialError(err) {
 			g.penaltyAdd(fallback.Tag())
 			g.maybeForceRetest()
@@ -262,11 +265,12 @@ func (g *URLTestGroup) penaltyTotal(network string) bool {
 // failoverHeld returns the selected members, TCP first.
 func (g *URLTestGroup) failoverHeld() []adapter.Outbound {
 	held := make([]adapter.Outbound, 0, 2)
-	if g.selectedOutboundTCP != nil {
-		held = append(held, g.selectedOutboundTCP)
+	selectedTCP, selectedUDP := g.selectedOutboundTCP.Load(), g.selectedOutboundUDP.Load()
+	if selectedTCP != nil {
+		held = append(held, selectedTCP)
 	}
-	if g.selectedOutboundUDP != nil && g.selectedOutboundUDP != g.selectedOutboundTCP {
-		held = append(held, g.selectedOutboundUDP)
+	if selectedUDP != nil && selectedUDP != selectedTCP {
+		held = append(held, selectedUDP)
 	}
 	return held
 }
@@ -292,7 +296,7 @@ func (g *URLTestGroup) failoverCheck(ctx context.Context) map[string]uint16 {
 		}
 		var failed bool
 		for _, detour := range held {
-			if g.history.LoadURLTestHistory(RealTag(detour, N.NetworkTCP)) == nil {
+			if g.historyOf(detour, N.NetworkTCP) == nil { // a failed test deletes the result, a failed dial stores FailedDelay
 				failed = true
 			}
 		}
@@ -318,10 +322,7 @@ func (g *URLTestGroup) failoverCheck(ctx context.Context) map[string]uint16 {
 func (g *URLTestGroup) failoverDegraded(ctx context.Context) bool {
 	var degraded bool
 	for _, network := range []string{N.NetworkTCP, N.NetworkUDP} {
-		current := g.selectedOutboundTCP
-		if network == N.NetworkUDP {
-			current = g.selectedOutboundUDP
-		}
+		current := g.selected(network)
 		if current == nil || !g.slowerThanBest(current, network) {
 			continue
 		}

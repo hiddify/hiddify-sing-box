@@ -143,12 +143,13 @@ type hFakeTun struct {
 	writeErr error
 }
 
-func (f *hFakeTun) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
+func (f *hFakeTun) Read(slab []byte, packets []wgTun.ReadPacket) (int, error) {
 	if f.readErr != nil {
 		return 0, f.readErr
 	}
 	packet := <-f.inbound
-	sizes[0] = copy(bufs[0][offset:], packet)
+	size := copy(slab[wgTun.ReadPacketSpacing:len(slab)-wgTun.ReadPacketSpacing], packet)
+	packets[0] = wgTun.ReadPacket{Offset: wgTun.ReadPacketSpacing, Size: size}
 	return 1, nil
 }
 

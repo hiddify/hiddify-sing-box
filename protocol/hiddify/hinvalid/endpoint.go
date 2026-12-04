@@ -40,3 +40,5 @@ func (h *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 func (h *Endpoint) Close() error {
 	return nil
 }
+
+func (h *Endpoint) IsEndpoint() {}

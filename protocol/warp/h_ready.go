@@ -17,7 +17,7 @@ var firstHandshakeWait = 10 * time.Second
 
 // handshakeFresh reports whether the peer answered within staleHandshake: WireGuard renews the
 // handshake every two minutes while packets flow, and the keepalive keeps them flowing.
-func handshakeFresh(inner adapter.Endpoint) bool {
+func handshakeFresh(inner adapter.Outbound) bool {
 	if _, isGetter := inner.(interface{ IpcGet() (string, error) }); !isGetter {
 		return adapter.IsReady(inner)
 	}

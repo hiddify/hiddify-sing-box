@@ -219,15 +219,6 @@ func (r *Router) RoutePacketConnection(ctx context.Context, conn N.PacketConn, m
 	r.RoutePacketConnectionEx(ctx, conn, metadata, N.OnceClose(func(it error) {
 		close(done)
 	}))
-	if err != nil {
-		conn.Close()
-		if E.IsClosedOrCanceled(err) || R.IsRejected(err) {
-			r.logger.DebugContext(ctx, "connection closed: ", err)
-		} else {
-			r.logger.ErrorContext(ctx, err)
-		}
-		return nil //H: nothing will close done after a failed route; waiting leaked until shutdown
-	}
 	select {
 	case <-done:
 	case <-r.ctx.Done():

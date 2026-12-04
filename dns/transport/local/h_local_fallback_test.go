@@ -33,9 +33,11 @@ type fallbackTestResolver struct {
 	fallback  bool
 	calls     atomic.Int32
 	addresses []netip.Addr
+	search    []string
 }
 
 func (r *fallbackTestResolver) ServerAddresses() []netip.Addr { return r.addresses }
+func (r *fallbackTestResolver) SearchDomains() []string       { return r.search }
 func (r *fallbackTestResolver) Fallback() bool                { return r.fallback }
 func (r *fallbackTestResolver) Environment() []string         { return []string{"resolved-test"} }
 func (r *fallbackTestResolver) Close() error                  { return nil }
@@ -75,6 +77,7 @@ func fallbackTestTransport(t *testing.T, resolver ResolvedResolver, destination 
 	transport := &Transport{
 		ctx: context.Background(), logger: log.NewNOPFactory().Logger(),
 		preferredResolver: &PreferredDomainResolver{}, resolved: resolver, dialer: N.SystemDialer,
+		preferGo:     true, // on macOS the system resolver answers otherwise, and none of this is used
 		configSource: &fallbackTestConfig{&systemconfig.Config{Servers: []M.Socksaddr{destination}, Attempts: 1, Timeout: time.Second, SystemdResolved: true}},
 	}
 	t.Cleanup(func() {
@@ -133,17 +136,22 @@ func TestH_LocalResolvedFallback(t *testing.T) {
 func TestH_LocalResolvedFallbackConfiguration(t *testing.T) {
 	resolvedAddress := netip.MustParseAddr("192.0.2.53")
 	fallbackAddress := netip.MustParseAddr("198.51.100.53")
-	resolver := &fallbackTestResolver{addresses: []netip.Addr{resolvedAddress}}
+	resolver := &fallbackTestResolver{addresses: []netip.Addr{resolvedAddress}, search: []string{"resolved.test."}}
 	transport := fallbackTestTransport(t, resolver, M.SocksaddrFrom(fallbackAddress, 53))
 	config := transport.configSource.(*fallbackTestConfig).config
 	config.Search = []string{"example.test."}
+	// the search domains come from where the servers do: resolved, or resolv.conf in fallback
 	check := func(want netip.Addr) {
 		t.Helper()
 		if got := transport.ServerAddresses(); !slices.Equal(got, []netip.Addr{want}) {
 			t.Fatalf("DNS server addresses = %v, want %v", got, want)
 		}
-		if got := transport.SearchDomains(); !slices.Equal(got, config.Search) {
-			t.Fatalf("search domains = %v, want %v", got, config.Search)
+		wantSearch := config.Search
+		if want == resolvedAddress {
+			wantSearch = resolver.search
+		}
+		if got := transport.SearchDomains(); !slices.Equal(got, wantSearch) {
+			t.Fatalf("search domains = %v, want %v", got, wantSearch)
 		}
 	}
 	check(resolvedAddress)

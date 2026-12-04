@@ -209,3 +209,5 @@ func (s *ServerEndpoint) connHandler(ctx context.Context, conn net.Conn, metadat
 	}
 	return E.New("command ", request.Command, " not found")
 }
+
+func (s *ServerEndpoint) IsEndpoint() {}

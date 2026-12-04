@@ -76,12 +76,7 @@ func (s *HistoryStorage) DeleteURLTestHistory(tag string) {
 
 func (s *HistoryStorage) StoreURLTestHistory(tag string, history *adapter.URLTestHistory) *adapter.URLTestHistory {
 	s.access.Lock()
-	if old, ok := s.delayHistory[tag]; ok && history != nil {
-		old.Delay = history.Delay
-		old.Time = history.Time
-	} else {
-		s.delayHistory[tag] = history
-	}
+	s.storeLocked(tag, history) //H
 	history = s.delayHistory[tag]
 	s.access.Unlock()
 	s.notifyUpdated()
@@ -99,13 +94,27 @@ func (s *HistoryStorage) AddOnlyIpToHistory(tag string, history *adapter.URLTest
 	s.notifyUpdated()
 }
 
+// H: as DeleteURLTestHistory and StoreURLTestHistory: a failed tag keeps an entry with
+// FailedDelay, and an entry already stored is updated in place, keeping its IP info.
 func (s *HistoryStorage) UpdateURLTestHistory(stored map[string]*adapter.URLTestHistory, deleted []string) {
 	s.access.Lock()
 	defer s.access.Unlock()
+	now := time.Now()
 	for _, tag := range deleted {
-		delete(s.delayHistory, tag)
+		s.storeLocked(tag, &adapter.URLTestHistory{Delay: FailedDelay, Time: now})
 	}
-	maps.Copy(s.delayHistory, stored)
+	for tag, history := range stored {
+		s.storeLocked(tag, history)
+	}
+}
+
+func (s *HistoryStorage) storeLocked(tag string, history *adapter.URLTestHistory) { //H
+	if old, ok := s.delayHistory[tag]; ok && history != nil {
+		old.Delay = history.Delay
+		old.Time = history.Time
+	} else {
+		s.delayHistory[tag] = history
+	}
 }
 
 func (s *HistoryStorage) notifyUpdated() {

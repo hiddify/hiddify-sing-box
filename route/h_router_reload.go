@@ -132,9 +132,13 @@ func (r *Router) ReloadRules(ctx context.Context, ruleOptions []option.Rule, rul
 	r.network.Initialize(newRuleSets)
 	for _, ruleSet := range createdRuleSets {
 		ruleSet.Cleanup()
-		if ruleSet.Metadata().ContainsProcessRule {
-			r.needFindProcess = true
-		}
+		ruleSet.RegisterCallback(func(adapter.RuleSet) {
+			r.updateRuleSetNeedFindProcess()
+		})
+	}
+	r.updateRuleSetNeedFindProcess()
+	if r.ruleSetUpdater != nil {
+		r.hasUpdatableRuleSet = true // a remote rule-set may gain a process rule at its next update
 	}
 	if hasRule(ruleOptions, isProcessRule) {
 		r.needFindProcess = true

@@ -65,8 +65,53 @@ type queryMultiplexer struct {
 
 type multiplexConn struct {
 	net.Conn
-	readEpoch   atomic.Uint64
-	writeAccess sync.Mutex
+	writeAccess      sync.Mutex
+	readEpoch        atomic.Uint64
+	inFlight         atomic.Int32
+	keepaliveTimeout atomic.Int64
+	expiresAt        atomic.Int64
+}
+
+func (c *multiplexConn) refreshDeadline() {
+	timeout := c.keepaliveTimeout.Load()
+	if timeout <= 0 {
+		return
+	}
+	for {
+		current := c.expiresAt.Load()
+		if current < 0 {
+			return
+		}
+		next := monotonicNow() + timeout
+		if c.expiresAt.CompareAndSwap(current, next) {
+			return
+		}
+	}
+}
+
+func (c *multiplexConn) updateKeepalive(timeout time.Duration) {
+	if timeout <= 0 {
+		c.expiresAt.Store(-1)
+		return
+	}
+	effective := timeout - min(timeout/10, time.Second)
+	if effective <= 0 {
+		c.expiresAt.Store(-1)
+		return
+	}
+	c.keepaliveTimeout.Store(int64(effective))
+	c.refreshDeadline()
+}
+
+func (c *multiplexConn) isAlive() bool {
+	expiresAt := c.expiresAt.Load()
+	if expiresAt < 0 {
+		return false
+	}
+	if expiresAt == 0 || c.inFlight.Load() > 0 {
+		return true
+	}
+	return monotonicNow() < expiresAt
 }
 
 type queryMultiplexerReadError struct {
@@ -371,7 +416,38 @@ func (m *queryMultiplexer) exchangeAsync(ctx context.Context, message *mDNS.Msg,
 			callback(nil, err)
 			return
 		}
-		writeErr := m.writeShared(conn, message, queryId)
+		conn.writeAccess.Lock()
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			conn.writeAccess.Unlock()
+			pending := m.take(queryId)
+			if pending != nil {
+				m.connection.Release(conn, true)
+				m.closeIdleConnection()
+				callback(nil, ctxErr)
+			}
+			return
+		}
+		deadline, _ := ctx.Deadline()
+		conn.SetWriteDeadline(deadline)
+		var (
+			writeCancelAccess sync.Mutex
+			writeDone         bool
+		)
+		stopWrite := context.AfterFunc(ctx, func() {
+			writeCancelAccess.Lock()
+			if !writeDone {
+				conn.SetWriteDeadline(time.Unix(1, 0))
+			}
+			writeCancelAccess.Unlock()
+		})
+		writeErr := m.writePooled(conn, message, queryId)
+		if !stopWrite() {
+			writeCancelAccess.Lock()
+			writeDone = true
+			writeCancelAccess.Unlock()
+		}
+		conn.SetWriteDeadline(time.Time{})
+		conn.writeAccess.Unlock()
 		if writeErr == nil {
 			conn.refreshDeadline()
 			return
@@ -391,17 +467,6 @@ func (m *queryMultiplexer) exchangeAsync(ctx context.Context, message *mDNS.Msg,
 		callback(nil, E.Cause(writeErr, "write request"))
 		return
 	}
-}
-
-// writeShared writes one query to a connection that other queries share.
-// Connections such as Shadowsocks stream ciphers keep cipher state per
-// connection and are not safe for concurrent writes, and a write may be split
-// into several writes underneath, so writes to a shared connection are
-// serialized.
-func (m *queryMultiplexer) writeShared(conn *multiplexConn, message *mDNS.Msg, queryId uint16) error {
-	conn.writeAccess.Lock()
-	defer conn.writeAccess.Unlock()
-	return m.options.write(conn, message, queryId)
 }
 
 func (m *queryMultiplexer) dialConn(ctx context.Context) (*multiplexConn, error) {

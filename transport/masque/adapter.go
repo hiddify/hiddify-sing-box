@@ -8,30 +8,23 @@ import (
 )
 
 type NetstackAdapter struct {
-	dev             tun.Device
-	tunnelBufPool   sync.Pool
-	tunnelSizesPool sync.Pool
+	dev      tun.Device
+	slabPool sync.Pool // *[]byte: the slab a device read fills, with tun.ReadPacketSpacing around the packet
 }
 
 func (n *NetstackAdapter) ReadPacket(buf []byte) (int, error) {
-	packetBufsPtr := n.tunnelBufPool.Get().(*[][]byte)
-	sizesPtr := n.tunnelSizesPool.Get().(*[]int)
-
-	defer func() {
-		(*packetBufsPtr)[0] = nil
-		n.tunnelBufPool.Put(packetBufsPtr)
-		n.tunnelSizesPool.Put(sizesPtr)
-	}()
-
-	(*packetBufsPtr)[0] = buf
-	(*sizesPtr)[0] = 0
-
-	_, err := n.dev.Read(*packetBufsPtr, *sizesPtr, 0)
-	if err != nil {
+	slabPtr := n.slabPool.Get().(*[]byte)
+	defer n.slabPool.Put(slabPtr)
+	if size := len(buf) + 2*tun.ReadPacketSpacing; len(*slabPtr) < size {
+		*slabPtr = make([]byte, size)
+	}
+	var packets [1]tun.ReadPacket
+	count, err := n.dev.Read(*slabPtr, packets[:])
+	if count == 0 {
 		return 0, err
 	}
-
-	return (*sizesPtr)[0], nil
+	packet := packets[0]
+	return copy(buf, (*slabPtr)[packet.Offset:packet.Offset+packet.Size]), nil
 }
 
 func (n *NetstackAdapter) WritePacket(pkt []byte) error {
@@ -44,16 +37,10 @@ func (n *NetstackAdapter) WritePacket(pkt []byte) error {
 func NewNetstackAdapter(dev tun.Device) TunnelDevice {
 	return &NetstackAdapter{
 		dev: dev,
-		tunnelBufPool: sync.Pool{
-			New: func() interface{} {
-				buf := make([][]byte, 1)
-				return &buf
-			},
-		},
-		tunnelSizesPool: sync.Pool{
-			New: func() interface{} {
-				sizes := make([]int, 1)
-				return &sizes
+		slabPool: sync.Pool{
+			New: func() any {
+				var slab []byte
+				return &slab
 			},
 		},
 	}

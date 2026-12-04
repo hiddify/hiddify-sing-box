@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
-	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
 	"github.com/sagernet/sing/service"
 )
@@ -25,11 +24,6 @@ const realityKeyShareFailures = 2
 const realityKeyShareCacheTTL = 30 * 24 * time.Hour
 
 const realityKeyShareCachePrefix = "reality-key-share:"
-
-// errRealityVerificationFailed is returned when the server answered with a certificate that is not
-// REALITY's: a server that refused the ClientHello and forwarded it to the target, a wrong key, or
-// a man in the middle.
-var errRealityVerificationFailed = E.New("reality verification failed")
 
 // realityKeyShareAuto picks the key share of a REALITY client with key_share "auto".
 //

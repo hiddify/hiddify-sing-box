@@ -3,6 +3,7 @@ package dialer
 import (
 	"context"
 	"net"
+	"net/netip"
 	"time"
 
 	C "github.com/sagernet/sing-box/constant"
@@ -12,14 +13,15 @@ import (
 )
 
 // H: newFinalMaskDialer opens every connection of dialer through the Xray-style final mask.
-// It keeps ParallelInterfaceDialer (asserted by the direct outbound) and deliberately has no
-// Upstream: common.Cast must not reach the inner dialer and open sockets without the masks.
+// It keeps ParallelNetworkDialer (asserted by the resolve dialer and the direct outbound) and
+// deliberately has no Upstream: common.Cast must not reach the inner dialer and open sockets
+// without the masks.
 func newFinalMaskDialer(dialer N.Dialer, masks *finalmask.Masks) N.Dialer {
 	if masks == nil {
 		return dialer
 	}
 	maskDialer := finalMaskDialer{dialer: dialer, masks: masks}
-	if parallelDialer, isParallel := dialer.(ParallelInterfaceDialer); isParallel {
+	if parallelDialer, isParallel := dialer.(ParallelNetworkDialer); isParallel {
 		return &finalMaskParallelDialer{finalMaskDialer: maskDialer, parallel: parallelDialer}
 	}
 	return &maskDialer
@@ -40,27 +42,46 @@ func (d *finalMaskDialer) ListenPacket(ctx context.Context, destination M.Socksa
 
 type finalMaskParallelDialer struct {
 	finalMaskDialer
-	parallel ParallelInterfaceDialer
+	parallel ParallelNetworkDialer
 }
 
-// DialParallelInterface and ListenSerialInterfacePacket open every socket under the masks, those
-// a mask opens itself included, on the interfaces of the strategy.
-func (d *finalMaskParallelDialer) DialParallelInterface(ctx context.Context, network string, destination M.Socksaddr, strategy *C.NetworkStrategy, interfaceType []C.InterfaceType, fallbackInterfaceType []C.InterfaceType, fallbackDelay time.Duration) (net.Conn, error) {
-	dial := func(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
-		return d.parallel.DialParallelInterface(ctx, network, destination, strategy, interfaceType, fallbackInterfaceType, fallbackDelay)
+// addressesFor gives the resolved addresses to a socket a mask opens to the destination the
+// connection was asked for; a socket to another address is opened as it is.
+func addressesFor(destination M.Socksaddr, target M.Socksaddr, destinationAddresses []netip.Addr) []netip.Addr {
+	if target == destination {
+		return destinationAddresses
 	}
-	listen := func(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
-		return d.parallel.ListenSerialInterfacePacket(ctx, destination, strategy, interfaceType, fallbackInterfaceType, fallbackDelay)
+	return nil
+}
+
+// DialParallelNetwork and ListenSerialNetworkPacket open every socket under the masks, those a
+// mask opens itself included, on the resolved addresses and the interfaces of the strategy.
+func (d *finalMaskParallelDialer) DialParallelNetwork(ctx context.Context, network string, destination M.Socksaddr, destinationAddresses []netip.Addr, strategy *C.NetworkStrategy, fallbackDelay time.Duration) (net.Conn, error) {
+	dial := func(ctx context.Context, network string, target M.Socksaddr) (net.Conn, error) {
+		return d.parallel.DialParallelNetwork(ctx, network, target, addressesFor(destination, target, destinationAddresses), strategy, fallbackDelay)
+	}
+	listen := func(ctx context.Context, target M.Socksaddr) (net.PacketConn, error) {
+		packetConn, _, err := d.parallel.ListenSerialNetworkPacket(ctx, target, addressesFor(destination, target, destinationAddresses), strategy)
+		return packetConn, err
 	}
 	return d.masks.DialContext(ctx, network, destination, dial, listen)
 }
 
-func (d *finalMaskParallelDialer) ListenSerialInterfacePacket(ctx context.Context, destination M.Socksaddr, strategy *C.NetworkStrategy, interfaceType []C.InterfaceType, fallbackInterfaceType []C.InterfaceType, fallbackDelay time.Duration) (net.PacketConn, error) {
-	dial := func(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
-		return d.parallel.DialParallelInterface(ctx, network, destination, strategy, interfaceType, fallbackInterfaceType, fallbackDelay)
+func (d *finalMaskParallelDialer) ListenSerialNetworkPacket(ctx context.Context, destination M.Socksaddr, destinationAddresses []netip.Addr, strategy *C.NetworkStrategy) (net.PacketConn, netip.Addr, error) {
+	var selected netip.Addr
+	dial := func(ctx context.Context, network string, target M.Socksaddr) (net.Conn, error) {
+		return d.parallel.DialParallelNetwork(ctx, network, target, addressesFor(destination, target, destinationAddresses), strategy, 0)
 	}
-	listen := func(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
-		return d.parallel.ListenSerialInterfacePacket(ctx, destination, strategy, interfaceType, fallbackInterfaceType, fallbackDelay)
+	listen := func(ctx context.Context, target M.Socksaddr) (net.PacketConn, error) {
+		packetConn, address, err := d.parallel.ListenSerialNetworkPacket(ctx, target, addressesFor(destination, target, destinationAddresses), strategy)
+		if err == nil && target == destination {
+			selected = address
+		}
+		return packetConn, err
 	}
-	return d.masks.ListenPacket(ctx, destination, dial, listen)
+	packetConn, err := d.masks.ListenPacket(ctx, destination, dial, listen)
+	if err != nil {
+		return nil, netip.Addr{}, err
+	}
+	return packetConn, selected, nil
 }

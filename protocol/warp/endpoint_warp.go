@@ -30,7 +30,7 @@ func RegisterWARPEndpoint(registry *endpoint.Registry) {
 
 type WARPEndpoint struct {
 	endpoint.Adapter
-	endpoint     adapter.Endpoint
+	endpoint     adapter.Outbound // H: the inner WireGuard or AWG endpoint, or the MASQUE outbound
 	startHandler func()
 	scope        *adapter.Scope // H: the inner endpoint is started as a child of it, so it closes with WARP
 
@@ -280,7 +280,7 @@ func (w *WARPEndpoint) ListenPacket(ctx context.Context, destination M.Socksaddr
 }
 
 // currentEndpoint returns the inner endpoint, waiting for the first start to finish. //H
-func (w *WARPEndpoint) currentEndpoint() adapter.Endpoint {
+func (w *WARPEndpoint) currentEndpoint() adapter.Outbound {
 	w.mtx.Lock()
 	defer w.mtx.Unlock()
 	return w.endpoint

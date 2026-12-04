@@ -150,7 +150,7 @@ func warpTLS(ctx context.Context, logger logger.ContextLogger, options option.MA
 	if serverName == "" {
 		serverName = defaultServerName
 	}
-	tlsConfig, err := tls.NewMASQUEClient(ctx, logger, serverName, cert, privKey, peerPubKey, options.MASQUEOutboundTLSOptions) //H
+	tlsConfig, err := tls.NewMASQUEClient(ctx, logger, serverName, cert, privKey, peerPubKey, options.MASQUEOutboundTLSOptions, options.DomainResolver) //H
 	if err != nil {
 		return nil, E.New("failed to prepare TLS config: ", err)
 	}

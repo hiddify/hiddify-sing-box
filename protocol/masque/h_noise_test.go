@@ -27,7 +27,7 @@ func hMASQUETLS(t *testing.T) tls.Config {
 	require.NoError(t, err)
 	cert, err := masque.GenerateCert(key, &key.PublicKey)
 	require.NoError(t, err)
-	config, err := tls.NewMASQUEClient(context.Background(), log.NewNOPFactory().Logger(), defaultServerName, cert, key, &key.PublicKey, option.MASQUEOutboundTLSOptions{})
+	config, err := tls.NewMASQUEClient(context.Background(), log.NewNOPFactory().Logger(), defaultServerName, cert, key, &key.PublicKey, option.MASQUEOutboundTLSOptions{}, nil)
 	require.NoError(t, err)
 	return config
 }

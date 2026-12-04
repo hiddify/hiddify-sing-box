@@ -67,13 +67,14 @@ func ConnectTunnel(ctx context.Context, dialer N.Dialer, tlsConfig aTLS.Config, 
 		bufio.NewBindPacketConn(udpConn, quicEndpoint),
 		tlsConfig,
 		quicConfig,
+		nil,
 	)
 	var rejection *tls.ECHRejectionError //H: as in newHTTP2Client, once without ECH when the peer rejects it
 	if errors.As(err, &rejection) {
 		if capable, ok := tlsConfig.(interface{ SetECHConfigList([]byte) }); ok {
 			capable.SetECHConfigList(nil)
 		}
-		conn, err = qtls.Dial(ctx, bufio.NewBindPacketConn(udpConn, quicEndpoint), tlsConfig, quicConfig)
+		conn, err = qtls.Dial(ctx, bufio.NewBindPacketConn(udpConn, quicEndpoint), tlsConfig, quicConfig, nil)
 	}
 	if err != nil {
 		return nil, nil, nil, nil, err
