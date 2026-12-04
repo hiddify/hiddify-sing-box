@@ -772,17 +772,20 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim 
 	if interim != nil { //H
 		interim(his, false)
 	}
-	if m.verifyIPv6 && (out.history.IPv6 == nil || out.history.IPv6FromCache) { //H: once per run, like the IP lookup
+	out.mu.Lock() //H: results of other tests of this outbound are stored meanwhile
+	known := out.history
+	out.mu.Unlock()
+	if m.verifyIPv6 && (known.IPv6 == nil || known.IPv6FromCache) { //H: once per run, like the IP lookup
 		his.IPv6 = m.verifyIPv6Of(parent, out, m.urls[idx]) //H
 	} //H
-	if out.history.IpInfo == nil || out.history.IpInfoFromCache { //H: until looked up in this run
+	if known.IpInfo == nil || known.IpInfoFromCache { //H: until looked up in this run
 
 		ctx, cancel2 := context.WithTimeout(parent, factor*m.urlTestTimeout) //H
 		defer cancel2()
 
 		newip, t, err := ipinfo.GetIpInfo(m.logger, ctx, out.outbound, m.ipInfoURL)
 		if err == nil {
-			his.IpInfo = mergeIpInfo(out.history.IpInfo, newip)
+			his.IpInfo = mergeIpInfo(known.IpInfo, newip)
 			if t < his.Delay {
 				his.Delay = t
 			}
