@@ -58,11 +58,16 @@ do about it. Items marked **Required** break or misbehave until they are handled
     (`input_mark`, `output_mark`, `reset_mark`) instead of `tproxy_mark`.
   - `adapter.Referrer.References()` returns `(outbounds, dnsServers)`, and an endpoint must have
     `IsEndpoint()` (embed `endpoint.Adapter`).
-  - `github.com/xchacha20-poly1305/sing-trusttunnel` moves to its main branch
-    (`3bafeabed757`), which follows sing-quic's new API.
-  - The ECH config of an outbound is now looked up through its `domain_resolver`, else
-    `route.default_domain_resolver` (upstream: a lookup by the DNS rules could wait on the proxy
-    that needs it). Still never from the DNS cache, and kept at most 10 minutes.
+  - **Required:** `github.com/xchacha20-poly1305/sing-trusttunnel` is a fork now,
+    `replace/sing-trusttunnel` (branch `hiddify`, on upstream `3bafeabed757`, which follows
+    sing-quic's new API). Upstream moved the credentials to `Authorization` and 5.9.x servers
+    refuse that; the fork sends `Proxy-Authorization` again. hiddify-core needs
+    `replace github.com/xchacha20-poly1305/sing-trusttunnel => ./hiddify-sing-box/replace/sing-trusttunnel`.
+  - The ECH config of an outbound is looked up through the direct resolver first: its
+    `domain_resolver`, else `route.default_domain_resolver` (upstream: a lookup by the DNS rules
+    could wait on the proxy that needs it). When that fails or answers without an ECH config, it
+    is asked of the DNS final server (hiddify-core's remote DNS). Still never from the DNS cache,
+    and kept at most 10 minutes.
 
 ## Configuration the app generates
 
