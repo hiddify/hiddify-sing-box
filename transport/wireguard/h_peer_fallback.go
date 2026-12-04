@@ -47,6 +47,18 @@ func newPeerFallback(e *Endpoint, bind conn.Bind) *peerFallback {
 	})
 }
 
+// setFallbackReserved gives the peer's reserved bytes to its fallback addresses. A bind keeps
+// them by address (the standard bind has no other source), so a peer moved to a fallback address
+// was sent WireGuard messages without them, and its answers kept theirs.
+func (e *Endpoint) setFallbackReserved(bind conn.Bind) {
+	if len(e.peers) != 1 || e.peers[0].reserved == [3]uint8{} {
+		return
+	}
+	for _, address := range e.options.PeerFallback {
+		bind.SetReservedForEndpoint(address, e.peers[0].reserved)
+	}
+}
+
 // pathChanged is called when the path to the peer may have changed: the fallback starts again
 // from the peer's own address, and MTU discovery runs again.
 func (e *Endpoint) pathChanged() {

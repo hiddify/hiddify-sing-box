@@ -210,6 +210,7 @@ func (e *Endpoint) Start(postStart bool) error {
 			}
 		}
 	}
+	e.setFallbackReserved(bind) //H
 	err := e.tunDevice.Start()
 	if err != nil {
 		return err
