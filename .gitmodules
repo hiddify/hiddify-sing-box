@@ -50,3 +50,7 @@
 	path = replace/quic-go
 	url = https://github.com/hiddify/quic-go.git
 	branch = hiddify
+[submodule "replace/sing-trusttunnel"]
+	path = replace/sing-trusttunnel
+	url = https://github.com/hiddify/sing-trusttunnel.git
+	branch = hiddify
