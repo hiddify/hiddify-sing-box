@@ -11,6 +11,7 @@ import (
 	"github.com/sagernet/quic-go/http3"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/tls"
+	aTLS "github.com/sagernet/sing/common/tls"
 )
 
 // HTTP versions of the tunnel (vhttp).
@@ -297,4 +298,14 @@ func (e *Tunnel) SetTLSConfigFor(tlsConfigFor func(http2 bool) tls.Config) {
 	e.endpointAccess.Lock()
 	defer e.endpointAccess.Unlock()
 	e.options.TLSConfigFor = tlsConfigFor
+}
+
+// withoutECH is a copy of config that offers no ECH config. The config itself is shared by the
+// dials that run at once, so it is never changed.
+func withoutECH(config aTLS.Config) aTLS.Config {
+	config = config.Clone()
+	if capable, ok := config.(interface{ SetECHConfigList([]byte) }); ok {
+		capable.SetECHConfigList(nil)
+	}
+	return config
 }
