@@ -61,8 +61,10 @@ would push each other off Cloudflare. It takes, in order:
 3. A new device, registered with Cloudflare's API. With `profile.id` and `profile.auth_token`,
    that device is taken instead, until it is retired. With `profile.license`, the license (for
    example a WARP+ key) is applied to a new WireGuard device. The requests go through
-   `profile.detour` when set; if that fails, WARP tries again through each outbound in turn. A
-   failed registration is tried again after 1 s, then after twice as long each time, up to every
+   `profile.detour`, or without it a direct connection through the box's dialer; if that fails,
+   WARP tries again through each other outbound and endpoint (never itself), the ones that answer
+   their ping first. hiddify-core sets `profile.detour` to its TLS fragment outbound. When no way
+   gets through, the error names each way with why it failed. A failed registration is tried again after 1 s, then after twice as long each time, up to every
    30 s, until it works or the endpoint closes.
 
 Devices saved by earlier versions (one per key) are taken into the list.
@@ -286,7 +288,7 @@ and the network name check.
 | `private_key` | string | random | WireGuard private key for the new account. |
 | `license` | string | | WARP license key to apply to the new account (for example WARP+). |
 | `id`, `auth_token` | string | | An existing device. With both, the device is fetched instead of registered, and `private_key` is required: it must be the device's own key. |
-| `detour` | string | direct | Outbound tag used to reach Cloudflare's API for registration. |
+| `detour` | string | direct | Outbound or endpoint tag used first to reach Cloudflare's API for registration; the others are tried after it. |
 | `recreate` | bool | `false` | Register a new device at each start instead of taking a saved one. |
 
 ### `masque`
@@ -386,8 +388,9 @@ Notes:
   default tags.
 - The profile and the scores live in the cache file. Without `cache_file`, each start registers
   a new account and the scanner starts with no history.
-- The tunnel starts in the background. Connections wait for the first start to finish. If it
-  failed, they fail with "endpoint not initialized".
+- The tunnel starts in the background. Until it has a tunnel, connections fail with what it is
+  doing and why its last attempt failed, for example `WARP is not connected yet, registering a
+  device; last attempt: ...`, or with `WARP failed: ...` when it cannot work as configured.
 - If registration or the first start fails, the error is logged and it is tried again until it
   works or the endpoint closes.
 
