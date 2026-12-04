@@ -644,6 +644,11 @@ func (s *Box) applyHotReload(ctx context.Context, plan *hotReloadPlan) error {
 		}
 	}
 	for _, tag := range outbounds.order {
+		// an endpoint that listens goes first, as an inbound does: its replacement takes the same port
+		if old, existed := outbounds.oldItems[tag]; existed && old.kind == hotReloadEndpoint &&
+			outbounds.newItems[tag].kind == hotReloadEndpoint && endpointListens(old) {
+			s.hotReloadRemove(old)
+		}
 		if err := s.hotReloadCreate(outbounds.newItems[tag]); err != nil {
 			return err
 		}
@@ -713,6 +718,14 @@ func (s *Box) applyHotReload(ctx context.Context, plan *hotReloadPlan) error {
 	// what is referenced is read from the options: the rules, each outbound's resolver
 	s.referenceManager.Reload(plan.newOptions)
 	return nil
+}
+
+// endpointListens says that an endpoint is there for what comes in (a WireGuard with a listen
+// port, a server): what cannot be lazy. A client is replaced the other way round, the new one
+// started before the old one closes, so its tag is never without an endpoint.
+func endpointListens(item *hotReloadItem) bool {
+	_, client := lazyEndpointOptions(item.typ, item.options)
+	return !client
 }
 
 // hotReloadCreate creates (or replaces) an item the way New does, including the invalid
