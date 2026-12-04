@@ -300,6 +300,11 @@ func (ep *wireEndpoint) ParseHeader(ptr *stack.PacketBuffer) bool {
 
 func (ep *wireEndpoint) WritePackets(list stack.PacketBufferList) (int, tcpip.Error) {
 	for _, packetBuffer := range list.AsSlice() {
+		select {
+		case <-ep.done: // a select with room in the queue picks either case: closed is checked first
+			return 0, &tcpip.ErrClosedForSend{}
+		default:
+		}
 		packetBuffer.IncRef()
 		select {
 		case <-ep.done:
