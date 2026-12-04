@@ -127,7 +127,7 @@ func (m *OutboundMonitoring) applyInterim(task *testTask, state *outboundState, 
 	state.from_cache = false
 	state.tentative = tentative
 	if !tentative {
-		m.history.StoreURLTestHistory(task.outboundTag, &state.history)
+		m.storeHistory(task.outboundTag, state.history) //H: a copy
 	}
 	groupTags := state.groupTags
 	state.mu.Unlock()

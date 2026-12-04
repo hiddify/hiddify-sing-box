@@ -75,6 +75,7 @@ func (m *OutboundMonitoring) setActive(tags []string) []string {
 				if state.history.Delay != 0 {
 					state.from_cache = true
 					state.history.IpInfoFromCache = state.history.IpInfo != nil
+					m.storeHistory(tag, state.history) // the storage has a copy: it shows the result as cached too
 				}
 			}
 			state.mu.Unlock()

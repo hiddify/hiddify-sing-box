@@ -969,7 +969,7 @@ func (m *OutboundMonitoring) applyResult(outcome testOutcome) *adapter.URLTestHi
 		m.cacheDirty.Store(true)                                 //H
 		m.recordIPv6(outcome.outboundTag, *outcome.history.IPv6) //H
 	} //H
-	m.history.StoreURLTestHistory(outcome.outboundTag, &state.history)
+	m.storeHistory(outcome.outboundTag, state.history) //H: a copy, see h_store_history.go
 
 	m.emitGroupEvent(state.groupTags)
 	return &state.history
