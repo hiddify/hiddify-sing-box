@@ -32,6 +32,7 @@ type hProbeOutbound struct {
 	dead    atomic.Bool
 	refuse  atomic.Bool
 	blocked map[string]bool
+	closed  map[string]bool // hosts that refuse the connection, through a member that works
 	dials   atomic.Int32
 }
 
@@ -43,7 +44,7 @@ func (o *hProbeOutbound) Status() adapter.Status { return adapter.StatusReady }
 
 func (o *hProbeOutbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
 	o.dials.Add(1)
-	if o.refuse.Load() {
+	if o.refuse.Load() || o.closed[destination.AddrString()] {
 		return nil, syscall.ECONNREFUSED
 	}
 	if o.dead.Load() || o.blocked[destination.AddrString()] {

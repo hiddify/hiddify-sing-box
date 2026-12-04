@@ -161,7 +161,7 @@ func (s *URLTest) CheckOutbounds() {
 }
 
 func (s *URLTest) PerformUpdateCheck() {
-	if s.group.performUpdateCheck() {
+	if s.group.updateAfterChange() { //H: a failover group tests its selected member first
 		s.group.history.NotifyUpdated()
 	}
 }
@@ -238,6 +238,8 @@ type URLTestGroup struct {
 	degraded                     sync.Map           //H: network -> struct{}, a failover member slowed down
 	lastForcedRetest             atomic.Value       //H: time.Time
 	forcedRetestRunning          atomic.Bool        //H
+	lastFailoverRecheck          atomic.Value       //H: time.Time
+	failoverRecheckRunning       atomic.Bool        //H
 	outbound                     adapter.OutboundManager
 	pause                        pause.Manager
 	pauseCallback                *list.Element[pause.Callback]

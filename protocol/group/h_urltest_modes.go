@@ -39,6 +39,10 @@ const (
 	penaltyForcedRetestGap = 2 * time.Minute
 	degradeRatio           = 2.0
 	degradeMoveRatio       = 1.5
+	// failoverRecheckGap is the least time between two tests of the selected member that failed
+	// connections ask for, from the end of the last: a destination that refuses every connection
+	// must not turn into a stream of tests.
+	failoverRecheckGap = 10 * time.Second
 )
 
 // isPathDeadDialError tells a dead path (penalty and one more try) from a refused destination,
@@ -152,8 +156,46 @@ func (g *URLTestGroup) selectForUpdate(network string) (adapter.Outbound, bool) 
 		if fastest := g.fastestByDelay(network); fastest != nil {
 			return fastest, true
 		}
+		if current != nil { // no member answers: nothing to move to, and nothing to close live connections for
+			return current, false
+		}
 	}
 	return g.Select(network)
+}
+
+// updateAfterChange is the check a result stored from outside the group's own tests asks for: a
+// connection through a member failed (the router, DialContext), or one member was tested by
+// hand. Upstream selects from the results at once. A failover group that lost the result of its
+// selected member tests it first, as at every interval: one failed connection, which the
+// destination may have refused, is no proof that the member is down, and the results of the
+// other members are as old as the last time the selected one failed. The test moves the group
+// when it confirms the failure.
+func (g *URLTestGroup) updateAfterChange() bool {
+	if !g.failover || !g.failoverLost() {
+		return g.performUpdateCheck()
+	}
+	if last, _ := g.lastFailoverRecheck.Load().(time.Time); !last.IsZero() && time.Since(last) < failoverRecheckGap {
+		return false // the test of the next interval decides
+	}
+	if g.closed.Load() || !g.failoverRecheckRunning.CompareAndSwap(false, true) {
+		return false
+	}
+	go func() {
+		defer g.failoverRecheckRunning.Store(false)
+		g.CheckOutbounds(g.ctx, false)
+		g.lastFailoverRecheck.Store(time.Now())
+	}()
+	return false
+}
+
+// failoverLost reports whether a selected member has no working result.
+func (g *URLTestGroup) failoverLost() bool {
+	for _, detour := range g.failoverHeld() {
+		if g.historyOf(detour, N.NetworkTCP) == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // selected is the selected member of network, nil when none is selected yet.
@@ -294,13 +336,7 @@ func (g *URLTestGroup) failoverCheck(ctx context.Context) map[string]uint16 {
 		if ctx.Err() != nil {
 			return result
 		}
-		var failed bool
-		for _, detour := range held {
-			if g.historyOf(detour, N.NetworkTCP) == nil { // a failed test deletes the result, a failed dial stores FailedDelay
-				failed = true
-			}
-		}
-		if !failed && !g.failoverDegraded(ctx) {
+		if !g.failoverLost() && !g.failoverDegraded(ctx) {
 			return result
 		}
 	}
