@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
+	"sync"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/process"
 	"github.com/sagernet/sing-box/common/taskmonitor"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
@@ -14,6 +17,20 @@ import (
 )
 
 // H: hot reload of the route rules and rule-sets.
+
+type hReloadState struct {
+	access   sync.Mutex // one hot reload of the rules at a time, and none once closed
+	reloaded bool       // a hot reload replaced the rules
+	closed   bool
+	searcher process.Searcher // the process searcher, when a hot reload created it
+}
+
+// hRuleSets is the rule-sets of now: a hot reload replaces them while one of them updates.
+func (r *Router) hRuleSets() []adapter.RuleSet {
+	r.rulesAccess.RLock()
+	defer r.rulesAccess.RUnlock()
+	return r.ruleSets
+}
 
 func ruleSetContent(options option.RuleSet) []byte {
 	content, _ := json.Marshal(options)
@@ -24,6 +41,11 @@ func ruleSetContent(options option.RuleSet) []byte {
 // options did not change is kept as it is (no new download); new and changed ones are started
 // before anything is switched, and on an error the router keeps its current rules.
 func (r *Router) ReloadRules(ctx context.Context, ruleOptions []option.Rule, ruleSetOptions []option.RuleSet) error {
+	r.hReload.access.Lock()
+	defer r.hReload.access.Unlock()
+	if r.hReload.closed {
+		return E.New("router closed")
+	}
 	r.rulesAccess.RLock()
 	oldRuleSets := r.ruleSets
 	oldRuleSetMap := r.ruleSetMap
@@ -114,6 +136,7 @@ func (r *Router) ReloadRules(ctx context.Context, ruleOptions []option.Rule, rul
 	r.rulesAccess.Lock()
 	r.rules = newRules
 	r.rulesAccess.Unlock()
+	r.hReload.reloaded = true
 	for _, rule := range oldRules {
 		_ = rule.Close()
 	}
@@ -143,7 +166,51 @@ func (r *Router) ReloadRules(ctx context.Context, ruleOptions []option.Rule, rul
 	if hasRule(ruleOptions, isProcessRule) {
 		r.needFindProcess = true
 	}
+	hadSearcher := r.processSearcher != nil
 	r.initProcessSearcher(taskmonitor.New(r.logger, C.StartTimeout))
+	if !hadSearcher && r.processSearcher != nil {
+		r.hReload.searcher = r.processSearcher
+	}
 	r.logger.Info("reloaded ", len(newRules), " rules and ", len(newRuleSets), " rule-sets (", len(createdRuleSets), " new)")
 	return nil
+}
+
+// hCloseReloaded closes, with the router, what hot reloads left running: the rule-set updater, the
+// rules, the process searcher and the rule-sets that were not there at the start (startRuleSets,
+// which the scope closes itself). Without it they outlived the box: the updater kept fetching.
+func (r *Router) hCloseReloaded(startRuleSets []adapter.RuleSet) func() error {
+	return func() error {
+		r.hReload.access.Lock()
+		defer r.hReload.access.Unlock()
+		if r.hReload.closed {
+			return nil
+		}
+		r.hReload.closed = true
+		if !r.hReload.reloaded {
+			return nil // nothing but what the scope closes
+		}
+		if r.ruleSetUpdater != nil {
+			_ = r.ruleSetUpdater.Close()
+		}
+		r.rulesAccess.RLock()
+		rules, ruleSets := r.rules, r.ruleSets
+		r.rulesAccess.RUnlock()
+		for _, rule := range rules {
+			_ = rule.Close()
+		}
+		var err error
+		for _, ruleSet := range ruleSets {
+			if !slices.Contains(startRuleSets, ruleSet) {
+				err = E.Append(err, ruleSet.Close(), func(err error) error {
+					return E.Cause(err, "close rule-set ", ruleSet.Name())
+				})
+			}
+		}
+		if r.hReload.searcher != nil {
+			err = E.Append(err, r.hReload.searcher.Close(), func(err error) error {
+				return E.Cause(err, "close process searcher")
+			})
+		}
+		return err
+	}
 }

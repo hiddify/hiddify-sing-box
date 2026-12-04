@@ -57,6 +57,7 @@ type Router struct {
 	trackers                     []adapter.ConnectionTracker
 	platformInterface            adapter.PlatformInterface
 	dnsHijackSlots               chan struct{} //H: bounds the hijacked DNS queries handed off by HijackDNSPacket
+	hReload                      hReloadState  //H: what hot reloads of the rules left to close
 }
 
 func NewRouter(ctx context.Context, logFactory log.Factory, options option.RouteOptions, dnsOptions option.DNSOptions) *Router {
@@ -146,6 +147,7 @@ func (r *Router) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	monitor := taskmonitor.New(r.logger, C.StartTimeout)
 	switch stage {
 	case adapter.StartStateInitialize:
+		scope.Add(r.hCloseReloaded(r.ruleSets)) // H: what a hot reload created closes with the router too
 		for _, ruleSet := range r.ruleSets {
 			scope.Add(ruleSet.Close)
 		}
@@ -276,7 +278,7 @@ func (r *Router) NeedFindProcess() bool {
 func (r *Router) updateRuleSetNeedFindProcess() {
 	r.ruleSetNeedFindProcessAccess.Lock()
 	defer r.ruleSetNeedFindProcessAccess.Unlock()
-	r.ruleSetNeedFindProcess.Store(slices.ContainsFunc(r.ruleSets, func(ruleSet adapter.RuleSet) bool {
+	r.ruleSetNeedFindProcess.Store(slices.ContainsFunc(r.hRuleSets(), func(ruleSet adapter.RuleSet) bool { //H: a hot reload replaces them
 		return ruleSet.Metadata().ContainsProcessRule
 	}))
 }
