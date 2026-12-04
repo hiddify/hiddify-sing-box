@@ -63,6 +63,8 @@ func (o *hFakeOutbound) DialContext(ctx context.Context, network string, destina
 
 func (o *hFakeOutbound) Type() string { return "fake" }
 
+func (o *hFakeOutbound) Tag() string { return o.tag }
+
 func (o *hFakeOutbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
 	return o.hRecordingDialer.ListenPacket(ctx, destination)
 }
@@ -165,7 +167,7 @@ func TestH_GetWarpProfileDialerRegistersNewProfile(t *testing.T) {
 
 func TestH_GetWarpProfileDetourNotFound(t *testing.T) {
 	ctx := service.ContextWith[adapter.OutboundManager](hTestContext(t), &hFakeOutboundManager{})
-	_, err := GetWarpProfile(ctx, &option.WARPProfile{Detour: "missing"})
+	_, err := GetWarpProfile(ctx, "warp-tag", &option.WARPProfile{Detour: "missing"})
 	require.ErrorContains(t, err, "outbound detour not found: missing")
 }
 
@@ -175,15 +177,16 @@ func TestH_GetWarpProfileFallsBackToAllOutbounds(t *testing.T) {
 	first := &hFakeOutbound{hRecordingDialer: &hRecordingDialer{}, tag: "first"}
 	second := &hFakeOutbound{hRecordingDialer: &hRecordingDialer{}, tag: "second"}
 	ctx := service.ContextWith[adapter.OutboundManager](hTestContext(t), &hFakeOutboundManager{outbounds: []adapter.Outbound{first, second}})
-	profile, err := GetWarpProfile(ctx, &option.WARPProfile{PrivateKey: key.String(), Detour: "first"})
+	profile, err := GetWarpProfile(ctx, "warp-tag", &option.WARPProfile{PrivateKey: key.String(), Detour: "first"})
 	require.Error(t, err)
 	require.Nil(t, profile)
-	require.GreaterOrEqual(t, first.count(), 2, "detour is tried first, then again in the fallback loop")
-	require.NotZero(t, second.count())
+	require.NotZero(t, first.count(), "detour is tried first")
+	require.NotZero(t, second.count(), "then the other outbounds")
+	require.ErrorContains(t, err, "no way reached the WARP API (2 tried): first, second: ", "each way is named")
 }
 
 func TestH_GetWarpProfileWithoutOutboundManagerReturnsError(t *testing.T) {
-	profile, err := GetWarpProfile(hTestContext(t), &option.WARPProfile{PrivateKey: "not-a-key"})
+	profile, err := GetWarpProfile(hTestContext(t), "warp-tag", &option.WARPProfile{PrivateKey: "not-a-key"})
 	require.Error(t, err)
 	require.Nil(t, profile)
 }

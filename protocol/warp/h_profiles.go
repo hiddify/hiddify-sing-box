@@ -303,7 +303,7 @@ func (w *WARPEndpoint) profileProblem(profile *warpProfile) (problem string, kno
 	defer cancel()
 	var device *cloudflare.CloudflareProfile
 	var gone error
-	err := withWARPAPI(ctx, &w.options.Profile, func(dialer N.Dialer) error {
+	err := withWARPAPI(ctx, w.tag, &w.options.Profile, func(dialer N.Dialer) error {
 		var err error
 		device, err = cloudflare.NewCloudflareApiDetour(dialer).GetProfile(ctx, profile.Token, profile.ID)
 		if cloudflare.DeviceGone(err) {

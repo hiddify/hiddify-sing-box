@@ -56,8 +56,8 @@ func (w *WARPEndpoint) connectMASQUE(session *warpSession, profile *warpProfile)
 }
 
 // registerMASQUEProfile registers a WARP device with a MASQUE key.
-func registerMASQUEProfile(ctx context.Context, profile *option.WARPProfile) (*warpProfile, error) {
-	config, err := registerMASQUE(ctx, profile)
+func registerMASQUEProfile(ctx context.Context, self string, profile *option.WARPProfile) (*warpProfile, error) {
+	config, err := registerMASQUE(ctx, self, profile)
 	if err != nil {
 		return nil, err
 	}
@@ -79,9 +79,9 @@ func (w *WARPEndpoint) probeMASQUE(ctx context.Context, profile *warpProfile) (t
 
 // registerMASQUE gives the device of profile, or a new one, a MASQUE key, reaching the API as
 // the WireGuard registration does.
-func registerMASQUE(ctx context.Context, profile *option.WARPProfile) (*masque.Config, error) {
+func registerMASQUE(ctx context.Context, self string, profile *option.WARPProfile) (*masque.Config, error) {
 	var config *masque.Config
-	err := withWARPAPI(ctx, profile, func(dialer N.Dialer) error {
+	err := withWARPAPI(ctx, self, profile, func(dialer N.Dialer) error {
 		api := cloudflare.NewCloudflareApiDetour(dialer)
 		id, token := profile.ID, profile.AuthToken
 		if id == "" || token == "" {

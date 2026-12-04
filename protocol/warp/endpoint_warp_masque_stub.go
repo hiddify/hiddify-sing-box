@@ -18,7 +18,7 @@ func (w *WARPEndpoint) connectMASQUE(session *warpSession, profile *warpProfile)
 	w.fail(errMASQUENotIncluded)
 }
 
-func registerMASQUEProfile(ctx context.Context, profile *option.WARPProfile) (*warpProfile, error) {
+func registerMASQUEProfile(ctx context.Context, self string, profile *option.WARPProfile) (*warpProfile, error) {
 	return nil, errMASQUENotIncluded
 }
 
