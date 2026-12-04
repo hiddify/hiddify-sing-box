@@ -279,7 +279,7 @@ func (e *Endpoint) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn,
 	metadata.User = e.peerUsers.Lookup(source.Addr) //H
 	metadata.Destination = destination
 	for _, addr := range e.address {
-		if addr.Contains(destination.Addr) {
+		if destination.Addr == addr.Addr() { // only the tunnel's own address is local, as upstream 4913f787f in wireguard
 			metadata.OriginDestination = destination
 			if destination.Addr.Is4() {
 				metadata.Destination.Addr = netip.AddrFrom4([4]uint8{127, 0, 0, 1})
@@ -357,7 +357,7 @@ func (w *Endpoint) NewConnectionEx(ctx context.Context, conn net.Conn, source M.
 	metadata.Source = source
 	metadata.User = w.peerUsers.Lookup(source.Addr) //H
 	for _, addr := range w.address {
-		if addr.Contains(destination.Addr) {
+		if destination.Addr == addr.Addr() { // only the tunnel's own address is local, as upstream 4913f787f in wireguard
 			metadata.OriginDestination = destination
 			if destination.Addr.Is4() {
 				destination.Addr = netip.AddrFrom4([4]uint8{127, 0, 0, 1})
