@@ -58,7 +58,7 @@ type Outbound struct {
 	// controller again five seconds later, behind its closed proxy bridge.
 	ctx     context.Context
 	cancel  context.CancelFunc
-	runDone chan struct{} // closed when run returns; nil until Start
+	runDone chan struct{} // closed when run returns; nil until PostStart
 
 	mu          sync.RWMutex
 	reconnectCh chan struct{}
@@ -154,6 +154,12 @@ func (h *Outbound) Start() error {
 		h.proxy = proxy
 		h.psiphon.config.UpstreamProxyURL = fmt.Sprint("socks5://", proxy.Username(), ":", proxy.Password(), "@127.0.0.1:", proxy.Port())
 	}
+	return nil
+}
+
+// PostStart starts the search for a tunnel. It runs once the box has started: the scanner
+// resolves names through the DNS router, which starts after the outbounds.
+func (h *Outbound) PostStart() error {
 	runDone := make(chan struct{})
 	h.runDone = runDone
 	go func() {

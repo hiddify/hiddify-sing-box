@@ -73,3 +73,28 @@ func TestH_ClosedOutboundStopsRunning(t *testing.T) {
 	}
 	require.Error(t, ctx.Err())
 }
+
+// The search, and with it the scanner, resolves names through the DNS router, which the box
+// starts after the outbounds: it began in Start and raced the DNS router's start. It begins in
+// PostStart, once the box has started.
+func TestH_SearchStartsAfterTheBox(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	outbound := &Outbound{
+		ctx:     ctx,
+		cancel:  cancel,
+		logger:  log.NewNOPFactory().Logger(),
+		psiphon: &Psiphon{logger: log.NewNOPFactory().Logger(), ctx: ctx, config: &psiphon.Config{UpstreamProxyURL: "socks5://127.0.0.1:1"}},
+	}
+	require.NoError(t, outbound.Start())
+	require.Nil(t, outbound.runDone, "the search began before the box started")
+	cancel() // run returns at once
+	postStarter, isPostStarter := any(outbound).(interface{ PostStart() error })
+	require.True(t, isPostStarter)
+	require.NoError(t, postStarter.PostStart())
+	require.NotNil(t, outbound.runDone)
+	select {
+	case <-outbound.runDone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("run did not end with the context")
+	}
+}
