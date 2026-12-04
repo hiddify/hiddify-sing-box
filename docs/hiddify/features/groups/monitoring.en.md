@@ -110,6 +110,11 @@ any test. It stays marked as from the cache (`IpInfoFromCache`) until an IP look
 succeeds; a failed test does not change it. The exit IP of WARP, Psiphon or a rotating proxy can
 change between runs, so the app should show such an IP as not confirmed yet.
 
+A proxy with no IP information of its own, from the cache or this run, takes the country of the
+first flag in its name, as cached IP information with only the country: `🇺🇸 128 - Hysteria2/QUIC`
+shows as in the US from the start. The IP lookup replaces it, as it replaces any cached
+information.
+
 A failed test keeps its error in the result (`Error`), so the app can say why the proxy failed:
 a refused handshake, a timeout, a DNS failure. A test that answers clears it. An outbound that is
 not ready is not tested, so it has no test error; WARP and MASQUE say why they are not ready
