@@ -125,10 +125,11 @@ func (p *BaseProvider) fetchBody(ctx context.Context, detour N.Dialer) ([]byte, 
 	if err != nil {
 		return nil, 65535, err
 	}
-	if p.UserAgent == "" {
-		p.UserAgent = C.DefaultBrowserAgent
+	userAgent := p.UserAgent // the providers are shared: tests of several outbounds fetch at once
+	if userAgent == "" {
+		userAgent = C.DefaultBrowserAgent
 	}
-	req.Header.Set("User-Agent", p.UserAgent)
+	req.Header.Set("User-Agent", userAgent)
 	start := time.Now()
 	var client http.Client
 	if detour != nil {
