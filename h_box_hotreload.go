@@ -710,6 +710,8 @@ func (s *Box) applyHotReload(ctx context.Context, plan *hotReloadPlan) error {
 			monitor.SetKeepTop(keepTopOptions(plan.newOptions))
 		}
 	}
+	// what is referenced is read from the options: the rules, each outbound's resolver
+	s.referenceManager.Reload(plan.newOptions)
 	return nil
 }
 

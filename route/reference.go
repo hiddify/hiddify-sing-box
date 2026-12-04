@@ -3,6 +3,7 @@ package route
 import (
 	"context"
 	"slices"
+	"sync" //H
 	"sync/atomic"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -25,6 +26,7 @@ type ReferenceManager struct {
 	staticOutbounds        []string
 	staticTransports       []string
 	domainResolvers        map[string]string
+	hOptionsAccess         sync.Mutex // H: a hot reload replaces what was read from the options
 	subscriber             *observable.Subscriber[struct{}]
 	pauseManager           pause.Manager
 	devicePaused           atomic.Bool
@@ -163,6 +165,7 @@ func (m *ReferenceManager) update() {
 	httpClientManager := service.FromContext[adapter.HTTPClientManager](m.ctx)
 	certificateProviderManager := service.FromContext[adapter.CertificateProviderManager](m.ctx)
 
+	m.hOptionsAccess.Lock() //H
 	transportQueue := slices.Clone(m.staticTransports)
 	outboundQueue := slices.Clone(m.staticOutbounds)
 	if !collectDNSRuleReferences(m.dnsRules, mode, &outboundQueue, &transportQueue) {
@@ -250,6 +253,7 @@ func (m *ReferenceManager) update() {
 		}
 	}
 
+	m.hOptionsAccess.Unlock() // H: before anything that can wait (closing idle connections)
 	devicePaused := m.devicePaused.Load()
 	keepIdle := make(map[any]bool)
 	for _, outbound := range outboundManager.Outbounds() {
