@@ -14,6 +14,8 @@ replace github.com/sagernet/tailscale => ../replace/tailscale
 
 replace github.com/Psiphon-Labs/quic-go => ../replace/psiphon-quic-go
 
+replace github.com/sagernet/quic-go => ../replace/quic-go
+
 replace github.com/Psiphon-Labs/psiphon-tls => ../replace/psiphon-tls
 
 replace github.com/Psiphon-Labs/psiphon-tunnel-core => github.com/CluvexStudio/psiphon-tunnel-core v0.0.0-20260828000332-83aa73b9b982
