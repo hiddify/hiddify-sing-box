@@ -51,7 +51,13 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		return nil, err
 	}
 	server := options.ServerOptions.Build()
-	tlsConfig, err := tls.NewClient(ctx, logger, server.String(), *options.TLS)
+	tlsConfig, err := tls.NewClientWithOptions(tls.ClientOptions{
+		Context:        ctx,
+		Logger:         logger,
+		ServerAddress:  server.String(),
+		Options:        *options.TLS,
+		DomainResolver: options.DomainResolver, // its ECH config is looked up as its server's address
+	})
 	if err != nil {
 		return nil, err
 	}

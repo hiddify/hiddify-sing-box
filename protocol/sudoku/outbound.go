@@ -103,10 +103,11 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	var tlsConfig tls.Config
 	if hm := options.HTTPMask; !disableHTTPMask && hm != nil && hm.TLS != nil && hm.TLS.Enabled {
 		tlsConfig, err = tls.NewClientWithOptions(tls.ClientOptions{
-			Context:       ctx,
-			Logger:        logger,
-			ServerAddress: options.Server,
-			Options:       *hm.TLS,
+			Context:        ctx,
+			Logger:         logger,
+			ServerAddress:  options.Server,
+			Options:        *hm.TLS,
+			DomainResolver: options.DomainResolver, // its ECH config is looked up as its server's address
 		})
 		if err != nil {
 			return nil, err
