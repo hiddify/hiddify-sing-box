@@ -85,3 +85,9 @@ func TestH_DnsttAllResolversFail(t *testing.T) {
 		t.Fatal("the resolver tests go on after Close")
 	}
 }
+
+// Every DNSTT connection goes to the server's one target.
+func TestH_DnsttFixedTarget(t *testing.T) {
+	t.Parallel()
+	require.True(t, adapter.HasFixedTarget(newTestOutbound(t, validOptions())))
+}

@@ -93,3 +93,9 @@ func (h *Outbound) testResolvers() {
 		}
 	}
 }
+
+// FixedTarget: the DNSTT server forwards every stream to the one service it is set up for; the
+// destination of a dial is not sent.
+func (h *Outbound) FixedTarget() bool {
+	return true
+}

@@ -742,6 +742,9 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim 
 	defer release()                                  //H
 	idx := m.currentLinkIndex.Load()
 	factor := m.timeoutFactor(out.outbound) //H
+	if m.testsByConnection(out) {           //H: only a detour, to a fixed target; see testsByConnection
+		return m.connectionTest(parent, tag, out.outbound, m.urls[idx], factor*m.urlTestTimeout) //H
+	} //H
 
 	var ( //H
 		delay uint16
