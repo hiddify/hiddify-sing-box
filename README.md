@@ -44,6 +44,7 @@ its changes small and close to upstream so it can follow every sing-box release.
   [Sudoku](docs/hiddify/features/protocols/sudoku.en.md),
   [Mieru](docs/hiddify/features/protocols/mieru.en.md),
   [Juicity](docs/hiddify/features/protocols/juicity.en.md),
+  [ShadowQUIC](docs/hiddify/features/protocols/shadowquic.en.md),
   [TrustTunnel](docs/hiddify/features/protocols/trusttunnel.en.md),
   [SSH](docs/hiddify/features/protocols/ssh.en.md),
   [Psiphon](docs/hiddify/features/protocols/psiphon.en.md),
@@ -179,6 +180,9 @@ Besides sing-box, this fork takes work from other forks and projects. Thank you 
 - [SUDOKU-ASCII/sudoku](https://github.com/SUDOKU-ASCII/sudoku): the Sudoku protocol.
 - [juicity/juicity](https://github.com/juicity/juicity) and
   [ExclaveNetwork/sing-juicity](https://github.com/ExclaveNetwork/sing-juicity): Juicity.
+- [spongebob888/shadowquic](https://github.com/spongebob888/shadowquic) and
+  [ExclaveNetwork/sing-shadowquic](https://github.com/ExclaveNetwork/sing-shadowquic): ShadowQUIC; the server is ported
+  from [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo).
 - [TrustTunnel/TrustTunnel](https://github.com/TrustTunnel/TrustTunnel) and
   [xchacha20-poly1305/sing-trusttunnel](https://github.com/xchacha20-poly1305/sing-trusttunnel):
   TrustTunnel.

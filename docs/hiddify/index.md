@@ -30,6 +30,7 @@ an English and a Persian version.
 - [Sudoku](features/protocols/sudoku.en.md): an encrypted TCP proxy that sends its bytes as sudoku clues, so traffic looks like text or has low randomness, with optional HTTP tunnels (build tag `with_sudoku`).
 - [Mieru](features/protocols/mieru.en.md): a fully encrypted, padded proxy over TCP or UDP port ranges with no fixed pattern.
 - [Juicity](features/protocols/juicity.en.md): the QUIC proxy of dae, with TUIC-style authentication and UDP in reliable streams or, with `underlay`, as datagrams beside QUIC, as an outbound and an inbound that work with the reference server and client.
+- [ShadowQUIC](features/protocols/shadowquic.en.md): a QUIC proxy whose JLS handshake passes for a real web site and authenticates by password, with no certificate; an outbound that reads `sq://` links, and an inbound that imitates any HTTP/3 site.
 - [TrustTunnel](features/protocols/trusttunnel.en.md): proxy traffic as HTTP CONNECT streams over HTTP/2 or HTTP/3.
 - [SSH](features/protocols/ssh.en.md): an SSH server inbound for port forwarding, plus UDP over TCP and a background connection for the SSH outbound.
 - [Psiphon](features/protocols/psiphon.en.md): connect through the Psiphon network with no server of your own, pick the exit country, and front through the CDN edges a scanner finds on your network.
@@ -92,6 +93,9 @@ Hiddify's features build on these projects. Each feature page names what it take
 - [SUDOKU-ASCII/sudoku](https://github.com/SUDOKU-ASCII/sudoku): the Sudoku protocol.
 - [juicity/juicity](https://github.com/juicity/juicity): the Juicity protocol.
 - [ExclaveNetwork/sing-juicity](https://github.com/ExclaveNetwork/sing-juicity): the Juicity library that Hiddify's is ported from.
+- [spongebob888/shadowquic](https://github.com/spongebob888/shadowquic): the ShadowQUIC protocol.
+- [ExclaveNetwork/sing-shadowquic](https://github.com/ExclaveNetwork/sing-shadowquic): the ShadowQUIC client that Hiddify's is copied from.
+- [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo): the ShadowQUIC server that Hiddify's inbound is ported from.
 - [TrustTunnel/TrustTunnel](https://github.com/TrustTunnel/TrustTunnel): the TrustTunnel protocol.
 - [xchacha20-poly1305/sing-trusttunnel](https://github.com/xchacha20-poly1305/sing-trusttunnel): the TrustTunnel library.
 - [Psiphon-Labs/psiphon-tunnel-core](https://github.com/Psiphon-Labs/psiphon-tunnel-core): Psiphon.

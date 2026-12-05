@@ -261,6 +261,20 @@ do about it. Items marked **Required** break or misbehave until they are handled
     blocks them while QUIC passes. The app can offer it as a per-profile switch and leave it off.
   - Multiplex (`multiplex` block) does not apply: Juicity already runs every connection as a
     stream of one QUIC connection.
+- **ShadowQUIC.** There is a `shadowquic` outbound and inbound
+  ([ShadowQUIC](features/protocols/shadowquic.en.md)), under `with_shadowquic`, in
+  `transport/shadowquic` on metacubex/jls-quic-go (a second QUIC library in the binary).
+  hiddify-core turns the tag on.
+  - hiddify-core (ray2sing) reads `sq://` and `shadowquic://` links into the outbound
+    (`ShadowQUICSingbox`).
+  - The type's display name is `ShadowQUIC`. It is a QUIC protocol (UDP to the server, so no TLS
+    fragment, no TCP options, no uTLS) with no `tls` block: the JLS handshake authenticates the
+    server by the password, so `InsecureReason` is "". It can be lazy and go in keep top.
+  - In datagram mode (the default of a JSON config, not of an `sq://` link) a UDP packet over about
+    1200 bytes is dropped: ShadowQUIC does not fragment datagrams.
+  - The app's config editor has no TLS section for it, and the fields to show are `username`,
+    `password`, `server_name`, `alpn`, `udp_over_stream`, `zero_rtt_handshake`,
+    `congestion_control`.
 - **WARP mode.** A `warp` endpoint takes `mode`: `wg`, `awg`, `masque` or `auto`. `auto` races
   one handshake per tunnel and runs the fastest; it needs `with_masque` for the MASQUE leg. The app
   can offer `auto` as the default WARP choice. Its display type is `WARP · Auto` until it chose,
