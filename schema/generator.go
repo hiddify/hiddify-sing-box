@@ -276,6 +276,9 @@ func (g *generator) FlattenStruct(node *Node, structType reflect.Type) error {
 		if err != nil {
 			return err
 		}
+		if IsSensitiveField(tagName) { //H
+			fieldNode = markSensitive(fieldNode) //H
+		} //H
 		node.Properties.Put(tagName, fieldNode)
 	}
 	return nil

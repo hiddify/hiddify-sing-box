@@ -26,6 +26,7 @@ type Node struct {
 	Deprecated            bool                             `json:"deprecated,omitempty"`
 	Examples              []any                            `json:"examples,omitempty"`
 	TagReference          string                           `json:"x-tag-reference,omitempty"`
+	Sensitive             bool                             `json:"x-sensitive,omitempty"` //H
 	Defs                  *badjson.TypedMap[string, *Node] `json:"$defs,omitempty"`
 }
 

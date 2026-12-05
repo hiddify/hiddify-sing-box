@@ -41,7 +41,8 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "certificate_path": {
           "anyOf": [
@@ -54,7 +55,8 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "certificate_directory_path": {
           "anyOf": [
@@ -70,7 +72,8 @@
           ]
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "x-sensitive": true
     },
     "certificate_providers": {
       "type": "array",
@@ -240,16 +243,19 @@
               "type": "string"
             },
             "username": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "subdomain": {
               "type": "string"
             },
             "server_url": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             }
           },
           "required": [
@@ -266,7 +272,8 @@
           "type": "string"
         },
         "password": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -323,7 +330,8 @@
           "type": "string"
         },
         "header_protection_key": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "content_padding_addition": {
           "anyOf": [
@@ -422,7 +430,8 @@
           "type": "string"
         },
         "address": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "port": {
           "type": "integer",
@@ -430,10 +439,12 @@
           "maximum": 65535
         },
         "public_key": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "preshared_key": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "allowed_ips": {
           "anyOf": [
@@ -466,7 +477,8 @@
                 "maximum": 255
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -517,7 +529,8 @@
           "type": "string"
         },
         "token": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -529,7 +542,8 @@
           "type": "boolean"
         },
         "path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "cache_id": {
           "type": "string"
@@ -921,7 +935,8 @@
           "x-tag-reference": "outbound"
         },
         "secret": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "default_mode": {
           "type": "string"
@@ -952,10 +967,12 @@
           "type": "string"
         },
         "auth_token": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "private_key": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "recreate": {
           "type": "boolean"
@@ -970,7 +987,8 @@
       "type": "object",
       "properties": {
         "server": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "server_port": {
           "type": "integer",
@@ -978,7 +996,8 @@
           "maximum": 65535
         },
         "host": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "tls": {
           "$ref": "#/$defs/OutboundTLSOptions"
@@ -1098,7 +1117,8 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/DNSServer"
-          }
+          },
+          "x-sensitive": true
         },
         "rules": {
           "type": "array",
@@ -1632,7 +1652,8 @@
                         "type": "string"
                       }
                     }
-                  ]
+                  ],
+                  "x-sensitive": true
                 },
                 "user_id": {
                   "anyOf": [
@@ -1992,7 +2013,8 @@
             },
             "server": {
               "type": "string",
-              "x-tag-reference": "dns_server"
+              "x-tag-reference": "dns_server",
+              "x-sensitive": true
             },
             "speculative": {
               "type": "boolean"
@@ -2036,7 +2058,8 @@
             },
             "server": {
               "type": "string",
-              "x-tag-reference": "dns_server"
+              "x-tag-reference": "dns_server",
+              "x-sensitive": true
             },
             "tag": {
               "type": "string"
@@ -2395,7 +2418,8 @@
               "items": {
                 "type": "string",
                 "x-tag-reference": "dns_server"
-              }
+              },
+              "x-sensitive": true
             },
             "mode": {
               "type": "string",
@@ -2542,7 +2566,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -2553,13 +2578,15 @@
               "$ref": "#/$defs/OutboundTLSOptions"
             },
             "path": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "method": {
               "type": "string"
             },
             "headers": {
-              "$ref": "#/$defs/HTTPHeader"
+              "$ref": "#/$defs/HTTPHeader",
+              "x-sensitive": true
             }
           },
           "required": [
@@ -2587,7 +2614,8 @@
                     "type": "string"
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             },
             "predefined": {
               "type": "object",
@@ -2726,7 +2754,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -2737,13 +2766,15 @@
               "$ref": "#/$defs/OutboundTLSOptions"
             },
             "path": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "method": {
               "type": "string"
             },
             "headers": {
-              "$ref": "#/$defs/HTTPHeader"
+              "$ref": "#/$defs/HTTPHeader",
+              "x-sensitive": true
             }
           },
           "required": [
@@ -3154,7 +3185,8 @@
               "type": "array",
               "items": {
                 "type": "string"
-              }
+              },
+              "x-sensitive": true
             },
             "parallel": {
               "type": "boolean"
@@ -3334,7 +3366,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -3486,7 +3519,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -3641,7 +3675,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -3769,7 +3804,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -3900,7 +3936,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -4078,7 +4115,8 @@
           "properties": {
             "server": {
               "type": "string",
-              "x-tag-reference": "dns_server"
+              "x-tag-reference": "dns_server",
+              "x-sensitive": true
             },
             "timeout": {
               "$ref": "#/$defs/Duration"
@@ -4138,7 +4176,8 @@
               "type": "boolean"
             },
             "private_key": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "address": {
               "anyOf": [
@@ -4151,7 +4190,8 @@
                     "$ref": "#/$defs/IPPrefix"
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             },
             "mtu": {
               "type": "integer",
@@ -4291,7 +4331,8 @@
                     "$ref": "#/$defs/IPAddress"
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             }
           },
           "required": [
@@ -4444,7 +4485,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -4486,19 +4528,23 @@
               "maximum": 4294967295
             },
             "username": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "tls": {
               "$ref": "#/$defs/OutboundTLSOptions"
             },
             "path": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "headers": {
-              "$ref": "#/$defs/HTTPHeader"
+              "$ref": "#/$defs/HTTPHeader",
+              "x-sensitive": true
             },
             "version": {
               "type": "integer",
@@ -4704,7 +4750,8 @@
               "$ref": "#/$defs/InboundTLSOptions"
             },
             "path": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "address": {
               "anyOf": [
@@ -4717,7 +4764,8 @@
                     "$ref": "#/$defs/IPPrefix"
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             },
             "advertise_routes": {
               "type": "array",
@@ -4915,7 +4963,8 @@
               "maximum": 4294967295
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "flavor": {
               "type": "string",
@@ -4929,19 +4978,23 @@
               ]
             },
             "username": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "auth_group": {
               "type": "string"
             },
             "cookie": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "token": {
-              "$ref": "#/$defs/OpenConnectTokenOptions"
+              "$ref": "#/$defs/OpenConnectTokenOptions",
+              "x-sensitive": true
             },
             "reported_os": {
               "type": "string"
@@ -5169,7 +5222,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -5232,7 +5286,8 @@
               "type": "array",
               "items": {
                 "$ref": "#/$defs/OpenVPNRemoteOptions"
-              }
+              },
+              "x-sensitive": true
             },
             "remote_random": {
               "type": "boolean"
@@ -5248,13 +5303,16 @@
                     "$ref": "#/$defs/IPPrefix"
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             },
             "peer_address": {
-              "$ref": "#/$defs/IPAddress"
+              "$ref": "#/$defs/IPAddress",
+              "x-sensitive": true
             },
             "peer_address_ipv6": {
-              "$ref": "#/$defs/IPAddress"
+              "$ref": "#/$defs/IPAddress",
+              "x-sensitive": true
             },
             "topology": {
               "type": "string",
@@ -5265,10 +5323,12 @@
               ]
             },
             "username": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "auth_retry": {
               "type": "string",
@@ -5295,10 +5355,12 @@
                     "type": "string"
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             },
             "static_key_path": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "key_direction": {
               "type": "string",
@@ -5587,7 +5649,8 @@
               ]
             },
             "remote": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "remote_port": {
               "type": "integer",
@@ -5608,13 +5671,16 @@
                     "$ref": "#/$defs/IPPrefix"
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             },
             "peer_address": {
-              "$ref": "#/$defs/IPAddress"
+              "$ref": "#/$defs/IPAddress",
+              "x-sensitive": true
             },
             "peer_address_ipv6": {
-              "$ref": "#/$defs/IPAddress"
+              "$ref": "#/$defs/IPAddress",
+              "x-sensitive": true
             },
             "topology": {
               "type": "string",
@@ -5644,10 +5710,12 @@
                     "type": "string"
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             },
             "static_key_path": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "key_direction": {
               "type": "string",
@@ -5959,10 +6027,12 @@
               "type": "string"
             },
             "uuid": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "key": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "outbound": {
               "$ref": "#/$defs/Outbound"
@@ -5983,7 +6053,8 @@
               "type": "string"
             },
             "uuid": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "users": {
               "type": "array",
@@ -6141,7 +6212,8 @@
               "type": "string"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -6161,7 +6233,8 @@
               "$ref": "#/$defs/WARPMASQUEOptions"
             },
             "private_key": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "interface": {
               "type": "object",
@@ -6187,7 +6260,8 @@
                 "type": "object",
                 "properties": {
                   "public_key": {
-                    "type": "string"
+                    "type": "string",
+                    "x-sensitive": true
                   },
                   "endpoint": {
                     "type": "object",
@@ -6199,7 +6273,8 @@
                         "type": "string"
                       },
                       "host": {
-                        "type": "string"
+                        "type": "string",
+                        "x-sensitive": true
                       },
                       "ports": {
                         "type": "array",
@@ -6239,7 +6314,8 @@
                     "$ref": "#/$defs/IPAddress"
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             }
           },
           "required": [
@@ -6278,10 +6354,12 @@
                     "$ref": "#/$defs/IPPrefix"
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             },
             "private_key": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "listen_port": {
               "type": "integer",
@@ -6451,7 +6529,8 @@
                     "$ref": "#/$defs/IPAddress"
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             }
           },
           "required": [
@@ -6603,7 +6682,8 @@
           "type": "boolean"
         },
         "headers": {
-          "$ref": "#/$defs/HTTPHeader"
+          "$ref": "#/$defs/HTTPHeader",
+          "x-sensitive": true
         },
         "tls": {
           "$ref": "#/$defs/OutboundTLSOptions"
@@ -6782,7 +6862,8 @@
               "type": "boolean"
             },
             "headers": {
-              "$ref": "#/$defs/HTTPHeader"
+              "$ref": "#/$defs/HTTPHeader",
+              "x-sensitive": true
             },
             "tls": {
               "$ref": "#/$defs/OutboundTLSOptions"
@@ -6957,7 +7038,8 @@
           "type": "boolean"
         },
         "server": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "server_port": {
           "type": "integer",
@@ -7389,10 +7471,12 @@
       "type": "object",
       "properties": {
         "server_url": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "token": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "realm_id": {
           "type": "string"
@@ -7427,10 +7511,12 @@
       "type": "object",
       "properties": {
         "server_url": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "token": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "realm_id": {
           "type": "string"
@@ -7480,7 +7566,8 @@
           "type": "string"
         },
         "password": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -7492,7 +7579,8 @@
           "type": "string"
         },
         "token": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "max_realms": {
           "type": "integer"
@@ -7802,7 +7890,8 @@
               "type": "string"
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             }
           },
           "required": [
@@ -7820,7 +7909,8 @@
               "type": "string"
             },
             "token": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "ha_connections": {
               "type": "integer"
@@ -8494,7 +8584,8 @@
                           "type": "integer"
                         },
                         "headers": {
-                          "$ref": "#/$defs/HTTPHeader"
+                          "$ref": "#/$defs/HTTPHeader",
+                          "x-sensitive": true
                         },
                         "content": {
                           "type": "string"
@@ -9158,7 +9249,8 @@
               ]
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "users": {
               "type": "array",
@@ -9182,7 +9274,8 @@
               "type": "string"
             },
             "obfs_host": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "obfs_fallback": {
               "$ref": "#/$defs/ServerOptions"
@@ -9272,7 +9365,8 @@
               ]
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "users": {
               "type": "array",
@@ -9281,7 +9375,8 @@
               }
             },
             "handshake": {
-              "$ref": "#/$defs/ShadowTLSHandshakeOptions"
+              "$ref": "#/$defs/ShadowTLSHandshakeOptions",
+              "x-sensitive": true
             },
             "handshake_for_server_name": {
               "type": "object",
@@ -9383,7 +9478,8 @@
                   "type": "boolean"
                 },
                 "psk": {
-                  "type": "string"
+                  "type": "string",
+                  "x-sensitive": true
                 },
                 "users": {
                   "type": "array",
@@ -9480,7 +9576,8 @@
                   "type": "boolean"
                 },
                 "psk": {
-                  "type": "string"
+                  "type": "string",
+                  "x-sensitive": true
                 },
                 "users": {
                   "type": "array",
@@ -9698,7 +9795,8 @@
                     "type": "string"
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             },
             "host_key_algorithms": {
               "anyOf": [
@@ -9793,7 +9891,8 @@
               "type": "boolean"
             },
             "key": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "aead_method": {
               "type": "string"
@@ -9829,7 +9928,8 @@
               "type": "string"
             },
             "path_root": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "fallback": {
               "type": "string"
@@ -9850,10 +9950,12 @@
               "type": "string"
             },
             "private_key": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "pre_shared_key": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "users": {
               "type": "array",
@@ -9878,7 +9980,8 @@
                     "type": "object",
                     "properties": {
                       "host": {
-                        "type": "string"
+                        "type": "string",
+                        "x-sensitive": true
                       },
                       "ipv4": {
                         "type": "string"
@@ -9903,7 +10006,8 @@
                     "additionalProperties": false
                   }
                 ]
-              }
+              },
+              "x-sensitive": true
             },
             "http_client": {
               "$ref": "#/$defs/HTTPClientReference"
@@ -10527,7 +10631,8 @@
                     ]
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             },
             "dns_mode": {
               "type": "string",
@@ -11070,10 +11175,12 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "key_path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -11097,7 +11204,8 @@
       "type": "object",
       "properties": {
         "server": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "server_port": {
           "type": "integer",
@@ -11219,10 +11327,12 @@
           "type": "boolean"
         },
         "handshake": {
-          "$ref": "#/$defs/InboundRealityHandshakeOptions"
+          "$ref": "#/$defs/InboundRealityHandshakeOptions",
+          "x-sensitive": true
         },
         "private_key": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "short_id": {
           "anyOf": [
@@ -11235,7 +11345,8 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "max_time_difference": {
           "$ref": "#/$defs/Duration"
@@ -11250,7 +11361,8 @@
           "type": "boolean"
         },
         "server_name": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "insecure": {
           "type": "boolean"
@@ -11326,10 +11438,12 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "certificate_path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "client_authentication": {
           "type": "string",
@@ -11352,7 +11466,8 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "client_certificate_path": {
           "anyOf": [
@@ -11365,7 +11480,8 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "client_certificate_sha256": {
           "anyOf": [
@@ -11452,10 +11568,12 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "key_path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "kernel_tx": {
           "type": "boolean"
@@ -11494,10 +11612,12 @@
           "type": "string"
         },
         "uuid": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "password": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -11553,7 +11673,8 @@
       "type": "object",
       "properties": {
         "server": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "server_port": {
           "type": "integer",
@@ -11561,10 +11682,12 @@
           "maximum": 65535
         },
         "public_key": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "pre_shared_key": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "allowed_ips": {
           "anyOf": [
@@ -11592,7 +11715,8 @@
                 "maximum": 255
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -11629,7 +11753,8 @@
       "type": "object",
       "properties": {
         "private_key": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "endpoint_public_key": {
           "type": "string"
@@ -11656,7 +11781,8 @@
           "type": "string"
         },
         "license": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -11678,7 +11804,8 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "cipher_suites": {
           "anyOf": [
@@ -11762,10 +11889,12 @@
       "type": "object",
       "properties": {
         "username": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "password": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -11851,7 +11980,8 @@
           "type": "boolean"
         },
         "server": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "server_port": {
           "type": "integer",
@@ -12304,7 +12434,8 @@
                     "type": "string"
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             },
             "user_id": {
               "anyOf": [
@@ -12982,7 +13113,8 @@
                     "type": "string"
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             },
             "user_id": {
               "anyOf": [
@@ -13262,7 +13394,8 @@
               "type": "string"
             },
             "path": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             }
           },
           "required": [
@@ -13307,7 +13440,8 @@
           "type": "string"
         },
         "token": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -13385,7 +13519,8 @@
           "type": "boolean"
         },
         "server_name": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "peer_fingerprint": {
           "anyOf": [
@@ -13430,10 +13565,12 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "client_certificate_path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "client_key": {
           "anyOf": [
@@ -13446,10 +13583,12 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "client_key_path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "client_key_password": {
           "type": "string"
@@ -13506,10 +13645,12 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "certificate_path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -13551,16 +13692,19 @@
           ]
         },
         "secret": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "secret_path": {
           "type": "string"
         },
         "pin": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "password": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "device_id": {
           "type": "string"
@@ -13594,10 +13738,12 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "key_path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "direction": {
           "type": "string",
@@ -13631,10 +13777,12 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "key_path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "direction": {
           "type": "string",
@@ -13663,10 +13811,12 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "certificate_path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "key": {
           "anyOf": [
@@ -13679,10 +13829,12 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "key_path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "client_certificate": {
           "anyOf": [
@@ -13695,10 +13847,12 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "client_certificate_path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "verify_client_certificate": {
           "type": "string",
@@ -13809,7 +13963,8 @@
       "type": "object",
       "properties": {
         "server_name": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "server_name_type": {
           "type": "string",
@@ -13830,10 +13985,12 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "certificate_path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "client_certificate": {
           "anyOf": [
@@ -13846,10 +14003,12 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "client_certificate_path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "client_key": {
           "anyOf": [
@@ -13862,10 +14021,12 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "client_key_path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "peer_fingerprint": {
           "anyOf": [
@@ -14075,7 +14236,8 @@
       "type": "object",
       "properties": {
         "server": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "server_port": {
           "type": "integer",
@@ -14213,7 +14375,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -14224,7 +14387,8 @@
               "$ref": "#/$defs/OutboundTLSOptions"
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "idle_session_check_interval": {
               "$ref": "#/$defs/Duration"
@@ -15181,7 +15345,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -15189,19 +15354,23 @@
               "maximum": 65535
             },
             "username": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "tls": {
               "$ref": "#/$defs/OutboundTLSOptions"
             },
             "path": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "headers": {
-              "$ref": "#/$defs/HTTPHeader"
+              "$ref": "#/$defs/HTTPHeader",
+              "x-sensitive": true
             },
             "version": {
               "type": "integer",
@@ -15373,7 +15542,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -15620,7 +15790,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -15686,7 +15857,8 @@
               ]
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "network": {
               "anyOf": [
@@ -15887,7 +16059,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -15895,10 +16068,12 @@
               "maximum": 65535
             },
             "uuid": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "congestion_control": {
               "type": "string",
@@ -15909,7 +16084,8 @@
               ]
             },
             "pinned_certchain_sha256": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "network": {
               "anyOf": [
@@ -16139,7 +16315,8 @@
               "type": "string"
             },
             "server_name": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             }
           },
           "required": [
@@ -16291,7 +16468,8 @@
               "type": "string"
             },
             "key": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "mode": {
               "type": "string"
@@ -16514,7 +16692,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -16549,10 +16728,12 @@
               }
             },
             "username": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "multiplexing": {
               "type": "string"
@@ -16681,7 +16862,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -16689,16 +16871,19 @@
               "maximum": 65535
             },
             "username": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "insecure_concurrency": {
               "type": "integer"
             },
             "extra_headers": {
-              "$ref": "#/$defs/HTTPHeader"
+              "$ref": "#/$defs/HTTPHeader",
+              "x-sensitive": true
             },
             "stream_receive_window": {
               "anyOf": [
@@ -17098,7 +17283,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -17129,7 +17315,8 @@
               ]
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "plugin": {
               "type": "string"
@@ -17307,7 +17494,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -17323,7 +17511,8 @@
               ]
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "tls": {
               "$ref": "#/$defs/OutboundTLSOptions"
@@ -17454,7 +17643,8 @@
                   "$ref": "#/$defs/Duration"
                 },
                 "server": {
-                  "type": "string"
+                  "type": "string",
+                  "x-sensitive": true
                 },
                 "server_port": {
                   "type": "integer",
@@ -17462,10 +17652,12 @@
                   "maximum": 65535
                 },
                 "psk": {
-                  "type": "string"
+                  "type": "string",
+                  "x-sensitive": true
                 },
                 "userkey": {
-                  "type": "string"
+                  "type": "string",
+                  "x-sensitive": true
                 },
                 "reuse": {
                   "type": "boolean"
@@ -17500,7 +17692,8 @@
                   ]
                 },
                 "obfs_host": {
-                  "type": "string"
+                  "type": "string",
+                  "x-sensitive": true
                 }
               },
               "required": [
@@ -17627,7 +17820,8 @@
                   "$ref": "#/$defs/Duration"
                 },
                 "server": {
-                  "type": "string"
+                  "type": "string",
+                  "x-sensitive": true
                 },
                 "server_port": {
                   "type": "integer",
@@ -17635,10 +17829,12 @@
                   "maximum": 65535
                 },
                 "psk": {
-                  "type": "string"
+                  "type": "string",
+                  "x-sensitive": true
                 },
                 "userkey": {
-                  "type": "string"
+                  "type": "string",
+                  "x-sensitive": true
                 },
                 "reuse": {
                   "type": "boolean"
@@ -17799,7 +17995,8 @@
               "type": "string"
             },
             "public_key": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "resolvers": {
               "anyOf": [
@@ -17977,7 +18174,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -17993,10 +18191,12 @@
               ]
             },
             "username": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "network": {
               "anyOf": [
@@ -18165,7 +18365,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -18173,10 +18374,12 @@
               "maximum": 65535
             },
             "user": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "private_key": {
               "anyOf": [
@@ -18189,13 +18392,15 @@
                     "type": "string"
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             },
             "private_key_path": {
               "type": "string"
             },
             "private_key_passphrase": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "host_key": {
               "anyOf": [
@@ -18208,7 +18413,8 @@
                     "type": "string"
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             },
             "host_key_algorithms": {
               "type": "array",
@@ -18425,7 +18631,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -18433,7 +18640,8 @@
               "maximum": 65535
             },
             "key": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "aead_method": {
               "type": "string"
@@ -18481,16 +18689,19 @@
               "type": "string"
             },
             "private_key": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_public_key": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_disco_key": {
               "type": "string"
             },
             "pre_shared_key": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "derp_map_url": {
               "type": "string"
@@ -18509,7 +18720,8 @@
                     "type": "object",
                     "properties": {
                       "host": {
-                        "type": "string"
+                        "type": "string",
+                        "x-sensitive": true
                       },
                       "ipv4": {
                         "type": "string"
@@ -18534,7 +18746,8 @@
                     "additionalProperties": false
                   }
                 ]
-              }
+              },
+              "x-sensitive": true
             },
             "http_client": {
               "$ref": "#/$defs/HTTPClientReference"
@@ -18903,7 +19116,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -18911,7 +19125,8 @@
               "maximum": 65535
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "network": {
               "anyOf": [
@@ -19064,7 +19279,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -19072,10 +19288,12 @@
               "maximum": 65535
             },
             "username": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "health_check": {
               "type": "boolean"
@@ -19210,7 +19428,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -19218,10 +19437,12 @@
               "maximum": 65535
             },
             "uuid": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "password": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "congestion_control": {
               "type": "string",
@@ -19480,7 +19701,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -19488,7 +19710,8 @@
               "maximum": 65535
             },
             "uuid": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "flow": {
               "type": "string"
@@ -19650,7 +19873,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -19658,7 +19882,8 @@
               "maximum": 65535
             },
             "uuid": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "security": {
               "type": "string",
@@ -19857,10 +20082,12 @@
                     "$ref": "#/$defs/IPPrefix"
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             },
             "private_key": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "peers": {
               "type": "array",
@@ -19869,7 +20096,8 @@
               }
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -19877,10 +20105,12 @@
               "maximum": 65535
             },
             "peer_public_key": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "pre_shared_key": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "reserved": {
               "anyOf": [
@@ -19895,7 +20125,8 @@
                     "maximum": 255
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             },
             "workers": {
               "type": "integer"
@@ -20183,10 +20414,12 @@
           "type": "boolean"
         },
         "public_key": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "short_id": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "key_share": {
           "type": "string"
@@ -20212,7 +20445,8 @@
           "type": "boolean"
         },
         "server_name": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "insecure": {
           "type": "boolean"
@@ -20288,10 +20522,12 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "certificate_path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "certificate_sha256": {
           "anyOf": [
@@ -20328,7 +20564,8 @@
                 ]
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "certificate_public_key_sha256": {
           "anyOf": [
@@ -20365,7 +20602,8 @@
                 ]
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "client_certificate": {
           "anyOf": [
@@ -20378,10 +20616,12 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "client_certificate_path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "client_key": {
           "anyOf": [
@@ -20394,10 +20634,12 @@
                 "type": "string"
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         },
         "client_key_path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "fragment": {
           "type": "boolean"
@@ -21035,7 +21277,8 @@
                         "type": "string"
                       }
                     }
-                  ]
+                  ],
+                  "x-sensitive": true
                 },
                 "user_id": {
                   "anyOf": [
@@ -21603,7 +21846,8 @@
             },
             "server": {
               "type": "string",
-              "x-tag-reference": "dns_server"
+              "x-tag-reference": "dns_server",
+              "x-sensitive": true
             },
             "timeout": {
               "$ref": "#/$defs/Duration"
@@ -21696,7 +21940,8 @@
               ]
             },
             "path": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             }
           },
           "required": [
@@ -21756,13 +22001,16 @@
       "type": "object",
       "properties": {
         "user": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "password": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "public_key": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -21771,7 +22019,8 @@
       "type": "object",
       "properties": {
         "server": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "server_port": {
           "type": "integer",
@@ -21854,7 +22103,8 @@
               "type": "boolean"
             },
             "secret": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "access_control_allow_origin": {
               "anyOf": [
@@ -21895,7 +22145,8 @@
                       "type": "boolean"
                     },
                     "path": {
-                      "type": "string"
+                      "type": "string",
+                      "x-sensitive": true
                     },
                     "download_url": {
                       "type": "string"
@@ -22003,7 +22254,8 @@
               }
             },
             "headers": {
-              "$ref": "#/$defs/HTTPHeader"
+              "$ref": "#/$defs/HTTPHeader",
+              "x-sensitive": true
             },
             "usages_path": {
               "type": "string"
@@ -22136,7 +22388,8 @@
                           "type": "boolean"
                         },
                         "headers": {
-                          "$ref": "#/$defs/HTTPHeader"
+                          "$ref": "#/$defs/HTTPHeader",
+                          "x-sensitive": true
                         },
                         "tls": {
                           "$ref": "#/$defs/OutboundTLSOptions"
@@ -22324,7 +22577,8 @@
                             "type": "boolean"
                           },
                           "headers": {
-                            "$ref": "#/$defs/HTTPHeader"
+                            "$ref": "#/$defs/HTTPHeader",
+                            "x-sensitive": true
                           },
                           "tls": {
                             "$ref": "#/$defs/OutboundTLSOptions"
@@ -22814,7 +23068,8 @@
               }
             },
             "headers": {
-              "$ref": "#/$defs/HTTPHeader"
+              "$ref": "#/$defs/HTTPHeader",
+              "x-sensitive": true
             },
             "usages_path": {
               "type": "string"
@@ -23018,7 +23273,8 @@
               "type": "object",
               "additionalProperties": {
                 "type": "string"
-              }
+              },
+              "x-sensitive": true
             },
             "cache_path": {
               "type": "string"
@@ -23147,7 +23403,8 @@
               "$ref": "#/$defs/Duration"
             },
             "server": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "server_port": {
               "type": "integer",
@@ -23345,7 +23602,8 @@
       "type": "object",
       "properties": {
         "server": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "server_port": {
           "type": "integer",
@@ -23467,7 +23725,8 @@
           "type": "string"
         },
         "password": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -23479,10 +23738,12 @@
           "type": "string"
         },
         "password": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "server": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "server_port": {
           "type": "integer",
@@ -23499,7 +23760,8 @@
           "type": "string"
         },
         "password": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -23548,7 +23810,8 @@
           "type": "string"
         },
         "userkey": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -23563,10 +23826,12 @@
           "type": "string"
         },
         "host": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "path_root": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "multiplex": {
           "type": "string"
@@ -23623,10 +23888,12 @@
           "type": "string"
         },
         "uuid": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "password": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -23638,7 +23905,8 @@
           "type": "string"
         },
         "public_key": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -23650,7 +23918,8 @@
           "type": "string"
         },
         "password": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -23668,10 +23937,12 @@
       "type": "object",
       "properties": {
         "uuid": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "key": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -23724,10 +23995,12 @@
       "type": "object",
       "properties": {
         "username": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "password": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -23790,16 +24063,19 @@
                     "type": "string"
                   }
                 }
-              ]
+              ],
+              "x-sensitive": true
             },
             "path": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "method": {
               "type": "string"
             },
             "headers": {
-              "$ref": "#/$defs/HTTPHeader"
+              "$ref": "#/$defs/HTTPHeader",
+              "x-sensitive": true
             },
             "idle_timeout": {
               "$ref": "#/$defs/Duration"
@@ -23827,10 +24103,12 @@
               "const": "ws"
             },
             "path": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "headers": {
-              "$ref": "#/$defs/HTTPHeader"
+              "$ref": "#/$defs/HTTPHeader",
+              "x-sensitive": true
             },
             "max_early_data": {
               "type": "integer",
@@ -23865,7 +24143,8 @@
               "const": "grpc"
             },
             "service_name": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "idle_timeout": {
               "$ref": "#/$defs/Duration"
@@ -23889,13 +24168,16 @@
               "const": "httpupgrade"
             },
             "host": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "path": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "headers": {
-              "$ref": "#/$defs/HTTPHeader"
+              "$ref": "#/$defs/HTTPHeader",
+              "x-sensitive": true
             }
           },
           "required": [
@@ -23913,16 +24195,19 @@
               "type": "string"
             },
             "host": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "path": {
-              "type": "string"
+              "type": "string",
+              "x-sensitive": true
             },
             "headers": {
               "type": "object",
               "additionalProperties": {
                 "type": "string"
-              }
+              },
+              "x-sensitive": true
             },
             "domain_strategy": {
               "$ref": "#/$defs/DomainStrategy"
@@ -24165,16 +24450,19 @@
       "type": "object",
       "properties": {
         "host": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "path": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "headers": {
           "type": "object",
           "additionalProperties": {
             "type": "string"
-          }
+          },
+          "x-sensitive": true
         },
         "domain_strategy": {
           "$ref": "#/$defs/DomainStrategy"
@@ -24245,7 +24533,8 @@
           "maximum": 4294967295
         },
         "server": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "server_port": {
           "type": "integer",
@@ -24292,7 +24581,8 @@
           "type": "string"
         },
         "uuid": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "flow": {
           "type": "string"
@@ -24307,7 +24597,8 @@
           "type": "string"
         },
         "uuid": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "alterId": {
           "type": "integer"
@@ -24342,7 +24633,8 @@
           "type": "string"
         },
         "server_name": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "device": {
           "$ref": "#/$defs/MASQUEDeviceOptions"
@@ -24357,10 +24649,12 @@
           "type": "string"
         },
         "private_key": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "auth_token": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "recreate": {
           "type": "boolean"
@@ -24369,7 +24663,8 @@
           "type": "string"
         },
         "license": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
@@ -24460,7 +24755,8 @@
           "type": "string"
         },
         "address": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "port": {
           "type": "integer",
@@ -24468,10 +24764,12 @@
           "maximum": 65535
         },
         "public_key": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "pre_shared_key": {
-          "type": "string"
+          "type": "string",
+          "x-sensitive": true
         },
         "allowed_ips": {
           "type": "array",
@@ -24497,7 +24795,8 @@
                 "maximum": 255
               }
             }
-          ]
+          ],
+          "x-sensitive": true
         }
       },
       "additionalProperties": false
