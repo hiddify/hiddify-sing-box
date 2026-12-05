@@ -107,8 +107,8 @@ func (m *OutboundMonitoring) settleLate(task *testTask, state *outboundState) {
 
 // applyInterim records what a test knows before it is done: the delay the URL test measured,
 // before the IP lookup that follows it (the ping shows at once, the IP comes when the lookup is
-// done), or a staged test's miss at its first mark, tentative: the app shows the outbound as
-// unavailable for now, while the groups keep its last confirmed result (see confirmed). The
+// done), or a staged test's notice at a mark, tentative: "testing" (delay 0) or unavailable for
+// now (TimeoutDelay), while the groups keep its last confirmed result (see confirmed). The
 // result is stored and the groups told, at once for a test that was asked for; the queue marks
 // stay for settle.
 func (m *OutboundMonitoring) applyInterim(task *testTask, state *outboundState, history adapter.URLTestHistory, tentative bool) {
@@ -116,6 +116,12 @@ func (m *OutboundMonitoring) applyInterim(task *testTask, state *outboundState, 
 		return
 	}
 	state.mu.Lock()
+	if tentative && history.Delay == 0 && (state.from_cache || state.history.Delay == 0) {
+		// "testing" of an outbound the app already shows as untested: the previous run's delay,
+		// which orders the list, stays
+		state.mu.Unlock()
+		return
+	}
 	if !tentative && state.history.Delay != history.Delay {
 		m.cacheDirty.Store(true)
 	}
