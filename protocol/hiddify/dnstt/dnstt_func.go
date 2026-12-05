@@ -5,6 +5,7 @@ import (
 	"github.com/sagernet/sing-box/option"
 	"math/rand"
 	"net"
+	"strings"
 
 	"fmt"
 
@@ -179,7 +180,8 @@ func (c *Outbound) createDnsttTunnel(ctx context.Context, resolver []dnstt.Resol
 
 // newTunnelServer builds the tunnel server settings from the options.
 func newTunnelServer(options option.DnsttOptions) (dnstt.TunnelServer, error) {
-	tServer, err := dnstt.NewTunnelServer(options.Domain, options.PublicKey)
+	// a key pasted from a panel or a file can end in a newline
+	tServer, err := dnstt.NewTunnelServer(strings.TrimSpace(options.Domain), strings.TrimSpace(options.PublicKey))
 	if err != nil {
 		return tServer, fmt.Errorf("invalid tunnel server: %w", err)
 	}

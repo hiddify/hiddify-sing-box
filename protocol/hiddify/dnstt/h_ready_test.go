@@ -33,6 +33,17 @@ func TestH_DnsttDialWaitsForFirstResolver(t *testing.T) {
 	require.NoError(t, out.waitReady(ctx))
 }
 
+// A key copied with its line end still builds the tunnel server.
+func TestH_DnsttPublicKeyTrimmed(t *testing.T) {
+	t.Parallel()
+	options := validOptions()
+	options.PublicKey = testPubKey + "\n"
+	options.Domain = " t.example.com\r\n"
+	newTestOutbound(t, options)
+	_, err := newTunnelServer(options)
+	require.NoError(t, err)
+}
+
 // A tunnel whose session is gone is dropped, so the next stream builds a new one instead of
 // failing on it until the core restarts.
 func TestH_DnsttDeadTunnelDropped(t *testing.T) {

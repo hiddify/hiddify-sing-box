@@ -109,6 +109,11 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	if options.Domain == "" {
 		return nil, E.New("domain is required")
 	}
+	// a key that cannot be read fails the outbound here, with the reason, instead of every
+	// connection
+	if _, err := newTunnelServer(options); err != nil {
+		return nil, err
+	}
 	if options.PreTestRecordType == "" {
 		options.PreTestRecordType = "a"
 	}

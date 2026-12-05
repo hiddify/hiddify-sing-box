@@ -258,12 +258,8 @@ func TestH_DnsttCreateTunnelInvalidServer(t *testing.T) {
 	t.Parallel()
 	options := validOptions()
 	options.PublicKey = "not-hex"
-	out := newTestOutbound(t, options)
-	_, err := out.createDnsttTunnel(context.Background(), []dnstt.Resolver{{ResolverType: dnstt.ResolverTypeUDP, ResolverAddr: "127.0.0.1:1"}})
-	require.ErrorContains(t, err, "invalid tunnel server")
-
-	_, err = out.OpenStream(context.Background())
-	require.ErrorContains(t, err, "invalid tunnel server")
+	_, err := NewOutbound(context.Background(), nil, log.NewNOPFactory().Logger(), "dnstt-out", options)
+	require.ErrorContains(t, err, "invalid tunnel server", "a key that cannot be read fails the outbound, not each connection")
 }
 
 func startLocalDNS(t *testing.T, handler dns.HandlerFunc) string {
