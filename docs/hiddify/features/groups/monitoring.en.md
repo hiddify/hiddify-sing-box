@@ -181,6 +181,13 @@ api.my-ip.io: it answers the address and the country only, with no rate limit.
 
 The IP information services see a request from the exit IP address of each outbound.
 
+A hot reload changes `interval`, `idle_timeout` and `measure_jitter` on the running monitoring,
+with `keep_top`; the other fields need a restart. A new interval starts from the reload: the next
+cycle comes one new interval later. Turning `measure_jitter` on tests every outbound again at
+once, so a balancer with `jitter_weight` has a jitter to rank by; turning it off keeps the
+results. hiddify-app's auto select goals set these three (gaming: every minute, with jitter), so
+switching goal no longer restarts the core (hiddify-app #2522).
+
 ## See also
 
 - [Balancer](balancer.en.md)

@@ -168,6 +168,13 @@ do about it. Items marked **Required** break or misbehave until they are handled
   (`HotReloadResult.LogLevel`): Report a problem's verbose level, its end, or a level picked on
   the logs page no longer restart the core and the VPN. The rest of `log` (output, timestamp,
   disabled) still needs a restart.
+- **The monitoring's interval, idle timeout and jitter measuring are hot reloaded.** A config
+  that changes `experimental.monitoring.interval`, `idle_timeout` or `measure_jitter` hot reloads
+  (`HotReloadResult.MonitoringSchedule`), set on the running monitoring
+  (`OutboundMonitoring.SetSchedule`): switching the auto select goal (fastest to gaming sets a
+  1-minute interval and jitter) no longer restarts the core and drops its connections
+  (hiddify-app #2522). Turning jitter on tests every outbound again at once. The other monitoring
+  options still need a restart.
 - **IPv6 for the apps is off by default, and verified per proxy when on.** hiddify-core answers
   the apps with `ipv4_only` DNS rules and rejects every IPv6 destination before the sniff rule
   (so before the handshake) unless the IPv6 mode turns IPv6 on; the app's routing page says why
