@@ -60,3 +60,22 @@ func TestH_HInvalidDisplayTypeNilError(t *testing.T) {
 	require.Equal(t, adapter.StatusReady, out.Status())
 	require.Equal(t, "Invalid", adapter.DisplayType(out))
 }
+
+// A blocked connection says why the outbound could not be created, and is still EPERM.
+func TestH_HInvalidDialErrorCarriesCause(t *testing.T) {
+	t.Parallel()
+	cause := errors.New("start resolver pool: bind tcp on 127.0.0.1:49666: forbidden")
+	out := newTestOutbound(t, "broken", cause)
+
+	_, err := out.DialContext(context.Background(), N.NetworkTCP, M.ParseSocksaddr("1.1.1.1:443"))
+	require.ErrorIs(t, err, syscall.EPERM)
+	require.ErrorIs(t, err, cause)
+	require.EqualError(t, err, "operation not permitted: "+cause.Error())
+
+	_, err = out.ListenPacket(context.Background(), M.ParseSocksaddr("8.8.8.8:53"))
+	require.ErrorIs(t, err, syscall.EPERM)
+	require.ErrorIs(t, err, cause)
+
+	_, err = newTestOutbound(t, "plain", nil).DialContext(context.Background(), N.NetworkTCP, M.ParseSocksaddr("1.1.1.1:443"))
+	require.Equal(t, syscall.EPERM, err)
+}

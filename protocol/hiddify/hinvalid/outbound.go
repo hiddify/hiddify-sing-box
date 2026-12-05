@@ -2,6 +2,7 @@ package hinvalid
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"syscall"
 
@@ -40,12 +41,21 @@ func New(ctx context.Context, router adapter.Router, logger log.ContextLogger, t
 
 func (h *Outbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
 	h.logger.InfoContext(ctx, "blocked connection to ", destination)
-	return nil, syscall.EPERM
+	return nil, h.blockedError()
 }
 
 func (h *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
 	h.logger.InfoContext(ctx, "blocked packet connection to ", destination)
-	return nil, syscall.EPERM
+	return nil, h.blockedError()
+}
+
+// blockedError is EPERM, with the reason the outbound could not be created: a connection's log
+// then says why it was refused, not only "operation not permitted".
+func (h *Outbound) blockedError() error {
+	if h.InvalidOptions.Err == nil {
+		return syscall.EPERM
+	}
+	return fmt.Errorf("%w: %w", syscall.EPERM, h.InvalidOptions.Err)
 }
 
 // Status is failed when the configuration could not be read: it never carries traffic.
