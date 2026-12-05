@@ -29,6 +29,7 @@ import (
 
 	tf "github.com/sagernet/sing-box/common/tlsfragment" //H
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/hiddify/sunset" //H
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/debug"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -92,12 +93,13 @@ func newRealityClient(ctx context.Context, logger logger.ContextLogger, serverAd
 		return nil, E.New("invalid short_id")
 	}
 
-	var classical bool                //H: key_share
-	var auto *realityKeyShareAuto     //H
-	switch options.Reality.KeyShare { //H
-	case "", "hybrid": //H
+	var classical bool                                             //H: key_share
+	var auto *realityKeyShareAuto                                  //H
+	switch realityKeyShare(options.Reality.KeyShare, time.Now()) { //H
+	case "hybrid": //H
 	case "auto": //H
-		auto = realityKeyShareAutoFor(serverAddress, options.ServerName, publicKey) //H
+		auto = realityKeyShareAutoFor(serverAddress, options.ServerName, publicKey)                       //H
+		sunset.Watch(ctx, sunset.RealityClassicalKeyShare, func() bool { return auto.useClassical(ctx) }) //H: the app warns that the server needs an upgrade
 	case "classical":
 		classical = true
 	default:

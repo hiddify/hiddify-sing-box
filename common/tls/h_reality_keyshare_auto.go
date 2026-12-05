@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/hiddify/sunset"
 	"github.com/sagernet/sing/common/logger"
 	"github.com/sagernet/sing/service"
 )
@@ -24,6 +25,19 @@ const realityKeyShareFailures = 2
 const realityKeyShareCacheTTL = 30 * 24 * time.Hour
 
 const realityKeyShareCachePrefix = "reality-key-share:"
+
+// realityKeyShare is the key share a REALITY client uses for its key_share option at now. An empty
+// one is "auto" until sunset.RealityClassicalKeyShare is removed, so that servers which do not
+// answer the hybrid ClientHello keep working until they are upgraded; "hybrid" after that.
+func realityKeyShare(option string, now time.Time) string {
+	if option != "" {
+		return option
+	}
+	if sunset.RealityClassicalKeyShare.Enabled(now) {
+		return "auto"
+	}
+	return "hybrid"
+}
 
 // realityKeyShareAuto picks the key share of a REALITY client with key_share "auto".
 //

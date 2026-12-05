@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/hiddify/sunset"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/logger"
@@ -274,8 +275,8 @@ func hRealityPing(t *testing.T, address string, config Config) error {
 }
 
 // On a network that drops the hybrid ClientHello, a client with key_share "auto" connects after two
-// failed handshakes, with the classical key share, and keeps it. Unset and "hybrid" behave as
-// Chrome: hybrid every time, no fallback.
+// failed handshakes, with the classical key share, and keeps it. "hybrid" behaves as Chrome: hybrid
+// every time, no fallback; so does unset once sunset.RealityClassicalKeyShare is removed.
 func TestH_RealityKeyShareAutoFallsBackToClassical(t *testing.T) {
 	dropper := hStartBigHelloDropper(t, hStartRealityServer(t))
 
@@ -288,7 +289,15 @@ func TestH_RealityKeyShareAutoFallsBackToClassical(t *testing.T) {
 	require.NoError(t, hRealityPing(t, dropper, hNewRealityClient(t, dropper, "chrome", "auto")),
 		"a config built again for the server (a subscription update) starts with classical")
 
-	for _, keyShare := range []string{"", "hybrid"} {
+	hybridOnly := []string{"hybrid"}
+	if sunset.RealityClassicalKeyShare.Enabled(time.Now()) {
+		// unset is "auto" for now (hiddify/hiddify-app#2456): it shares what auto learned of the server
+		require.NoError(t, hRealityPing(t, dropper, hNewRealityClient(t, dropper, "chrome", "")),
+			"unset is auto until sunset.RealityClassicalKeyShare is removed")
+	} else {
+		hybridOnly = append(hybridOnly, "")
+	}
+	for _, keyShare := range hybridOnly {
 		client := hNewRealityClient(t, dropper, "chrome", keyShare)
 		for i := 0; i < 3; i++ {
 			require.Error(t, hRealityPing(t, dropper, client), "key_share %q never falls back", keyShare)
