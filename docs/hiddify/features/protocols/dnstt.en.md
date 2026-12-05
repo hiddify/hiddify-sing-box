@@ -33,12 +33,14 @@ resolvers you can reach drop long or unusual queries.
   100 at a time. A check sends a normal DNS query (`pretest-domain`, `pretest-record-type`),
   then opens a real tunnel through that resolver within 5 seconds. Each resolver that passes
   joins the pool, and checking stops adding once more than 10 are in use. The outbound is ready
-  as soon as the first resolver passes.
+  as soon as the first resolver passes; a connection made before that waits up to 30 seconds for
+  it. When no resolver passes, the outbound is failed, its connections fail at once saying so,
+  and the resolvers are checked again every minute.
 - **History.** Each resolver gets a score from -10 to 10, saved in the cache file. Within the
   built-in list and within your own entries, resolvers with a better score are checked first.
 - **Tunnel.** By default one tunnel spreads its queries over every resolver in the pool. With
   `single-resolver`, each resolver gets its own tunnel, and each connection uses one picked at
-  random; a tunnel that fails is closed and rebuilt. With `smart_pool`, queries go to a local
+  random. A tunnel that fails, the shared one included, is closed and rebuilt. With `smart_pool`, queries go to a local
   resolver pool that spreads them over the working resolvers, slows down for a resolver that
   rate-limits, and skips one that stops answering (see [Smart resolver pool](../dns/smart-dns-pool.en.md)).
 - **Inside the tunnel.** The data runs over KCP for reliability, Noise for encryption, and smux
