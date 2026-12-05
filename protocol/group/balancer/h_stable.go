@@ -86,6 +86,7 @@ func (s *Balancer) memberGroup(tag string) *interrupt.Group {
 // update gives the strategy the new results, closes the connections of the members that
 // died since the last update, and tells monitoring when the selection moved.
 func (s *Balancer) update(history map[string]*adapter.URLTestHistory) {
+	history = withJitter(history, s.options.JitterWeight) // see h_jitter.go
 	changed := false
 	var cycleRunning bool
 	var cycleStart time.Time
@@ -171,4 +172,11 @@ func (s *Balancer) usedMembers(history map[string]*adapter.URLTestHistory) map[s
 		}
 	}
 	return used
+}
+
+// SendsThroughOne reports whether the group sends every connection through one member at a time:
+// lowest-delay, or a pool of one slot (the first member that works, until it fails). The app then
+// shows that member as the one in use; other strategies spread connections over several.
+func (s *Balancer) SendsThroughOne() bool {
+	return s.options.Strategy == StrategyLowestDelay || (s.options.Strategy == StrategyPool && s.options.Pool == 1)
 }

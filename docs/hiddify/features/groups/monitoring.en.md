@@ -167,6 +167,7 @@ api.my-ip.io: it answers the address and the country only, with no rate limit.
 | `ipinfo_url` | string | `""` | An IP information service to try first, for example from your subscription. |
 | `verify_ipv6` | bool | `false` | After each outbound's URL test, the same URL is fetched once more over the host's IPv6 address through it, once per run, to learn whether the outbound carries IPv6; see [IPv6 by outbound](../dns/ipv6-by-outbound.en.md). |
 | `ipv6_declared` | object, tag to bool | | Outbounds whose IPv6 the link declared (`ipv6=1`, `ipv6=0`); known from the start. |
+| `measure_jitter` | bool | `false` | After each outbound's URL test answers, one more connection through it carries six HEAD requests to the same URL one after another; the mean difference between consecutive round trips, the first left out for its handshake, is the outbound's jitter (saved with its results), for a [balancer](balancer.en.md) with `jitter_weight`. When it cannot be measured (the server closes the connection), the last jitter stays. Off by default: a connection and a few requests more per test. |
 | `ipv6_probe` | | | Retired, no effect. |
 | `workers` | int | `10` | Tests that run at once. |
 | `url_test_timeout` | duration | `5s` | Longest time for one test of the cycle, and for one IP information request. |

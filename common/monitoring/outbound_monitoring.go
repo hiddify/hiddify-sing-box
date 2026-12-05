@@ -83,6 +83,7 @@ type OutboundMonitoring struct {
 	ipv6Access       sync.Mutex                // H: guards ipv6
 	ipv6             map[string]*ipv6Knowledge // H: what is known of each outbound's IPv6, see h_ipv6.go
 	verifyIPv6       bool                      // H: option.MonitoringOptions.VerifyIPv6
+	measureJitter    bool                      // H: option.MonitoringOptions.MeasureJitter
 	ipv6Declared     map[string]bool           // H: option.MonitoringOptions.IPv6Declared
 	currentLinkIndex atomic.Uint32
 	access           sync.Mutex
@@ -332,6 +333,7 @@ func NewOutboundMonitoring(ctx context.Context, logger log.ContextLogger, option
 		ipInfoURL:       options.IpInfoURL,
 		ipv6:            make(map[string]*ipv6Knowledge), //H
 		verifyIPv6:      options.VerifyIPv6,              //H
+		measureJitter:   options.MeasureJitter,           //H
 		ipv6Declared:    options.IPv6Declared,            //H
 		pause:           service.FromContext[pause.Manager](ctx),
 		started:         false,
@@ -769,12 +771,13 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim 
 		return his, parent.Err()
 	default:
 	}
-	if interim != nil { //H
-		interim(his, false)
-	}
 	out.mu.Lock() //H: results of other tests of this outbound are stored meanwhile
 	known := out.history
 	out.mu.Unlock()
+	his.Jitter = known.Jitter //H: until measured again below
+	if interim != nil { //H
+		interim(his, false)
+	}
 	if m.verifyIPv6 && (known.IPv6 == nil || known.IPv6FromCache) { //H: once per run, like the IP lookup
 		his.IPv6 = m.verifyIPv6Of(parent, out, m.urls[idx]) //H
 	} //H
@@ -791,6 +794,10 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim 
 			}
 		}
 	}
+	if m.measureJitter { //H
+		his.Jitter = m.measureJitterOf(parent, out, m.urls[idx], known.Jitter) //H
+		m.logger.Info("MONITORING jitter ", tag, ": ", his.Jitter, " ms")      //H
+	} //H
 	if his.IpInfo != nil {
 		m.logger.Info("MONITORING result ", tag, ": ", his.Delay, " ms, IP ", fmt.Sprint(his.IpInfo)) //H
 	} else {
@@ -956,6 +963,9 @@ func (m *OutboundMonitoring) applyResult(outcome testOutcome) *adapter.URLTestHi
 	} //H
 	state.history.Delay = outcome.history.Delay
 	state.history.Time = outcome.history.Time
+	if outcome.err == nil { //H: a failed test measured no jitter; the member is down anyway
+		state.history.Jitter = outcome.history.Jitter //H
+	} //H
 	state.history.Error = testError(outcome.err) //H
 	state.from_cache = false
 	state.tentative = false //H

@@ -38,7 +38,11 @@ func (m *OutboundMonitoring) testHardLimit(task *testTask) time.Duration {
 	if state, ok := m.reg().outbounds[task.outboundTag]; ok {
 		factor = m.timeoutFactor(state.outbound)
 	}
-	return factor * (2*test + m.urlTestTimeout + 2*networkResetWait)
+	limit := 2*test + m.urlTestTimeout + 2*networkResetWait
+	if m.measureJitter { // the jitter probe after the test has its own urlTestTimeout
+		limit += m.urlTestTimeout
+	}
+	return factor * limit
 }
 
 // settle records a test's result, once: the first of its result and of giving up on it counts,

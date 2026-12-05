@@ -383,6 +383,15 @@ do about it. Items marked **Required** break or misbehave until they are handled
 
 ## Behaviour the app should know about
 
+- **Jitter, for the gaming and streaming goals (hiddify-app #2522).** With the monitoring's
+  `measure_jitter`, each outbound's test also measures its jitter
+  (`URLTestHistory.jitter`, in ms), and a `lowest-delay` balancer with `jitter_weight` ranks by
+  delay plus that weight times the jitter, see [balancer](features/groups/balancer.en.md).
+  hiddify-core turns both on only for its gaming and streaming goals (`default-proxy`), since the
+  probe costs one connection and a few requests per test of every proxy. A pool of one slot
+  (first-alive) sends everything through one member: `Balancer.SendsThroughOne` tells the core to
+  show it as the member in use.
+
 - **Keep top is the core's own now, and the proxy list is always whole.** hiddify-core no longer
   drops proxies from the config and hot reloads to keep the fastest few. With `keep-top`,
   `keep-top-countries` or keep-top answering set, it marks the profile's proxies `lazy`, whatever

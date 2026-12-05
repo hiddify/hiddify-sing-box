@@ -30,6 +30,10 @@ type MonitoringOptions struct {
 	// H: of the lazy outbounds ("lazy": true), use only the fastest few, found a few at a time;
 	// the others rest: not tested, not used by a group, and so never created. See KeepTopOptions.
 	KeepTop *KeepTopOptions `json:"keep_top,omitempty"` //H
+	// H: after an outbound's URL test answers, time a few round trips over one more connection
+	// through it and keep how much they vary (adapter.URLTestHistory.Jitter), for a balancer with
+	// jitter_weight. Off by default: it costs a connection and a few requests per test.
+	MeasureJitter bool `json:"measure_jitter,omitempty"` //H
 }
 
 // KeepTopOptions are the options of keep top (common/monitoring/h_keep_top.go). //H

@@ -114,6 +114,21 @@ stops answering; during a regular cycle, until it stops answering.
     connections round-robin over the working slots.
   - Refilling a slot does not interrupt connections.
 
+#### Ranking by jitter
+
+With `jitter_weight`, `lowest-delay` ranks each member by its delay plus `jitter_weight` times its
+jitter: how much the round trips of one connection through it vary, as the
+[monitoring](monitoring.en.md) measures it with `measure_jitter`. Tolerance, the 30 s stay and the
+hold during a test cycle work on that score, so a steady member wins over a slightly faster one
+whose ping swings, which is what a game or a call feels. A member without a measured jitter counts
+by its delay; one that answers never scores as dead. The group gets no jitter unless the monitoring
+measures it. hiddify-core uses it for its gaming (`2`) and streaming (`1`) goals.
+
+A `lowest-delay` group with `tolerance_ratio` `1` or more never leaves a member that answers, since
+no member is faster by all of its delay: it stays until the member fails (hiddify-core's stable
+goal). A `pool` of one slot without `tolerance` is the first working member in config order, kept
+until it fails (its first-alive goal).
+
 ## Configuration
 
 ```json
@@ -138,6 +153,7 @@ stops answering; during a regular cycle, until it stops answering.
 | `interrupt_exist_connections` | bool | `false` | When a member dies, or at the one move after start, also close the connections that came in from inbounds. Without it, only connections opened inside sing-box are closed. |
 | `tolerance` | int | `50` | For `lowest-delay`: how much faster, in milliseconds, another member must be to take the selection. |
 | `tolerance_ratio` | number | `0.1` | For `lowest-delay`: how much faster, as a share of the selected member's delay, another member must be to take the selection. The larger of the two tolerances applies. |
+| `jitter_weight` | number | `0` | For `lowest-delay`: rank a member by its delay plus this many times its jitter; needs the monitoring's `measure_jitter`. `0` ranks by delay alone. |
 
 ## See also
 

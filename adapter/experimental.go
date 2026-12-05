@@ -44,6 +44,9 @@ type URLTestHistory struct {
 	// answer. A group may prefer another member on it, but must not take the member for dead
 	// and close its connections. Only what monitoring hands a group; never stored. //H
 	Tentative bool `json:"-"` //H
+	// Jitter: how much the round trips of one connection through the outbound vary, in ms, when
+	// the monitoring measures it (option measure_jitter); 0 when not measured. //H
+	Jitter uint16 `json:"jitter,omitempty"` //H
 }
 
 type URLTestHistoryStorage interface {

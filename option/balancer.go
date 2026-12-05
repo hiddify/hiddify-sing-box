@@ -19,4 +19,7 @@ type BalancerOutboundOptions struct {
 	// dest_port, or none. The pool's default is process and domain, sticky-sessions' source_ip
 	// and domain.
 	StickyHash badoption.Listable[string] `json:"sticky_hash,omitempty"` //H
+	// lowest-delay: a member counts as delay + jitter_weight × its jitter, as the monitoring measures
+	// it with measure_jitter; 0 ranks by delay alone. //H
+	JitterWeight float64 `json:"jitter_weight,omitempty"` //H
 }
