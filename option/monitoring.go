@@ -10,9 +10,9 @@ type MonitoringOptions struct {
 	DebounceWindow badoption.Duration `json:"debounce_window,omitempty"`
 	URLTestTimeout badoption.Duration `json:"url_test_timeout,omitempty"`
 	IdleTimeout    badoption.Duration `json:"idle_timeout,omitempty"`
-	// H: a test asked for (a tap, a selection) with no answer by the first of these shows as
-	// unavailable for now and is tried again beside the running attempt, again at each next one;
-	// the last is its final timeout. An answer from any attempt shows at once. Empty is 1s, 3s, 10s.
+	// H: a test asked for (a tap, a selection) is one attempt: with no answer by the first of
+	// these it shows as unavailable for now (tentative); the last is its deadline. The answer
+	// shows at once. Empty is 2s, 4s, 10s.
 	OnDemandTimeouts badoption.Listable[badoption.Duration] `json:"on_demand_timeouts,omitempty"` //H
 	// H: retired, no effect. The monitoring no longer probes an IPv6 address through the
 	// outbounds: it learns their IPv6 from the connections the router carries, see the route

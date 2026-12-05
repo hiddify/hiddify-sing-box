@@ -118,7 +118,7 @@ func TestH_MonitoringPublishesTheDelayBeforeTheIPLookup(t *testing.T) {
 }
 
 // A test asked for runs in stages: a miss at the first mark shows at once, as unavailable for
-// now, while a second attempt starts; the first answer from any attempt wins, however late; and
+// now, marked tentative; the answer of the one attempt wins, however late; and
 // the groups never see the miss, only the last confirmed result, so none takes the member for
 // dead on it.
 func TestH_MonitoringStagedTestShowsTheMissThenTheAnswer(t *testing.T) {
@@ -161,6 +161,7 @@ func TestH_MonitoringStagedTestShowsTheMissThenTheAnswer(t *testing.T) {
 	groupSees := func() uint16 { return m.OutboundsHistory("grp")["slow"].Delay }
 	require.Eventually(t, func() bool { return appSees() == TimeoutDelay }, time.Second, 5*time.Millisecond, "a miss at the first mark shows as unavailable")
 	require.Less(t, time.Since(start), 400*time.Millisecond)
+	require.True(t, m.OutboundsHistory("")["slow"].Tentative, "the miss is tentative for the app too (hiddify-app #2685)")
 	require.Eventually(t, func() bool { d := appSees(); return d > 0 && d < TimeoutDelay }, time.Second, 5*time.Millisecond, "the first attempt's late answer shows at once")
 	require.Less(t, time.Since(start), 700*time.Millisecond, "not waiting for the deadline")
 	require.Equal(t, appSees(), groupSees(), "the answer is confirmed for the group too")
@@ -189,7 +190,7 @@ func TestH_MonitoringStagedTestShowsTheMissThenTheAnswer(t *testing.T) {
 	require.Equal(t, appSees(), groupSees(), "the answer is confirmed for the group too")
 	require.Equal(t, int64(3), dials.Load(), "one ping per test")
 
-	// every attempt fails at once: over as soon as the last one has, not at the deadline
+	// the attempt fails at once: over at once, not at the deadline
 	dead := &fakeOutbound{tag: "dead"}
 	m2 := newTestMonitor(t, nil, option.MonitoringOptions{
 		Interval:         badoption.Duration(time.Hour),
@@ -234,21 +235,21 @@ func TestH_MonitoringMissOfACachedMemberIsSeenByTheGroups(t *testing.T) {
 	require.Eventually(t, func() bool { return m.OutboundsHistory("")["cached"].Delay == TimeoutDelay }, time.Second, 5*time.Millisecond)
 	require.Equal(t, TimeoutDelay, groupSees(), "nothing of this run to keep: the group sees the miss")
 	require.True(t, m.OutboundsHistory("grp")["cached"].Tentative, "marked tentative, so the group does not close its connections on it (hiddify-app #2637)")
-	require.False(t, m.OutboundsHistory("")["cached"].Tentative, "the app's view is not marked")
+	require.True(t, m.OutboundsHistory("")["cached"].Tentative, "the app's view is marked too, so hiddify-core does not count it as failed (hiddify-app #2685)")
 	require.Eventually(t, func() bool {
 		his := m.OutboundsHistory("grp")["cached"]
 		return his.Delay == TimeoutDelay && !his.Tentative
 	}, 5*time.Second, 10*time.Millisecond, "the test ending failed is a real failure for the group")
 }
 
-// A failed attempt is tried again at the next mark, and so until the last mark: a proxy that
-// fails twice and then answers is found working by the third attempt, with no attempt started
-// beside a running one.
-func TestH_MonitoringStagedTestRetriesOnlyAFailedAttempt(t *testing.T) {
+// A test asked for is one attempt: one that fails ends the test at once, failed for good and not
+// tentative, with no second ping at the next mark. Failed attempts used to be tried again at every
+// mark, pinging a proxy up to three times per tap.
+func TestH_MonitoringStagedTestIsOneAttempt(t *testing.T) {
 	url, addr := noContentServer(t)
 	var dials atomic.Int64
 	flaky := &fakeOutbound{tag: "flaky", dial: dialTo(addr, func(ctx context.Context) error {
-		if dials.Add(1) < 3 {
+		if dials.Add(1) < 2 {
 			return errors.New("connection refused")
 		}
 		time.Sleep(20 * time.Millisecond) // a measurable delay: a 0 ms answer counts as none
@@ -263,11 +264,10 @@ func TestH_MonitoringStagedTestRetriesOnlyAFailedAttempt(t *testing.T) {
 	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
 	start := time.Now()
 	require.NoError(t, m.TestNow("flaky"))
-	appSees := func() uint16 { return m.OutboundsHistory("")["flaky"].Delay }
-	require.Eventually(t, func() bool { return appSees() == TimeoutDelay }, time.Second, 5*time.Millisecond, "the failed first attempt shows as unavailable at once")
-	require.Less(t, time.Since(start), 150*time.Millisecond)
-	require.Eventually(t, func() bool { d := appSees(); return d > 0 && d < TimeoutDelay }, 2*time.Second, 5*time.Millisecond, "the third attempt answers")
-	require.Greater(t, time.Since(start), 380*time.Millisecond, "the third attempt started at the second mark")
-	require.Less(t, time.Since(start), time.Second)
-	require.Equal(t, int64(3), dials.Load(), "one attempt per mark, each after a failure")
+	require.Eventually(t, func() bool {
+		his := m.OutboundsHistory("")["flaky"]
+		return his != nil && his.Delay == TimeoutDelay && !his.Tentative
+	}, time.Second, 5*time.Millisecond, "the failed attempt ends the test, failed for good")
+	require.Less(t, time.Since(start), 150*time.Millisecond, "at once, not at a mark")
+	require.Never(t, func() bool { return dials.Load() > 1 }, 600*time.Millisecond, 10*time.Millisecond, "no second attempt at the next marks")
 }
