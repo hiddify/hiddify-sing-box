@@ -34,7 +34,8 @@ type Outbound struct {
 	outbound.Adapter
 	dnsRouter adapter.DNSRouter
 	logger    logger.ContextLogger
-	ctx       context.Context
+	ctx       context.Context // canceled by Close, which ends the resolver tests
+	cancel    context.CancelFunc
 
 	candidateResolvers []ResolverS
 	resolvers          []dnstt.Resolver
@@ -43,7 +44,7 @@ type Outbound struct {
 	mu                 sync.Mutex
 	cache              adapter.CacheFile
 	uotClient          *uot.Client
-	started            int
+	ready              readyState
 	resolve            bool
 	tunnel_index       int
 
@@ -58,7 +59,7 @@ func (c *Outbound) PreStart() error {
 }
 
 func (h *Outbound) PostStart() error {
-	go h.startTestResolver()
+	go h.testResolvers()
 	return nil
 }
 
@@ -115,9 +116,11 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		options.PreTestDomain = "www.google.com"
 	}
 
+	ctx, cancel := context.WithCancel(ctx)
 	out := &Outbound{
 		Adapter: outbound.NewAdapterWithDialerOptions(C.TypeDNSTT, tag, []string{N.NetworkTCP}, options.DialerOptions),
 		ctx:     ctx,
+		cancel:  cancel,
 		logger:  logger,
 
 		candidateResolvers: resolvers,
@@ -139,6 +142,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		poolOptions.FailFast = true
 		pool, err := dnspool.StartPool(logger, tag, poolOptions, dial)
 		if err != nil {
+			cancel()
 			return nil, err
 		}
 		out.pool = pool
@@ -152,8 +156,8 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 }
 
 func (h *Outbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
-	if !h.isReady() {
-		return nil, E.New("outbound is not started")
+	if err := h.waitReady(ctx); err != nil {
+		return nil, err
 	}
 	if h.options.SingleResolver {
 		return h.OpenStreamSingleResolver(ctx)
@@ -161,8 +165,8 @@ func (h *Outbound) DialContext(ctx context.Context, network string, destination 
 	return h.OpenStream(ctx)
 }
 func (h *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
-	if !h.isReady() {
-		return nil, E.New("outbound is not started")
+	if err := h.waitReady(ctx); err != nil {
+		return nil, err
 	}
 	ctx, metadata := adapter.ExtendContext(ctx)
 	metadata.Outbound = h.Tag()
@@ -175,15 +179,16 @@ func (h *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (n
 }
 
 func (c *Outbound) isReady() bool {
-	return c.started > 0
+	state, _ := c.ready.get()
+	return state == stateReady
 }
 
 // Status is failed once every resolver failed its test. //H
 func (c *Outbound) Status() adapter.Status {
-	switch {
-	case c.started > 0:
+	switch state, _ := c.ready.get(); state {
+	case stateReady:
 		return adapter.StatusReady
-	case c.started < 0:
+	case stateFailed:
 		return adapter.StatusFailed
 	}
 	return adapter.StatusConnecting
@@ -191,7 +196,7 @@ func (c *Outbound) Status() adapter.Status {
 
 // StatusError is why it failed: no resolver passed its test. //H
 func (c *Outbound) StatusError() error {
-	if c.started < 0 {
+	if state, _ := c.ready.get(); state == stateFailed {
 		return E.New("none of the ", len(c.candidateResolvers), " resolvers passed the test")
 	}
 	return nil
@@ -199,13 +204,16 @@ func (c *Outbound) StatusError() error {
 
 func (w *Outbound) DisplayType() string {
 	str := C.ProxyDisplayName(w.Type()) // the status is shown on its own
-	if w.started > 0 {
+	if w.isReady() {
+		w.mu.Lock()
 		str += fmt.Sprint(" · ", len(w.resolvers), " resolvers")
+		w.mu.Unlock()
 	}
 	return str
 }
 
 func (c *Outbound) Close() error {
+	c.cancel()
 	for _, t := range c.tunnels {
 		if t != nil {
 			t.Close()
