@@ -232,6 +232,7 @@ MASQUE has no decoy packets: what a filter reads first is the TLS server name of
 
 | Preset | Server name |
 |---|---|
+| `tgju` | `tgju.org` |
 | `speedtest` | `www.speedtest.net` |
 
 The configured `server_name` (or the default) and the presets are drawn by their rating, scanned in
@@ -239,7 +240,8 @@ turn, and the first that gets an answer is used for the tunnel's connects, per H
 kept with the last way. Cloudflare's endpoint answers any server name, and the tunnel still pins
 the endpoint's key, so the name changes nothing but what the filter sees. `noise_presets` names
 the presets of both kinds: each tunnel takes its own, and a list with no MASQUE preset leaves
-MASQUE with its configured name.
+MASQUE with its configured name. Auto mode's MASQUE handshake probe tries these names at once
+too, so MASQUE counts as answering where only a preset (such as `tgju.org` in Iran) gets through.
 
 ### Auto mode
 
