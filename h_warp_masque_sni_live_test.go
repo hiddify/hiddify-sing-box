@@ -12,3 +12,14 @@ func TestH_WARPLiveMASQUESpeedtestServerName(t *testing.T) {
 		})
 	}
 }
+
+// MASQUE to WARP with tgju.org as the TLS server name (the tgju noise preset), as the MASQUE configs
+// that get through in Iran have it.
+func TestH_WARPLiveMASQUETgjuServerName(t *testing.T) {
+	for _, vhttp := range []string{"h3", "h2"} {
+		t.Run(vhttp, func(t *testing.T) {
+			hWARPTrace(t, `"endpoints": [{"type": "warp", "tag": "warp", "scanner": {"enabled": true},
+				"masque": {"vhttp": "`+vhttp+`", "server_name": "tgju.org"}}]`)
+		})
+	}
+}

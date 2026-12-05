@@ -50,6 +50,7 @@ func TestH_MASQUESearchNoise(t *testing.T) {
 	}
 	noises := newMASQUENoises(nil, hMASQUETLS(t))
 	noises.probes[noiseProbeKey{"speedtest", false}] = probe("www.speedtest.net")
+	noises.probes[noiseProbeKey{"tgju", false}] = probe("tgju.org")
 	scanner := &masqueScanner{
 		ctx: context.Background(), logger: log.NewNOPFactory().Logger(), store: store,
 		book: store.Book(edgescan.KindWARPMASQUE), status: &warpscan.Status{},
@@ -76,6 +77,7 @@ func TestH_MASQUESearchNoise(t *testing.T) {
 	next := *scanner
 	next.noises = newMASQUENoises(nil, noises.base)
 	next.noises.probes[noiseProbeKey{"speedtest", false}] = probe("www.speedtest.net")
+	next.noises.probes[noiseProbeKey{"tgju", false}] = probe("tgju.org")
 	next.lastTried = map[bool]bool{}
 	probedNames = nil
 	require.NotNil(t, next.tryLastWay(false, nil))
@@ -89,7 +91,7 @@ func TestH_MASQUENoiseCandidates(t *testing.T) {
 	scanner := &masqueScanner{book: store.Book(edgescan.KindWARPMASQUE), options: option.MASQUEOutboundOptions{Scanner: &option.WARPScannerOptions{Enabled: true}}}
 	require.Equal(t, []string{""}, scanner.noiseCandidates("wifi"))
 	scanner.options.Scanner.SearchNoise = true
-	require.ElementsMatch(t, []string{"", "speedtest"}, scanner.noiseCandidates("wifi"))
+	require.ElementsMatch(t, []string{"", "tgju", "speedtest"}, scanner.noiseCandidates("wifi"))
 	// noise_presets with WireGuard names only: no MASQUE preset is tried
 	scanner.options.Scanner.NoisePresets = []string{"dns"}
 	require.Equal(t, []string{""}, scanner.noiseCandidates("wifi"))

@@ -93,7 +93,10 @@ type MASQUENoisePreset struct {
 
 // MASQUENoisePresets are the noises the MASQUE scanner tries with search_noise, in this order
 // when none is rated on the network.
+// tgju.org, an Iranian site that Iran's filter lets through, is the name the MASQUE configs that
+// get through there carry (those of the Masque Generator).
 var MASQUENoisePresets = []MASQUENoisePreset{
+	{Name: "tgju", ServerName: "tgju.org"},
 	{Name: "speedtest", ServerName: "www.speedtest.net"},
 }
 
