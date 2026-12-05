@@ -236,6 +236,20 @@ do about it. Items marked **Required** break or misbehave until they are handled
     `random_trailers`, `disable_cookies`), `s3`/`s4` and `h1`–`h4` ranges now work.
   - Multiplex: `protocol: "rmux"`.
   - New types (build-tagged): `mkcp` transport, `sudoku`, `bond`, `call`; new `fallback` group.
+- **Juicity.** There is a `juicity` outbound and inbound ([Juicity](features/protocols/juicity.en.md)),
+  under `with_quic`, with no new Go dependency.
+  - hiddify-core (ray2sing) reads `juicity://` links into the outbound (`JuicitySingbox`). It
+    writes `tls.insecure: true` for `allow_insecure=1` only when the link has no
+    `pinned_certchain_sha256`, so a pinned proxy stays marked as secure (`InsecureReason` is "").
+    `underlay=1` sets `underlay`.
+  - The type's display name is `Juicity` (`C.ProxyDisplayName`). It is a QUIC protocol like
+    `tuic` and `hysteria2` (UDP to the server, so no TLS fragment, no TCP options, no uTLS), and
+    it can go where those two go: ECH, `detour`, the URL test, keep top.
+  - `underlay` (UDP as datagrams beside QUIC) is off by default. It helps games and calls on a
+    line that loses packets, but the datagrams do not look like QUIC, so a whitelisting filter
+    blocks them while QUIC passes. The app can offer it as a per-profile switch and leave it off.
+  - Multiplex (`multiplex` block) does not apply: Juicity already runs every connection as a
+    stream of one QUIC connection.
 - **WARP mode.** A `warp` endpoint takes `mode`: `wg`, `awg`, `masque` or `auto`. `auto` races
   one handshake per tunnel and runs the fastest; it needs `with_masque` for the MASQUE leg. The app
   can offer `auto` as the default WARP choice. Its display type is `WARP · Auto` until it chose,

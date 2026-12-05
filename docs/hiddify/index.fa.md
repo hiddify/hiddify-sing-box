@@ -29,6 +29,7 @@
 - [رمزگذاری VLESS](features/protocols/vless-encryption.fa.md): رمزگذاری پساکوانتومی VLESS از Xray، با Vision روی آن حتی بدون TLS.
 - [Sudoku](features/protocols/sudoku.fa.md): یک پراکسی رمزشدهٔ TCP که بایت‌هایش را به شکل سرنخ‌های سودوکو می‌فرستد تا ترافیک شبیه متن باشد یا تصادفی بودن کمی داشته باشد، با تونل‌های HTTP اختیاری (build tag `with_sudoku`).
 - [Mieru](features/protocols/mieru.fa.md): یک پراکسی کاملاً رمزشده و padding‌دار روی بازه‌های پورت TCP یا UDP، بدون هیچ الگوی ثابت.
+- [Juicity](features/protocols/juicity.fa.md): پراکسی QUIC پروژهٔ dae، با احراز هویت به سبک TUIC و UDP در streamهای مطمئن یا، با `underlay`، به شکل datagram کنار QUIC، به شکل خروجی و ورودی که با سرور و کلاینت مرجع کار می‌کنند.
 - [TrustTunnel](features/protocols/trusttunnel.fa.md): ترافیک پراکسی به شکل جریان‌های HTTP CONNECT روی HTTP/2 یا HTTP/3.
 - [SSH](features/protocols/ssh.fa.md): یک ورودی سرور SSH برای port forwarding، به‌علاوهٔ UDP روی TCP و اتصال پس‌زمینه برای خروجی SSH.
 - [سایفون](features/protocols/psiphon.fa.md): بدون سرور شخصی از راه شبکهٔ سایفون وصل شوید، کشور خروجی را انتخاب کنید، و از راه لبه‌های CDN که اسکنر در شبکهٔ شما پیدا می‌کند fronting کنید.
@@ -89,6 +90,8 @@
 - [amnezia-vpn/amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go): AmneziaWG.
 - [enfein/mieru](https://github.com/enfein/mieru): Mieru.
 - [SUDOKU-ASCII/sudoku](https://github.com/SUDOKU-ASCII/sudoku): پروتکل Sudoku.
+- [juicity/juicity](https://github.com/juicity/juicity): پروتکل Juicity.
+- [ExclaveNetwork/sing-juicity](https://github.com/ExclaveNetwork/sing-juicity): کتابخانهٔ Juicity که نسخهٔ هیدیفای از آن آورده شده است.
 - [TrustTunnel/TrustTunnel](https://github.com/TrustTunnel/TrustTunnel): پروتکل TrustTunnel.
 - [xchacha20-poly1305/sing-trusttunnel](https://github.com/xchacha20-poly1305/sing-trusttunnel): کتابخانهٔ TrustTunnel.
 - [Psiphon-Labs/psiphon-tunnel-core](https://github.com/Psiphon-Labs/psiphon-tunnel-core): Psiphon.

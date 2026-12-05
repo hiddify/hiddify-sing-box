@@ -43,6 +43,7 @@ its changes small and close to upstream so it can follow every sing-box release.
 - [VLESS encryption](docs/hiddify/features/protocols/vless-encryption.en.md),
   [Sudoku](docs/hiddify/features/protocols/sudoku.en.md),
   [Mieru](docs/hiddify/features/protocols/mieru.en.md),
+  [Juicity](docs/hiddify/features/protocols/juicity.en.md),
   [TrustTunnel](docs/hiddify/features/protocols/trusttunnel.en.md),
   [SSH](docs/hiddify/features/protocols/ssh.en.md),
   [Psiphon](docs/hiddify/features/protocols/psiphon.en.md),
@@ -170,6 +171,8 @@ Besides sing-box, this fork takes work from other forks and projects. Thank you 
 - [bamsoftware dnstt](https://www.bamsoftware.com/software/dnstt/): the original DNSTT.
 - [enfein/mieru](https://github.com/enfein/mieru): Mieru.
 - [SUDOKU-ASCII/sudoku](https://github.com/SUDOKU-ASCII/sudoku): the Sudoku protocol.
+- [juicity/juicity](https://github.com/juicity/juicity) and
+  [ExclaveNetwork/sing-juicity](https://github.com/ExclaveNetwork/sing-juicity): Juicity.
 - [TrustTunnel/TrustTunnel](https://github.com/TrustTunnel/TrustTunnel) and
   [xchacha20-poly1305/sing-trusttunnel](https://github.com/xchacha20-poly1305/sing-trusttunnel):
   TrustTunnel.
