@@ -409,6 +409,9 @@ do about it. Items marked **Required** break or misbehave until they are handled
 
 ## Behaviour the app should know about
 
+- **A failed `resolve` lookup does not fail the connection (hiddify-app #2687).** It is logged
+  as a warning and the connection is routed by its domain, as without the rule. The rule hands
+  every outbound the addresses it found, a proxy included: the proxy gets the IP, not the domain.
 - **Jitter, for the gaming and streaming goals (hiddify-app #2522).** With the monitoring's
   `measure_jitter`, each outbound's test also measures its jitter
   (`URLTestHistory.jitter`, in ms), and a `lowest-delay` balancer with `jitter_weight` ranks by
