@@ -83,12 +83,13 @@ type OverrideOptions struct {
 	ExcludePackage []string
 }
 
-func (s *StartedService) newInstance(ctx context.Context, profileContent string, overrideOptions *OverrideOptions, reloading bool) (*Instance, error) {
+// newInstance builds the instance on instanceCtx, which cancel ends: the caller makes them before,
+// so that an interrupt reaches the build too. //H
+func (s *StartedService) newInstance(ctx context.Context, instanceCtx context.Context, cancel context.CancelFunc, profileContent string, overrideOptions *OverrideOptions, reloading bool) (*Instance, error) {
 	selectedLocale := locale.FromContext(ctx)
-	ctx, _ = locale.ContextWithLocale(s.ctx, selectedLocale.Locale)
+	ctx, _ = locale.ContextWithLocale(instanceCtx, selectedLocale.Locale) //H: was s.ctx
 	ctx = service.ExtendContext(ctx)
 	service.MustRegister[deprecated.Manager](ctx, new(deprecatedManager))
-	ctx, cancel := context.WithCancel(ctx)
 	options, err := parseConfig(ctx, profileContent)
 	if err != nil {
 		cancel()

@@ -62,6 +62,7 @@ type StartedService struct {
 	serviceAccess           sync.RWMutex
 	closed                  bool
 	startInterrupted        bool
+	cancelStarting          context.CancelFunc //H: cancels the start in progress, from before its box is built
 	serviceStatus           *ServiceStatus
 	serviceStatusSubscriber *observable.Subscriber[*ServiceStatus]
 	serviceStatusObserver   *observable.Observer[*ServiceStatus]
@@ -169,9 +170,11 @@ func (s *StartedService) InterruptStart() {
 
 func (s *StartedService) interruptStart() {
 	s.serviceAccess.Lock()
-	if s.serviceStatus.Status == ServiceStatus_STARTING && s.instance != nil {
+	//H: also while the box is being built (s.instance still nil): an interrupt then used to do
+	// nothing, and the build went on to start the box after all
+	if s.serviceStatus.Status == ServiceStatus_STARTING && s.cancelStarting != nil {
 		s.startInterrupted = true
-		s.instance.cancel()
+		s.cancelStarting()
 	}
 	s.serviceAccess.Unlock()
 }
@@ -281,18 +284,31 @@ func (s *StartedService) StartOrReloadService(ctx context.Context, profileConten
 		s.serviceAccess.Lock()
 	}
 	s.startInterrupted = false
+	//H: the instance's context, made before its box: an interrupt cancels what box.New starts too
+	instanceCtx, cancelInstance := context.WithCancel(s.ctx)
+	s.cancelStarting = cancelInstance
 	s.updateStatus(ServiceStatus_STARTING)
 	if oldInstance == nil {
 		s.resetLogs()
 	}
 	s.serviceAccess.Unlock()
-	instance, err := s.newInstance(ctx, profileContent, options, oldInstance != nil)
+	instance, err := s.newInstance(ctx, instanceCtx, cancelInstance, profileContent, options, oldInstance != nil)
+	s.serviceAccess.Lock()                //H
+	if err == nil && s.startInterrupted { //H: interrupted while the box was built: never start it
+		s.startInterrupted = false  //H
+		s.cancelStarting = nil      //H
+		s.serviceAccess.Unlock()    //H
+		_ = instance.Close()        //H
+		runtimeDebug.FreeOSMemory() //H
+		return nil                  //H
+	} //H
 	if err != nil {
-		s.serviceAccess.Lock()
+		s.cancelStarting = nil //H
 		s.updateStatusError(err)
 		s.serviceAccess.Unlock()
 		return err
 	}
+	s.serviceAccess.Unlock()                       //H
 	for _, extraService := range s.extraServices { //H
 		instance.Box().AddService(extraService)
 	}
@@ -305,6 +321,7 @@ func (s *StartedService) StartOrReloadService(ctx context.Context, profileConten
 	s.serviceAccess.Unlock()
 	err = instance.Start()
 	s.serviceAccess.Lock()
+	s.cancelStarting = nil //H: the start is over: an interrupt has nothing left to cancel
 	if s.startInterrupted {
 		s.startInterrupted = false
 		s.instance = nil
