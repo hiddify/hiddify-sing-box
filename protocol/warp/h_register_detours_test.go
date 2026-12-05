@@ -2,9 +2,13 @@ package warp
 
 import (
 	"context"
+	"crypto/tls"
+	"encoding/binary"
 	"errors"
+	"io"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/option"
@@ -132,6 +136,7 @@ func TestH_WARPRegistersThroughEveryWay(t *testing.T) {
 	way := func(tag string, err error) *hWay { return &hWay{tag: tag, err: err, tried: &tried} }
 	fragment, proxy, direct := way("direct-fragment", timeout), way("proxy", errors.New("i/o timeout")), way("direct", timeout)
 	self, other := way("warp-tag", errors.New("not expected")), way("wireguard", timeout)
+	hDirectDialer(t, way("box-direct", timeout))
 	ctx := service.ContextWith[adapter.OutboundManager](context.Background(), &hWayOutbounds{outbounds: []adapter.Outbound{proxy, fragment, direct}})
 	ctx = service.ContextWith[adapter.EndpointManager](ctx, &hWayEndpoints{endpoints: []adapter.Endpoint{self, other}})
 
@@ -140,18 +145,105 @@ func TestH_WARPRegistersThroughEveryWay(t *testing.T) {
 		return err
 	}
 	err := withWARPAPI(ctx, "warp-tag", &option.WARPProfile{Detour: "direct-fragment"}, register)
-	require.Equal(t, []string{"direct-fragment", "proxy", "direct", "wireguard"}, tried)
-	require.EqualError(t, err, "no way reached the WARP API (4 tried): direct-fragment, direct, wireguard: TLS handshake timeout; proxy: i/o timeout")
+	require.Equal(t, []string{"direct-fragment", "box-direct", "proxy", "direct", "wireguard"}, tried, "the SNI fragment over the box's direct dialer second")
+	require.EqualError(t, err, "no way reached the WARP API (5 tried): direct-fragment, direct-sni-fragment, direct, wireguard: TLS handshake timeout; proxy: i/o timeout")
 	require.ErrorIs(t, err, timeout)
 
 	// the first way that works ends it
 	tried = nil
 	other.err = nil
 	require.NoError(t, withWARPAPI(ctx, "warp-tag", &option.WARPProfile{Detour: "direct-fragment"}, register))
-	require.Equal(t, []string{"direct-fragment", "proxy", "direct", "wireguard"}, tried)
+	require.Equal(t, []string{"direct-fragment", "box-direct", "proxy", "direct", "wireguard"}, tried)
 
-	// one way alone fails with its own error
+	// without a detour, the box's direct dialer first, then with the SNI fragment
 	tried = nil
-	alone := service.ContextWith[adapter.OutboundManager](context.Background(), &hWayOutbounds{outbounds: []adapter.Outbound{fragment}})
-	require.Equal(t, timeout, withWARPAPI(alone, "warp-tag", &option.WARPProfile{Detour: "direct-fragment"}, register))
+	require.NoError(t, withWARPAPI(ctx, "warp-tag", &option.WARPProfile{}, register))
+	require.Equal(t, []string{"box-direct", "box-direct", "proxy", "direct-fragment", "direct", "wireguard"}, tried)
+}
+
+// hDirectDialer makes direct the box's direct dialer for the test.
+func hDirectDialer(t *testing.T, direct N.Dialer) {
+	saved := newDirectDialer
+	newDirectDialer = func(context.Context) (N.Dialer, error) { return direct, nil }
+	t.Cleanup(func() { newDirectDialer = saved })
+}
+
+type hNetDialer struct{ N.Dialer }
+
+func (hNetDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	var dialer net.Dialer
+	return dialer.DialContext(ctx, network, destination.String())
+}
+
+// The SNI fragment way cuts the ClientHello to the WARP API into TLS records, the server name
+// across two of them, and still makes the request: the fragment that passes a DPI reading the
+// server name, whatever fragment size and sleep the user set.
+func TestH_WARPRegistersWithTheSNIFragment(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer listener.Close()
+	hello := make(chan []byte, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			hello <- nil
+			return
+		}
+		defer conn.Close()
+		conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		var records []byte
+		for {
+			// read whole records until the handshake message they carry is complete
+			header := make([]byte, 5)
+			if _, err := io.ReadFull(conn, header); err != nil {
+				break
+			}
+			body := make([]byte, binary.BigEndian.Uint16(header[3:]))
+			if _, err := io.ReadFull(conn, body); err != nil {
+				break
+			}
+			records = append(records, append(header, body...)...)
+			if payload := hRecordPayload(records); len(payload) >= 4 && len(payload) >= 4+int(payload[1])<<16|int(payload[2])<<8|int(payload[3]) {
+				break
+			}
+		}
+		hello <- records
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	way := sniFragmentDialer{Dialer: hNetDialer{}, ctx: ctx}
+	conn, err := way.DialContext(ctx, N.NetworkTCP, M.ParseSocksaddr(listener.Addr().String()))
+	require.NoError(t, err)
+	defer conn.Close()
+	client := tls.Client(conn, &tls.Config{ServerName: "api.cloudflareclient.com"})
+	go client.HandshakeContext(ctx)
+
+	records := <-hello
+	var count int
+	for rest := records; len(rest) >= 5; rest = rest[5+int(binary.BigEndian.Uint16(rest[3:])):] {
+		require.Equal(t, byte(22), rest[0], "a handshake record")
+		count++
+	}
+	require.Greater(t, count, 1, "the ClientHello is cut into records")
+	payload := hRecordPayload(records)
+	require.Contains(t, string(payload), "api.cloudflareclient.com", "the hello is whole once joined")
+	for rest := records; len(rest) >= 5; rest = rest[5+int(binary.BigEndian.Uint16(rest[3:])):] {
+		require.NotContains(t, string(rest[:5+int(binary.BigEndian.Uint16(rest[3:]))]), "api.cloudflareclient.com", "no record carries the whole server name")
+	}
+	require.Equal(t, sniFragmentWay, way.Tag())
+}
+
+// hRecordPayload joins the payloads of the TLS records in records.
+func hRecordPayload(records []byte) []byte {
+	var payload []byte
+	for len(records) >= 5 {
+		length := int(binary.BigEndian.Uint16(records[3:]))
+		if len(records) < 5+length {
+			break
+		}
+		payload = append(payload, records[5:5+length]...)
+		records = records[5+length:]
+	}
+	return payload
 }

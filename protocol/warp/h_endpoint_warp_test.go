@@ -176,13 +176,16 @@ func TestH_GetWarpProfileFallsBackToAllOutbounds(t *testing.T) {
 	require.NoError(t, err)
 	first := &hFakeOutbound{hRecordingDialer: &hRecordingDialer{}, tag: "first"}
 	second := &hFakeOutbound{hRecordingDialer: &hRecordingDialer{}, tag: "second"}
+	direct := &hRecordingDialer{}
+	hDirectDialer(t, direct)
 	ctx := service.ContextWith[adapter.OutboundManager](hTestContext(t), &hFakeOutboundManager{outbounds: []adapter.Outbound{first, second}})
 	profile, err := GetWarpProfile(ctx, "warp-tag", &option.WARPProfile{PrivateKey: key.String(), Detour: "first"})
 	require.Error(t, err)
 	require.Nil(t, profile)
 	require.NotZero(t, first.count(), "detour is tried first")
+	require.NotZero(t, direct.count(), "then direct with the SNI fragment")
 	require.NotZero(t, second.count(), "then the other outbounds")
-	require.ErrorContains(t, err, "no way reached the WARP API (2 tried): first, second: ", "each way is named")
+	require.ErrorContains(t, err, "no way reached the WARP API (3 tried): first, direct-sni-fragment, second: ", "each way is named")
 }
 
 func TestH_GetWarpProfileWithoutOutboundManagerReturnsError(t *testing.T) {

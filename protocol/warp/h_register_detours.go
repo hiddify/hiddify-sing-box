@@ -2,15 +2,19 @@ package warp
 
 import (
 	"context"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/common/monitoring"
+	tf "github.com/sagernet/sing-box/common/tlsfragment"
 	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
+	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/service"
 )
@@ -25,10 +29,46 @@ import (
 // directWay names the first way when profile.detour is unset.
 const directWay = "direct"
 
+// sniFragmentWay names the second way: a direct connection whose ClientHello is split at the
+// server name and into TLS records (sniFragmentDialer).
+const sniFragmentWay = "direct-sni-fragment"
+
+// sniFragmentFallbackDelay is the pause between the pieces when the system cannot tell that the
+// last one was acknowledged, as for the tricks DNS of hiddify-core (#fragment=300).
+const sniFragmentFallbackDelay = 300 * time.Millisecond
+
+// newDirectDialer is the box's dialer for a direct connection; tests replace it.
+var newDirectDialer = func(ctx context.Context) (N.Dialer, error) {
+	return dialer.New(ctx, option.DialerOptions{}, true)
+}
+
+// sniFragmentDialer is the box's direct dialer with sing-box's own TLS fragment: the ClientHello
+// is cut at the server name, each piece sent once the one before is acknowledged, and also cut
+// into TLS records. It is the fragment that gets Cloudflare's DoH through (the tricks DNS of
+// hiddify-core), and it does not depend on the user's fragment size and sleep, which the fragment
+// outbound (profile.detour from hiddify-core) uses and which may not pass this network.
+type sniFragmentDialer struct {
+	N.Dialer
+	// ctx is the registration's: a dial's own context may end once the connection is made, before
+	// the ClientHello is written.
+	ctx context.Context
+}
+
+func (sniFragmentDialer) Tag() string { return sniFragmentWay }
+
+func (d sniFragmentDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	conn, err := d.Dialer.DialContext(ctx, network, destination)
+	if err != nil || N.NetworkName(network) != N.NetworkTCP {
+		return conn, err
+	}
+	return tf.NewConn(conn, d.ctx, true, true, sniFragmentFallbackDelay), nil
+}
+
 // withWARPAPI calls register with each way to the WARP API until one works: first
 // profile.detour, or without one a direct connection through the box's dialer (Go's own has no
-// TLS fragment, interface binding or the box's DNS); then every other outbound and endpoint but
-// self (registerWays). When none works, the error says why each failed: it said why the first
+// TLS fragment, interface binding or the box's DNS); then a direct connection with the TLS
+// fragment that splits the server name (sniFragmentDialer); then every other outbound and endpoint
+// but self (registerWays). When none works, the error says why each failed: it said why the first
 // one did, and nothing of the others.
 func withWARPAPI(ctx context.Context, self string, profile *option.WARPProfile, register func(dialer N.Dialer) error) error {
 	outbounds := service.FromContext[adapter.OutboundManager](ctx)
@@ -46,7 +86,7 @@ func withWARPAPI(ctx context.Context, self string, profile *option.WARPProfile, 
 		}
 		first = outbound
 	} else {
-		direct, err := dialer.New(ctx, option.DialerOptions{}, true)
+		direct, err := newDirectDialer(ctx)
 		if err != nil {
 			return err
 		}
@@ -58,7 +98,16 @@ func withWARPAPI(ctx context.Context, self string, profile *option.WARPProfile, 
 		return nil
 	}
 	failures.add(firstTag, err)
-	for _, way := range registerWays(ctx, outbounds, self, profile.Detour) {
+	var ways []apiWay
+	if direct, err := newDirectDialer(ctx); err == nil {
+		ways = append(ways, sniFragmentDialer{Dialer: direct, ctx: ctx})
+	} else {
+		failures.add(sniFragmentWay, err) // the outbounds may still get through
+	}
+	for _, outbound := range registerWays(ctx, outbounds, self, profile.Detour) {
+		ways = append(ways, outbound)
+	}
+	for _, way := range ways {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -71,6 +120,12 @@ func withWARPAPI(ctx context.Context, self string, profile *option.WARPProfile, 
 		failures.add(way.Tag(), err)
 	}
 	return failures.err()
+}
+
+// apiWay is a way to the WARP API after the first, named in the error when it fails.
+type apiWay interface {
+	N.Dialer
+	Tag() string
 }
 
 // registerWays are the outbounds and endpoints to register through after the first way: all but

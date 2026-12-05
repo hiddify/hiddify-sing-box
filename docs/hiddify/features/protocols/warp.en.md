@@ -62,8 +62,9 @@ would push each other off Cloudflare. It takes, in order:
    that device is taken instead, until it is retired. With `profile.license`, the license (for
    example a WARP+ key) is applied to a new WireGuard device. The requests go through
    `profile.detour`, or without it a direct connection through the box's dialer; if that fails,
-   WARP tries again through each other outbound and endpoint (never itself), the ones that answer
-   their ping first. hiddify-core sets `profile.detour` to its TLS fragment outbound. When no way
+   through a direct connection with the TLS fragment that cuts the server name (`tls.fragment`
+   with `tls.record_fragment`, named `direct-sni-fragment` in errors), then through each other
+   outbound and endpoint (never itself), the ones that answer their ping first. hiddify-core sets `profile.detour` to its TLS fragment outbound. When no way
    gets through, the error names each way with why it failed. A failed registration is tried again after 1 s, then after twice as long each time, up to every
    30 s, until it works or the endpoint closes.
 
