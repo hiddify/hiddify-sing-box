@@ -48,6 +48,8 @@ resolvers you can reach drop long or unusual queries.
 - **Destination.** The outbound does not choose where a connection goes. Every connection
   reaches your DNSTT server, which forwards it to the one service it is set up for, usually a
   SOCKS or SSH server. To use it, put that kind of outbound in front with `detour`.
+  [Monitoring](../groups/monitoring.en.md) therefore tests the outbound by opening a connection
+  through it, and URL tests the one in front.
 
 TCP only. UDP is not supported.
 

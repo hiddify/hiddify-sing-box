@@ -145,6 +145,9 @@ through the pool, or a list of well-known public resolvers without it.
   packet and the client never becomes ready.
 - Share links with the tunnel domain only with people you trust: a published domain is blocked
   within hours.
+- In `tcp` mode, [monitoring](../groups/monitoring.en.md) tests the outbound by opening a
+  connection through it, and URL tests the outbound in front of it: a URL test through it alone
+  reaches the server's fixed target, not the test address.
 
 ## Sources and credits
 
