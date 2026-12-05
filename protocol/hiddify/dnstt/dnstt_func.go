@@ -51,16 +51,22 @@ func resolverURL(r dnstt.Resolver) string {
 func (c *Outbound) openStreamImp(ctx context.Context) (net.Conn, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if t := c.mutlitunnel; t != nil {
-		return t.OpenStream()
-	}
-
-	if newtunnel, err := c.createDnsttTunnel(ctx, c.resolvers); err != nil {
-		return nil, err
-	} else {
+	if c.mutlitunnel == nil {
+		newtunnel, err := c.createDnsttTunnel(ctx, c.resolvers)
+		if err != nil {
+			return nil, err
+		}
 		c.mutlitunnel = newtunnel
-		return newtunnel.OpenStream()
 	}
+	conn, err := c.mutlitunnel.OpenStream()
+	if err != nil {
+		// the tunnel does not reconnect by itself: once its session is closed or stuck, every
+		// stream fails on it, so drop it and the next one builds a new tunnel
+		c.mutlitunnel.Close()
+		c.mutlitunnel = nil
+		return nil, err
+	}
+	return conn, nil
 }
 func (c *Outbound) OpenStream(ctx context.Context) (net.Conn, error) {
 	var err error

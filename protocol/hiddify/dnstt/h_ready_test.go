@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	dnstt "github.com/net2share/vaydns/client"
 	"github.com/sagernet/sing-box/adapter"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -30,6 +31,17 @@ func TestH_DnsttDialWaitsForFirstResolver(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	require.NoError(t, out.waitReady(ctx))
+}
+
+// A tunnel whose session is gone is dropped, so the next stream builds a new one instead of
+// failing on it until the core restarts.
+func TestH_DnsttDeadTunnelDropped(t *testing.T) {
+	t.Parallel()
+	out := newTestOutbound(t, validOptions())
+	out.mutlitunnel = &dnstt.Tunnel{} // no session: every stream fails on it
+	_, err := out.openStreamImp(context.Background())
+	require.Error(t, err)
+	require.Nil(t, out.mutlitunnel)
 }
 
 // When every resolver fails its test the outbound is failed, saying why, and the tests stop with
