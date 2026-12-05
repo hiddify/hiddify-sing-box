@@ -33,7 +33,8 @@ const realityKeyShareCachePrefix = "reality-key-share:"
 //  1. Untested: hybrid (X25519MLKEM768 and X25519), which every Xray version accepts.
 //  2. After realityKeyShareFailures hybrid handshakes in a row that get no answer (a timeout, a
 //     reset, a closed connection), it tries classical (X25519 only, the ClientHello of an older
-//     browser, one TCP segment). A failed REALITY verification does not count: the ClientHello got
+//     browser, one TCP segment). A failed REALITY verification does not count, whether or not the
+//     certificate that answered is valid for the server name (errRealityRejected): the ClientHello got
 //     through, so classical would not help, and a man in the middle that answers with its own
 //     certificate cannot start the test.
 //  3. A classical handshake that works settles it on classical. realityKeyShareFailures failed
@@ -99,7 +100,7 @@ func (a *realityKeyShareAuto) report(ctx context.Context, cacheCtx context.Conte
 	if classical != a.classical {
 		return // a handshake started before the last change
 	}
-	if err == nil || (!classical && errors.Is(err, errRealityVerificationFailed)) {
+	if err == nil || (!classical && hRealityAnswered(err)) {
 		a.failures = 0
 		if err == nil && classical && !a.settled {
 			a.settle(cacheCtx, logger, ctx, "reality: the classical key share works, kept for this server")

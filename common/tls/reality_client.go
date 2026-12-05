@@ -256,7 +256,7 @@ func (e *RealityClientConfig) clientHandshake(ctx context.Context, conn net.Conn
 
 	if !verifier.verified {
 		go realityClientFallback(e.ctx, e.HandshakeTimeout(), uConn, e.uClient.ServerName(), e.uClient.id)
-		return nil, errRealityVerificationFailed
+		return nil, fmt.Errorf("%w: %w", errRealityVerificationFailed, errRealityRejected) //H: says why
 	}
 
 	return &realityClientConnWrapper{uConn}, nil
@@ -339,7 +339,10 @@ func (c *realityVerifier) VerifyPeerCertificate(rawCerts [][]byte, verifiedChain
 		opts.Intermediates.AddCert(cert)
 	}
 	if _, err := certs[0].Verify(opts); err != nil {
-		return err
+		// H: not "x509: certificate is valid for ...", which reads as a certificate problem of the
+		// link: the site that answered is the camouflage one. Not errRealityVerificationFailed
+		// either, since the handshake is aborted and the dialer must close the connection.
+		return fmt.Errorf("reality: %w: %w", errRealityRejected, err) //H
 	}
 	return nil
 }
