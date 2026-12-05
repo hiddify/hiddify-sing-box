@@ -53,7 +53,8 @@ you put a CDN in front of it. Without TLS (or REALITY), the requests are readabl
   failed against a server that picked `h2`. Set `alpn` to `["http/1.1"]` for a server that only
   speaks HTTP/1.1. REALITY keeps its own ALPN.
 - XMUX reuses HTTP connections for several proxy connections; the `xmux` options limit how much
-  one HTTP connection is reused.
+  one HTTP connection is reused. By default, as in Xray, every proxy connection goes over one of
+  three shared HTTP connections, so a new proxy connection starts without a TCP and TLS handshake.
 - An HTTP connection that no proxy connection uses is closed after one minute; the one used last
   is kept for five, so that the next proxy connection still starts without a handshake. Closing
   the outbound, or a change of network, closes them all at once. With `max_concurrency` 1 every
@@ -151,8 +152,8 @@ A range field takes a string `"from-to"`, a single number, or `{"from": 1, "to":
 | `xmux` | object | see below | Reuse of HTTP connections. |
 | `download` | object | — | Client: send the download request somewhere else. See below. |
 
-`xmux` fields (all ranges). When `xmux` is not set, `max_concurrency` is 1,
-`h_max_request_times` is 600-900 and `h_max_reusable_secs` is 1800-3000.
+`xmux` fields (all ranges). When `xmux` is not set or empty, `max_connections` is 3,
+`h_max_request_times` is 600-900 and `h_max_reusable_secs` is 1800-3000, as in Xray.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
