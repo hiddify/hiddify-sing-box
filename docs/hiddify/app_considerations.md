@@ -133,10 +133,12 @@ do about it. Items marked **Required** break or misbehave until they are handled
   other one, twice in a row, is now left for one more than 1.5 times faster.
 - **A tapped or selected proxy answers at once.** The outbound a group's selection leads to is
   tested before the first cycle and again when the selection moves; a test asked for runs at
-  once beside the cycle, in stages (`experimental.monitoring.on_demand_timeouts`, 1 s, 3 s,
-  10 s by default): the app sees the proxy as unavailable after the first mark with no answer,
-  then the answer, however late. A proxy is pinged once; only a failed attempt is tried again,
-  at the next mark. A tap while the proxy is being tested joins that test instead of a second
+  once beside the cycle, one attempt with marks (`experimental.monitoring.on_demand_timeouts`,
+  2 s, 4 s, 10 s by default): the app sees the proxy as unavailable after the first mark with
+  no answer, then the answer, however late; the last mark is the deadline. That early miss comes
+  marked `Tentative` in `OutboundsHistory("")`: the test still runs, so hiddify-core's
+  connection state treats it as pending (WAITING), not as a failed proxy. A proxy is pinged
+  once, a failed attempt is not tried again. A tap while the proxy is being tested joins that test instead of a second
   ping, and a selection measured in the last 15 s is not tested again. A ping cached from the
   previous run decides nothing and is not shown: it orders the members until the real pings
   arrive, and the app's proxy list sorts by `sort_delay`, which carries it, while

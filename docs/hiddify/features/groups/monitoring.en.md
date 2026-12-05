@@ -58,13 +58,14 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
   Such a test runs right away, beside the cycle's tests, not behind them: it does not wait for
   one of the `workers`, which a cycle of timeouts can hold for seconds. Its result reaches the
   groups' subscribers at once, past `debounce_window`.
-- A test asked for runs in stages, `on_demand_timeouts` (1 s, 3 s and 10 s unless set). The
-  first attempt starts at once. When it fails, or has not answered by the first mark, the
-  outbound shows as unavailable for now. A failed attempt is tried again at the next mark, and
-  so at every mark but the last, which is the deadline of them all; an attempt still running at
-  a mark is left to answer, so a proxy is pinged once unless its ping failed. The answer shows
-  at once, however late: an answer at 1.5 s replaces the miss shown at 1 s. When the last
-  attempt has failed and no mark is left to try at, it is over without waiting for the deadline.
+- A test asked for is one attempt, one ping, with marks `on_demand_timeouts` (2 s, 4 s and
+  10 s unless set). The last mark is its deadline; the others only tell the app: with no answer
+  by the first, the outbound shows as unavailable for now, marked `Tentative`, which
+  hiddify-core does not count as a failed proxy in its connection state. An outbound that worked
+  in this run starts at the second mark. The answer shows at once, however late: an answer at
+  2.5 s replaces the miss shown at 2 s. A failed attempt ends the test at once, failed for good;
+  it is not tried again (a failed attempt used to be tried again at every mark, up to three
+  pings per tap).
   A test asked for while a test of the same outbound runs (the cycle's, or an earlier tap) joins
   it and takes its result: one ping at a time per outbound. Two at once pinged the proxy twice,
   and the one that ended last wrote the result, so a late failure replaced a fresh answer. A
@@ -153,7 +154,7 @@ api.my-ip.io: it answers the address and the country only, with no rate limit.
         "https://cp.cloudflare.com"
       ],
       "url_test_timeout": "5s",
-      "on_demand_timeouts": ["1s", "3s", "10s"],
+      "on_demand_timeouts": ["2s", "4s", "10s"],
       "idle_timeout": "10m"
     }
   }
@@ -172,7 +173,7 @@ api.my-ip.io: it answers the address and the country only, with no rate limit.
 | `workers` | int | `10` | Tests that run at once. |
 | `url_test_timeout` | duration | `5s` | Longest time for one test of the cycle, and for one IP information request. |
 | `keep_top` | object | | Use only the fastest few of the lazy outbounds; see [lazy outbounds and keep top](keep-top.en.md). |
-| `on_demand_timeouts` | list of durations | `["1s", "3s", "10s"]` | The marks of a test asked for: unavailable for now at the first with no answer, a failed attempt tried again at each but the last, which is the deadline. The first mark is skipped for an outbound that worked in this run. |
+| `on_demand_timeouts` | list of durations | `["2s", "4s", "10s"]` | The marks of a test asked for, one attempt: unavailable for now (tentative) at the first with no answer, the last is the deadline. The first mark is skipped for an outbound that worked in this run. |
 | `idle_timeout` | duration | `10m` | Stop testing after this long with no connections. |
 | `debounce_window` | duration | `500ms` | How long to collect results before groups get an update. |
 
