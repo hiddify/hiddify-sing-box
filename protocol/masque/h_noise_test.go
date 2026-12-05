@@ -101,3 +101,31 @@ func TestH_MASQUENoiseCandidates(t *testing.T) {
 	require.NoError(t, validateNoisePresets(scanner.options.Scanner))
 	require.Error(t, validateNoisePresets(&option.WARPScannerOptions{NoisePresets: []string{"nope"}}))
 }
+
+// Auto mode's probe tries the presets' server names too with search_noise: MASQUE answers where
+// only a preset gets through.
+func TestH_MASQUEProbeServerNames(t *testing.T) {
+	base := hMASQUETLS(t)
+	require.Len(t, probeTLSConfigs(base, nil), 1)
+	require.Len(t, probeTLSConfigs(base, &option.WARPScannerOptions{Enabled: true}), 1)
+	configs := probeTLSConfigs(base, &option.WARPScannerOptions{Enabled: true, SearchNoise: true})
+	var names []string
+	for _, config := range configs {
+		names = append(names, config.ServerName())
+	}
+	require.Equal(t, []string{defaultServerName, "tgju.org", "www.speedtest.net"}, names)
+
+	rtt, err := probeServerNames(context.Background(), configs, func(ctx context.Context, config tls.Config) (time.Duration, error) {
+		if config.ServerName() != "tgju.org" {
+			return 0, errors.New("blocked " + config.ServerName())
+		}
+		return 7 * time.Millisecond, nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, 7*time.Millisecond, rtt)
+
+	_, err = probeServerNames(context.Background(), configs, func(ctx context.Context, config tls.Config) (time.Duration, error) {
+		return 0, errors.New("blocked " + config.ServerName())
+	})
+	require.EqualError(t, err, "blocked "+defaultServerName)
+}

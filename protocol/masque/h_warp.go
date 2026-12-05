@@ -9,6 +9,7 @@ import (
 
 	"github.com/sagernet/sing-box/common/cloudflare"
 	"github.com/sagernet/sing-box/common/dialer"
+	"github.com/sagernet/sing-box/common/tls"
 	"github.com/sagernet/sing-box/hiddify/warpscan"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
@@ -106,12 +107,67 @@ func ProbeWARP(ctx context.Context, logger log.ContextLogger, options option.MAS
 			return 0, err
 		}
 		addrPort, _ := addrPortOf(endpoint)
-		return warpscan.MASQUEProbe(probeDialer, tlsConfig, http2)(ctx, addrPort)
+		return probeServerNames(ctx, probeTLSConfigs(tlsConfig, options.Scanner), func(ctx context.Context, tlsConfig tls.Config) (time.Duration, error) {
+			return warpscan.MASQUEProbe(probeDialer, tlsConfig, http2)(ctx, addrPort)
+		})
 	}
 	if mode != masque.ModeAuto {
 		return probe(ctx, mode == masque.ModeHTTP2)
 	}
 	return firstProbe(ctx, probe)
+}
+
+// probeTLSConfigs are the TLS configurations auto mode probes with: the configured server name,
+// and with search_noise those of the MASQUE noise presets (see h_noise.go), so that MASQUE answers
+// where a filter blocks the configured name but lets a preset through, as the scanner will find.
+func probeTLSConfigs(base tls.Config, scanner *masqueScannerOptions) []tls.Config {
+	configs := []tls.Config{base}
+	if scanner == nil || !scanner.SearchNoise {
+		return configs
+	}
+	for _, name := range noisePresets(scanner) {
+		preset, _ := warpscan.MASQUENoisePresetByName(name)
+		if preset.ServerName == base.ServerName() {
+			continue
+		}
+		config := base.Clone()
+		config.SetServerName(preset.ServerName)
+		configs = append(configs, config)
+	}
+	return configs
+}
+
+// probeServerNames runs probe with each of configs at once and returns the first success, or the
+// error of the configured server name.
+func probeServerNames(ctx context.Context, configs []tls.Config, probe func(ctx context.Context, tlsConfig tls.Config) (time.Duration, error)) (time.Duration, error) {
+	if len(configs) == 1 {
+		return probe(ctx, configs[0])
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type result struct {
+		index int
+		rtt   time.Duration
+		err   error
+	}
+	results := make(chan result, len(configs))
+	for i, config := range configs {
+		go func() {
+			rtt, err := probe(ctx, config)
+			results <- result{i, rtt, err}
+		}()
+	}
+	var firstErr error
+	for range configs {
+		r := <-results
+		if r.err == nil {
+			return r.rtt, nil
+		}
+		if r.index == 0 {
+			firstErr = r.err
+		}
+	}
+	return 0, firstErr
 }
 
 // firstProbe runs probe over HTTP/3 and HTTP/2 at once and returns the first success, or the
