@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/hiddify/sunset" //H
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing/common"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -29,7 +30,8 @@ type Manager struct {
 	scope           *adapter.Scope // H: where outbounds created by hot reload are started
 	started         bool
 
-	insecure map[string]string // H: why each outbound is not secure (option.InsecureReason)
+	insecure map[string]string          // H: why each outbound is not secure (option.InsecureReason)
+	sunsets  map[string]*sunset.Subject // H: the compatibility paths each outbound may take
 }
 
 func NewManager(registry adapter.OutboundRegistry, endpoint adapter.EndpointManager, defaultTag string) *Manager {
@@ -38,7 +40,8 @@ func NewManager(registry adapter.OutboundRegistry, endpoint adapter.EndpointMana
 		endpoint:      endpoint,
 		defaultTag:    defaultTag,
 		outboundByTag: make(map[string]adapter.Outbound),
-		insecure:      make(map[string]string), //H
+		insecure:      make(map[string]string),          //H
+		sunsets:       make(map[string]*sunset.Subject), //H
 	}
 }
 
@@ -216,6 +219,7 @@ func (m *Manager) remove(tag string, ignoreDependents bool) error {
 	}
 	delete(m.outboundByTag, tag)
 	delete(m.insecure, tag) //H
+	delete(m.sunsets, tag)  //H
 	index := slices.Index(m.outbounds, outbound)
 	if index == -1 {
 		panic("invalid outbound index")
@@ -257,7 +261,9 @@ func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.
 	if tag == "" {
 		return os.ErrInvalid
 	}
-	option.MigrateTLSFragment(options) //H: a tls_fragment in the tls block applies like the dialer's
+	option.MigrateTLSFragment(options)                  //H: a tls_fragment in the tls block applies like the dialer's
+	sunsetSubject := sunset.NewSubject()                //H
+	ctx = sunset.ContextWithSubject(ctx, sunsetSubject) //H
 	outbound, err := m.registry.CreateOutbound(ctx, router, logger, tag, inboundType, options)
 	if err != nil {
 		return err
@@ -291,6 +297,7 @@ func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.
 	}
 	m.outboundByTag[tag] = outbound
 	m.insecure[tag] = option.InsecureReason(options) //H
+	m.sunsets[tag] = sunsetSubject                   //H
 	m.sortedStale = m.sortedStale || !started        //H
 	if tag == m.defaultTag || (m.defaultTag == "" && m.defaultOutbound == nil) || m.defaultOutbound == existsOutbound && replaced {
 		m.defaultOutbound = outbound
