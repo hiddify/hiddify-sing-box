@@ -143,12 +143,14 @@ func (m *XmuxManager) getXmuxClient() *XmuxClient {
 
 // The connections to the server are closed when they are no longer needed. //H
 //
-// With max_concurrency 1, the default, every proxied connection has an HTTP connection of its
-// own, and when it ends that connection stays open to be used again: a page that opened thirty
-// connections leaves thirty TLS or QUIC connections to the server, each sending its keep-alive
-// (QUIC every 10 seconds) until h_max_reusable_secs is over, up to 50 minutes later. So a client
-// with nothing on it is closed after hXmuxIdle. The one used last is kept for hXmuxKeep, so that
-// the next connection after a pause still starts without a handshake.
+// The default shares three HTTP connections (max_connections 3, as Xray's), but with
+// max_concurrency set every proxied connection beyond it has an HTTP connection of its own (with
+// 1, each one), and when it ends that connection stays open to be used again: a page that opened
+// thirty connections leaves thirty TLS or QUIC connections to the server, each sending its
+// keep-alive (QUIC every 10 seconds) until h_max_reusable_secs is over, up to 50 minutes later.
+// So a client with nothing on it is closed after hXmuxIdle. The one used last is kept for
+// hXmuxKeep, so that the next connection after a pause still starts without a handshake; the
+// shared ones closed this way are dialled again only when there is traffic for them.
 var (
 	hXmuxIdle = time.Minute
 	hXmuxKeep = net.ConnIdleTimeout

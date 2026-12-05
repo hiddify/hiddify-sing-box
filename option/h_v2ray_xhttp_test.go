@@ -40,7 +40,8 @@ func TestH_V2RayTransportXHTTPDefaults(t *testing.T) {
 	require.Empty(t, xhttp.UplinkDataKey)
 	require.Zero(t, xhttp.UplinkChunkSize)
 	require.NotNil(t, xhttp.Xmux)
-	require.Equal(t, Xbadoption.Range{From: 1, To: 1}, xhttp.Xmux.MaxConcurrency)
+	require.Equal(t, Xbadoption.Range{From: 3, To: 3}, xhttp.Xmux.MaxConnections) // Xray's default
+	require.Zero(t, xhttp.Xmux.MaxConcurrency)
 	require.Equal(t, Xbadoption.Range{From: 600, To: 900}, xhttp.Xmux.HMaxRequestTimes)
 	require.Equal(t, Xbadoption.Range{From: 1800, To: 3000}, xhttp.Xmux.HMaxReusableSecs)
 	require.Nil(t, xhttp.Download)

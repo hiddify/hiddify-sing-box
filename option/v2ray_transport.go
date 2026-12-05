@@ -339,10 +339,14 @@ func checkV2RayXHTTPBaseOptions(mode string, options *V2RayXHTTPBaseOptions) err
 	} else if options.UplinkChunkSize < 64 {
 		options.UplinkChunkSize = 64
 	}
-	if options.Xmux == nil {
+	// H: Xray's default when xmux is unset or empty: three HTTP connections that every proxy
+	// connection shares. It was max_concurrency 1, an HTTP connection (a TCP and TLS handshake)
+	// for every proxy connection open at the same time: one or two seconds each to a CDN from a
+	// filtered network, and many of them black-holed.
+	if options.Xmux == nil || *options.Xmux == (V2RayXHTTPXmuxOptions{}) {
 		options.Xmux = &V2RayXHTTPXmuxOptions{}
-		options.Xmux.MaxConcurrency.From = 1
-		options.Xmux.MaxConcurrency.To = 1
+		options.Xmux.MaxConnections.From = 3
+		options.Xmux.MaxConnections.To = 3
 		options.Xmux.HMaxRequestTimes.From = 600
 		options.Xmux.HMaxRequestTimes.To = 900
 		options.Xmux.HMaxReusableSecs.From = 1800
