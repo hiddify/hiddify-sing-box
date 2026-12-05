@@ -88,6 +88,7 @@ func InboundRegistry() *inbound.Registry {
 	mieru.RegisterInbound(registry)
 	ssh.RegisterInbound(registry)
 	trusttunnel.RegistryInbound(registry)
+	registerShadowQUICInbound(registry) //H
 
 	registerQUICInbounds(registry)
 	registerCloudflaredInbound(registry)
@@ -135,6 +136,7 @@ func OutboundRegistry() *outbound.Registry {
 	registerBondOutbound(registry)   //H
 	registerCallOutbound(registry)   //H
 	registerMASQUEOutbound(registry)
+	registerShadowQUICOutbound(registry)       //H
 	legacyWireguard.RegisterOutbound(registry) //H
 	trusttunnel.RegisterOutbound(registry)
 

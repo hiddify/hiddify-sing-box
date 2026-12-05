@@ -62,6 +62,7 @@ const (
 	TypeBalancer       = "balancer"   //H
 	TypeFallback       = "fallback"   //H
 	TypeSudoku         = "sudoku"     //H
+	TypeShadowQUIC     = "shadowquic" //H
 	TypeJuicity        = "juicity"    //H
 	TypeBond           = "bond"       //H
 	TypeCall           = "call"       //H
@@ -181,6 +182,8 @@ func ProxyDisplayName(proxyType string) string {
 		return "Juicity" //H
 	case TypeSudoku: //H
 		return "Sudoku" //H
+	case TypeShadowQUIC: //H
+		return "ShadowQUIC" //H
 	case TypeBond: //H
 		return "Bond" //H
 	case TypeCall: //H
