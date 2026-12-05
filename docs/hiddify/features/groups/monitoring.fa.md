@@ -149,6 +149,7 @@
 - ipwho.is
 - api.country.is
 - api.my-ip.io
+- ipleak.net
 
 وقتی همهٔ این‌ها ناموفق باشند، چنان‌که در شبکهٔ شلوغ با محدودیت نرخ یا timeout می‌شوند، از
 `cloudflare.com/cdn-cgi/trace` خود Cloudflare، همراه api.country.is و api.my-ip.io پرسیده

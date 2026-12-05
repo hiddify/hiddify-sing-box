@@ -28,6 +28,7 @@ var providers = []Provider{
 	NewIpWhoIsProvider(),
 	NewCountryIsProvider(),
 	NewMyIPioProvider(),
+	NewIpLeakProvider(),
 }
 
 // fallbackProviders are tried when every provider above failed. The providers are tried from a

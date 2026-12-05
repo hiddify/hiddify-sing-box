@@ -147,6 +147,7 @@ tried in turn, starting from a random one:
 - ipwho.is
 - api.country.is
 - api.my-ip.io
+- ipleak.net
 
 When every one of them fails, as they do on a busy network where they rate-limit or time out,
 Cloudflare's own `cloudflare.com/cdn-cgi/trace` is asked, along with api.country.is and

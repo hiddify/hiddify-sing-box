@@ -67,6 +67,7 @@ func (p *MyIPProvider) base() *BaseProvider            { return &p.BaseProvider 
 func (p *MyIPExpertProvider) base() *BaseProvider      { return &p.BaseProvider }
 func (p *MyIPioProvider) base() *BaseProvider          { return &p.BaseProvider }
 func (p *ReallyFreeGeoIPProvider) base() *BaseProvider { return &p.BaseProvider }
+func (p *IpLeakProvider) base() *BaseProvider          { return &p.BaseProvider }
 
 func TestH_IpInfoProviderParsing(t *testing.T) {
 	cases := []struct {
@@ -170,6 +171,12 @@ func TestH_IpInfoProviderParsing(t *testing.T) {
 			provider: NewMyIPioProvider(),
 			body:     `{"success":false,"ip":"6.6.6.6"}`,
 			want:     IpInfo{},
+		},
+		{
+			name:     "ipleak.net",
+			provider: NewIpLeakProvider(),
+			body:     `{"as_number":13335,"isp_name":"Cloudflare, Inc.","country_code":"de","region_name":"Hesse","city_name":"Frankfurt am Main","postal_code":null,"latitude":50.1169,"longitude":8.6837,"ip":"2a09:bac1::2b"}`,
+			want:     IpInfo{IP: "2a09:bac1::2b", CountryCode: "DE", Region: "Hesse", City: "Frankfurt am Main", ASN: 13335, Org: "Cloudflare, Inc.", Latitude: 50.1169, Longitude: 8.6837},
 		},
 		{
 			name:     "reallyfreegeoip",
