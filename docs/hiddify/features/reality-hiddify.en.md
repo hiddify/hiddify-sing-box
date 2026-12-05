@@ -22,12 +22,17 @@ The hybrid key share makes the ClientHello about 1.7 KB, which is two TCP segmen
 drop or block such ClientHellos. For those, `key_share: "classical"` sends a small one every time,
 and `key_share: "auto"` tests it once per server when hybrid gets no answer (see below).
 
-The default (`key_share` unset) behaves as Chrome: hybrid every time, no fallback. Real Chrome
+`key_share` unset is `auto` until 2027-03-15, and `hybrid` from then on. Hiddify 5.x started
+sending the hybrid ClientHello, and servers or networks that did not answer it stopped working after
+the update (hiddify-app #2456, #2774). The fallback gives their owners time to upgrade: it is a
+[sunset change](sunset.en.md) (`reality_classical_key_share`), and from 2027-02-05 the app warns the
+users of a server that uses the classical key share that the server needs an update. Set `hybrid`
+to behave as Chrome now: hybrid every time, no fallback. Real Chrome
 never retries without its post-quantum key share; when a connection fails, it fails. A client that
 retries with a small ClientHello a few seconds after a large one was dropped does something Chrome
 does not, and an observer that drops large ClientHellos on purpose can see it. That marks the
 client, it does not prove REALITY (a man in the middle cannot read REALITY either way), but it is
-why `auto` is opt-in and why it tests only once per server. The classical ClientHello is that of an
+why `auto` is temporary for an unset `key_share` and why it tests only once per server. The classical ClientHello is that of an
 older version of the same browser (Chrome 120, Firefox 120, Safari 16), from before it sent the
 post-quantum key share: a ClientHello that browsers still in use send, rather than "current Chrome
 without it", which no browser sends. The server answers active probes as before in every mode.
@@ -94,7 +99,7 @@ without it", which no browser sends. The server answers active probes as before 
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `key_share` | string | `""` | `""` or `hybrid`: send the X25519MLKEM768 and X25519 key shares, as current browsers do (works with all Xray versions). `classical`: X25519 only, the ClientHello of an older browser that fits one TCP segment; only Xray servers older than v26.9.8 accept it. `auto`: hybrid, and classical, tested once per server, when hybrid handshakes get no answer (see above). |
+| `key_share` | string | `""` | `""`: `auto` until 2027-03-15, then `hybrid` ([sunset](sunset.en.md)). `hybrid`: send the X25519MLKEM768 and X25519 key shares, as current browsers do (works with all Xray versions). `classical`: X25519 only, the ClientHello of an older browser that fits one TCP segment; only Xray servers older than v26.9.8 accept it. `auto`: hybrid, and classical, tested once per server, when hybrid handshakes get no answer (see above). |
 
 Any other `key_share` value is a configuration error.
 

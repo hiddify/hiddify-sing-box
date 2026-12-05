@@ -105,11 +105,15 @@ do about it. Items marked **Required** break or misbehave until they are handled
   `tls.reality.key_share` (`""`, `hybrid`, `classical`) is available; `classical` is refused by
   Xray 26.9.8 and newer servers. `auto` tests classical once per server when hybrid handshakes
   get no answer, and keeps the result across subscription updates and (with the cache file)
-  restarts. It is opt-in, since retrying with a smaller ClientHello is something Chrome does not
-  do: the app could offer it as a setting for REALITY ("key_share: auto" for nodes without their
-  own `key_share`), and links can carry `keyshare=auto`. The first two connections to a server on
-  a network that drops the large ClientHello still fail, so a URL test or retry helps the test
-  happen before the user notices.
+  restarts. An unset `key_share` is `auto` until 2027-03-15 and `hybrid` from then on (the sunset
+  change `reality_classical_key_share`, below); links can still carry `keyshare=`. The first two
+  connections to a server on a network that drops the large ClientHello still fail, so a URL test
+  or retry helps the test happen before the user notices.
+- **Sunset changes.** `adapter.SunsetWarnings(box.Outbound(), tag, now)` lists the
+  [sunset changes](features/sunset.en.md) an outbound takes now whose warning has started (id,
+  `WarnFrom`, `RemoveAt`). hiddify-core sends them in `OutboundInfo.needs_upgrade`; the app warns
+  that the proxy's server needs an update, words each known id, and shows any other id with a
+  generic text and its `RemoveAt`.
 - **TLS tricks.** `tls.tls_tricks` (mixed-case SNI, padding extension) now works for uTLS clients;
   padding with a `random` fingerprint is a config error.
 - **Balancer.** `delay_acceptable_ratio` now defaults to 2 when unset or 0 (the app sends 2

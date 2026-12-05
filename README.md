@@ -94,6 +94,9 @@ its changes small and close to upstream so it can follow every sing-box release.
 - [Proxy security](docs/hiddify/features/proxy-security.en.md): every outbound and endpoint is
   marked secure or not secure from its options, with the reason (plaintext, no cipher, weak
   cipher, TLS without verification).
+- [Sunset changes](docs/hiddify/features/sunset.en.md): an old way of connecting is kept for
+  servers a client update broke, the app warns their users from a date, and it is removed on
+  another (REALITY without `key_share` is `auto` until 2027-03-15).
 
 ### Performance
 
