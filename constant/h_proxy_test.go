@@ -25,6 +25,7 @@ func TestH_ProxyDisplayNameHiddifyTypes(t *testing.T) {
 		TypeGooseRelay:     "GooseRelay",
 		TypeMasterDNS:      "MasterDNS",
 		TypeTrustTunnel:    "TrustTunnel",
+		TypeJuicity:        "Juicity",
 	}
 	for proxyType, expected := range cases {
 		require.Equal(t, expected, ProxyDisplayName(proxyType), proxyType)
@@ -52,6 +53,7 @@ func TestH_HiddifyTypeValues(t *testing.T) {
 		"TypeGooseRelay":      TypeGooseRelay,
 		"TypeMasterDNS":       TypeMasterDNS,
 		"TypeTrustTunnel":     TypeTrustTunnel,
+		"TypeJuicity":         TypeJuicity,
 		"TypeLegacyWireGuard": TypeLegacyWireGuard,
 	}
 	upstream := []string{

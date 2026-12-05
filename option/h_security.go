@@ -54,6 +54,13 @@ func InsecureReason(options any) string {
 		return tlsInsecureReason(o.TLS)
 	case *TrustTunnelOutboundOptions:
 		return tlsInsecureReason(o.TLS)
+	case *JuicityOutboundOptions:
+		if o.PinnedCertchainSHA256 != "" || o.TLS == nil {
+			return "" // checked by the chain hash; without a tls block it is still TLS, verified
+		}
+		tlsOptions := *o.TLS
+		tlsOptions.Enabled = true // Juicity is always TLS
+		return tlsInsecureReason(&tlsOptions)
 	case *MASQUEClientEndpointOptions:
 		return tlsInsecureReason(o.TLS)
 	case *MASQUEOutboundOptions:
