@@ -435,8 +435,7 @@ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) a
 		case *R.RuleActionResolve:
 			resolveErr := r.actionResolve(adapter.WithContext(ctx, &metadata), &metadata, action)
 			if resolveErr != nil {
-				r.logger.DebugContext(ctx, "pre-match[", currentRuleIndex, "] ", currentRule, " => ", action, ": ", resolveErr)
-				return adapter.PreMatchResult{Action: adapter.PreMatchReject}
+				r.hLogResolveFailed(ctx, &metadata, resolveErr) //H: was a reject
 			}
 		default:
 			return continueResult
@@ -692,10 +691,9 @@ match:
 				return
 			}
 		case *R.RuleActionResolve:
-			fatalErr = r.actionResolve(ctx, metadata, action)
-			if fatalErr != nil {
-				return
-			}
+			if resolveErr := r.actionResolve(ctx, metadata, action); resolveErr != nil { //H: was fatal to the connection
+				r.hLogResolveFailed(ctx, metadata, resolveErr) //H
+			} //H
 		}
 		actionType := currentRule.Action().Type()
 		if actionType == C.RuleActionTypeRoute ||
