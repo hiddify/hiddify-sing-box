@@ -66,7 +66,7 @@ func (c *Conn) Write(b []byte) (n int, err error) {
 			}
 			var splitIndexes []int
 			for i, split := range splits {
-				splitAt := rand.Intn(len(split))
+				splitAt := min(len(split)-1, 1) + rand.Intn(max(len(split)-1, 1)) //H: inside the label: a cut before it left the name whole
 				splitIndexes = append(splitIndexes, currentIndex+splitAt)
 				currentIndex += len(split)
 				if i != len(splits)-1 {
