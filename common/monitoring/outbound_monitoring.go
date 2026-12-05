@@ -83,14 +83,14 @@ type OutboundMonitoring struct {
 	ipv6Access       sync.Mutex                // H: guards ipv6
 	ipv6             map[string]*ipv6Knowledge // H: what is known of each outbound's IPv6, see h_ipv6.go
 	verifyIPv6       bool                      // H: option.MonitoringOptions.VerifyIPv6
-	measureJitter    bool                      // H: option.MonitoringOptions.MeasureJitter
+	measureJitter    atomic.Bool               // H: option.MonitoringOptions.MeasureJitter; a hot reload sets it, see h_schedule.go
 	ipv6Declared     map[string]bool           // H: option.MonitoringOptions.IPv6Declared
 	currentLinkIndex atomic.Uint32
 	access           sync.Mutex
-	idleTimeout      time.Duration
+	idleTimeout      atomic.Int64 // H: a time.Duration, see idle(); a hot reload sets it
 	lastActive       common.TypedValue[time.Time]
 	workersRunning   atomic.Bool
-	mainInterval     time.Duration
+	mainInterval     atomic.Int64 // H: a time.Duration, see interval(); a hot reload sets it
 	debounceWindow   time.Duration
 	urlTestTimeout   time.Duration
 	onDemand         []time.Duration                     // H: see option.MonitoringOptions.OnDemandTimeouts
@@ -333,7 +333,6 @@ func NewOutboundMonitoring(ctx context.Context, logger log.ContextLogger, option
 		ipInfoURL:       options.IpInfoURL,
 		ipv6:            make(map[string]*ipv6Knowledge), //H
 		verifyIPv6:      options.VerifyIPv6,              //H
-		measureJitter:   options.MeasureJitter,           //H
 		ipv6Declared:    options.IPv6Declared,            //H
 		pause:           service.FromContext[pause.Manager](ctx),
 		started:         false,
@@ -343,8 +342,6 @@ func NewOutboundMonitoring(ctx context.Context, logger log.ContextLogger, option
 
 		history: history,
 
-		mainInterval:   options.Interval.Build(),
-		idleTimeout:    options.IdleTimeout.Build(),
 		workersCount:   options.Workers,
 		urlTestTimeout: options.URLTestTimeout.Build(),
 		debounceWindow: options.DebounceWindow.Build(),
@@ -353,6 +350,7 @@ func NewOutboundMonitoring(ctx context.Context, logger log.ContextLogger, option
 		normalQueue: make(chan *testTask, 10000),
 	}
 	m.registry.Store(newMonitoringRegistry())
+	m.storeSchedule(options)                                     //H: interval, idle timeout, jitter
 	m.keepTop.options = options.KeepTop                          //H
 	m.parkLazy.Store(options.KeepTop != nil)                     //H
 	if service.FromContext[adapter.IPv6Capability](ctx) == nil { //H: what the DNS router and the route ask
@@ -407,10 +405,10 @@ func (m *OutboundMonitoring) startTimerWorkers() {
 	if !m.workersRunning.CompareAndSwap(false, true) {
 		return
 	}
-	m.mainTicker = time.NewTicker(m.mainInterval)
-	m.lastActive.Store(time.Now()) // H: the Touch that restarts the workers is activity too
+	m.mainTicker = time.NewTicker(m.interval()) //H
+	m.lastActive.Store(time.Now())              // H: the Touch that restarts the workers is activity too
 
-	m.pauseCallback = pause.RegisterTicker(m.pause, m.mainTicker, m.mainInterval, nil)
+	m.pauseCallback = pause.RegisterTicker(m.pause, m.mainTicker, m.interval(), nil) //H
 	m.schedulerWG.Add(1)
 	go m.scheduleLoop(m.mainTicker) // H: the field is cleared by stopTimerWorkers
 }
@@ -618,7 +616,7 @@ func (m *OutboundMonitoring) scheduleLoop(ticker *time.Ticker) {
 			m.schedulerWG.Done()
 			return
 		case <-ticker.C:
-			if time.Since(m.lastActive.Load()) > m.idleTimeout {
+			if time.Since(m.lastActive.Load()) > m.idle() { //H
 				m.schedulerWG.Done()
 				m.stopTimerWorkers()
 				return
@@ -775,7 +773,7 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim 
 	known := out.history
 	out.mu.Unlock()
 	his.Jitter = known.Jitter //H: until measured again below
-	if interim != nil { //H
+	if interim != nil {       //H
 		interim(his, false)
 	}
 	if m.verifyIPv6 && (known.IPv6 == nil || known.IPv6FromCache) { //H: once per run, like the IP lookup
@@ -794,7 +792,7 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim 
 			}
 		}
 	}
-	if m.measureJitter { //H
+	if m.measureJitter.Load() { //H
 		his.Jitter = m.measureJitterOf(parent, out, m.urls[idx], known.Jitter) //H
 		m.logger.Info("MONITORING jitter ", tag, ": ", his.Jitter, " ms")      //H
 	} //H
@@ -821,7 +819,7 @@ func (m *OutboundMonitoring) startCycle(periodic bool) bool { //H
 		m.logger.Info("starting regular outbound monitoring cycle")
 		m.runCycle()
 		for m.cycleAgain.Swap(false) { // periodicCycle is already false: retestAll cleared it
-			m.logger.Info("running the monitoring cycle again after a network change")
+			m.logger.Info("running the monitoring cycle again: outbounds were marked for a new test during it") //H: a network change or jitter turned on
 			m.runCycle()
 		}
 	}()
@@ -1020,7 +1018,7 @@ func (m *OutboundMonitoring) collectCycleTargets() []string {
 			state.mu.Unlock()
 			continue
 		}
-		if state.invalid || time.Since(state.history.Time) >= m.mainInterval {
+		if state.invalid || time.Since(state.history.Time) >= m.interval() { //H
 			tags = append(tags, tag)
 			delays[tag] = state.history.Delay
 		}

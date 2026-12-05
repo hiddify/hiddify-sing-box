@@ -21,8 +21,9 @@ import (
 // H: hot reload: apply new options to a running box without restarting it.
 //
 // Reloadable: outbounds, endpoints, inbounds (TUN too: closed, then opened again), DNS
-// servers/rules/final, route rules/rule_set/final and the log level. Anything else must stay the
-// same (see CheckHotReload).
+// servers/rules/final, route rules/rule_set/final, the log level, and the monitoring's keep top,
+// interval, idle timeout and jitter measuring. Anything else must stay the same (see
+// CheckHotReload).
 
 // HotReloadChanges lists the tags a hot reload touched.
 type HotReloadChanges struct {
@@ -44,13 +45,16 @@ type HotReloadResult struct {
 	RouteFinal bool
 	DNSFinal   bool
 	KeepTop    bool // the keep top options of the monitoring changed
-	LogLevel   bool // the log level changed: set on the running log, nothing rebuilt
+	// the monitoring's interval, idle timeout or jitter measuring changed: set on the running
+	// monitoring, nothing rebuilt (hiddify-app #2522: an auto select goal sets them)
+	MonitoringSchedule bool
+	LogLevel           bool // the log level changed: set on the running log, nothing rebuilt
 }
 
 // IsEmpty says that nothing has to be rebuilt; a new log level is set either way.
 func (r HotReloadResult) IsEmpty() bool {
 	return r.Outbounds.IsEmpty() && r.DNSServers.IsEmpty() && r.Inbounds.IsEmpty() &&
-		!r.RouteRules && !r.DNSRules && !r.RouteFinal && !r.DNSFinal && !r.KeepTop
+		!r.RouteRules && !r.DNSRules && !r.RouteFinal && !r.DNSFinal && !r.KeepTop && !r.MonitoringSchedule
 }
 
 // HotReload applies options to the running box without restarting it. It returns an error,
@@ -98,7 +102,7 @@ func CheckHotReload(ctx context.Context, oldOptions, newOptions option.Options) 
 	oldRest, newRest := oldOptions, newOptions
 	for _, options := range []*option.Options{&oldRest, &newRest} {
 		options.Inbounds, options.Outbounds, options.Endpoints, options.DNS, options.Route = nil, nil, nil, nil, nil
-		options.Experimental = withoutKeepTop(options.Experimental)
+		options.Experimental = withoutReloadableMonitoring(options.Experimental)
 		options.Log = withoutLevel(options.Log)
 	}
 	keys, err := changedKeys(ctx, &oldRest, &newRest)
@@ -549,6 +553,9 @@ func planHotReload(ctx context.Context, oldOptions, newOptions option.Options) (
 	if plan.result.KeepTop, err = contentChanged(ctx, keepTopOptions(oldOptions), keepTopOptions(newOptions)); err != nil {
 		return nil, err
 	}
+	if plan.result.MonitoringSchedule, err = contentChanged(ctx, monitoringSchedule(oldOptions), monitoringSchedule(newOptions)); err != nil {
+		return nil, err
+	}
 	oldLevel, err := logLevel(oldOptions.Log)
 	if err != nil {
 		return nil, E.Cause(err, "running options")
@@ -596,14 +603,30 @@ func keepTopOptions(options option.Options) *option.KeepTopOptions {
 	return options.Experimental.Monitoring.KeepTop
 }
 
-// withoutKeepTop is experimental without the keep top options, for comparing the rest.
-func withoutKeepTop(experimental *option.ExperimentalOptions) *option.ExperimentalOptions {
-	if experimental == nil || experimental.Monitoring == nil || experimental.Monitoring.KeepTop == nil {
+// monitoringSchedule is what of the monitoring options SetSchedule applies: the interval, the
+// idle timeout and jitter measuring.
+func monitoringSchedule(options option.Options) option.MonitoringOptions {
+	if options.Experimental == nil || options.Experimental.Monitoring == nil {
+		return option.MonitoringOptions{}
+	}
+	monitoringOptions := options.Experimental.Monitoring
+	return option.MonitoringOptions{
+		Interval:      monitoringOptions.Interval,
+		IdleTimeout:   monitoringOptions.IdleTimeout,
+		MeasureJitter: monitoringOptions.MeasureJitter,
+	}
+}
+
+// withoutReloadableMonitoring is experimental without the monitoring options a hot reload can
+// change (keep top, the schedule), for comparing the rest.
+func withoutReloadableMonitoring(experimental *option.ExperimentalOptions) *option.ExperimentalOptions {
+	if experimental == nil || experimental.Monitoring == nil {
 		return experimental
 	}
 	rest := *experimental
 	monitoringRest := *experimental.Monitoring
 	monitoringRest.KeepTop = nil
+	monitoringRest.Interval, monitoringRest.IdleTimeout, monitoringRest.MeasureJitter = 0, 0, false
 	rest.Monitoring = &monitoringRest
 	return &rest
 }
@@ -708,6 +731,11 @@ func (s *Box) applyHotReload(ctx context.Context, plan *hotReloadPlan) error {
 			if err := monitor.Reload(); err != nil {
 				return E.Cause(err, "reload outbound monitoring")
 			}
+		}
+	}
+	if plan.result.MonitoringSchedule {
+		if monitor := monitoring.Get(s.ctx); monitor != nil {
+			monitor.SetSchedule(monitoringSchedule(plan.newOptions))
 		}
 	}
 	if plan.result.KeepTop {
