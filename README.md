@@ -97,6 +97,9 @@ its changes small and close to upstream so it can follow every sing-box release.
 - [Sunset changes](docs/hiddify/features/sunset.en.md): an old way of connecting is kept for
   servers a client update broke, the app warns their users from a date, and it is removed on
   another (REALITY without `key_share` is `auto` until 2027-03-15).
+- [Sensitive fields](docs/hiddify/features/sensitive-fields.en.md): the schema marks options that
+  hold an address, credential, key or certificate with `x-sensitive`, for field-by-field config
+  encryption.
 
 ### Performance
 

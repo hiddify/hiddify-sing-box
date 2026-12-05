@@ -371,6 +371,10 @@ do about it. Items marked **Required** break or misbehave until they are handled
   is not registered again.
 - **Schema.** `docs/schema.json` is generated again (`make schema`) and now covers the Hiddify
   options. Editors or validators that use it should take the new file.
+- **Sensitive fields.** Properties that hold an address, credential, key or certificate carry
+  `x-sensitive: true` in the schema ([Sensitive fields](features/sensitive-fields.en.md)).
+  hiddify-core encrypts these values as `"enc:..."` strings in a field-encrypted config; an
+  editor shows such a value as locked and lets the user replace it, never decode it.
 
 ## Security
 
