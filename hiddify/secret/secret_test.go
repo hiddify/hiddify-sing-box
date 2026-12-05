@@ -1,80 +1,156 @@
 package secret
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
-	"encoding/base64"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
-func newTestKey(t *testing.T) string {
+func withTestKey(t *testing.T) {
 	t.Helper()
-	key := make([]byte, 32)
-	_, err := rand.Read(key)
+	priv, pub, err := GenerateKeyPair()
 	require.NoError(t, err)
-	return base64.StdEncoding.EncodeToString(key)
+	t.Cleanup(SetPrivateKeyForTest(priv, pub))
 }
 
-func TestEncryptDecryptRoundTrip(t *testing.T) {
-	key := newTestKey(t)
-	encrypted, err := Encrypt(key, []byte(`{"SponsorId":"X"}`))
+func TestH_SealOpenRoundTrip(t *testing.T) {
+	withTestKey(t)
+	sealed, err := Seal("", "", []byte(`{"SponsorId":"X"}`))
 	require.NoError(t, err)
-	require.False(t, strings.HasPrefix(encrypted, marker), "the marker must not be visible")
-	_, err = base64.StdEncoding.DecodeString(encrypted)
-	require.NoError(t, err, "encrypted values are plain base64")
+	require.True(t, strings.HasPrefix(sealed, FullPrefix))
+	require.NotContains(t, sealed, "SponsorId")
 
-	plaintext, ok := TryDecryptWithKey(key, encrypted)
+	plain, ok := TryDecrypt(sealed)
 	require.True(t, ok)
-	require.Equal(t, `{"SponsorId":"X"}`, string(plaintext))
+	require.Equal(t, `{"SponsorId":"X"}`, string(plain))
 
-	again, err := Encrypt(key, []byte(`{"SponsorId":"X"}`))
+	again, err := Seal("", "", []byte(`{"SponsorId":"X"}`))
 	require.NoError(t, err)
-	require.NotEqual(t, encrypted, again, "a fresh nonce is used per encryption")
+	require.NotEqual(t, sealed, again, "a fresh key and nonce per seal")
 }
 
-func TestTryDecryptTreatsOtherValuesAsNotEncrypted(t *testing.T) {
-	key := newTestKey(t)
-	encrypted, err := Encrypt(key, []byte("data"))
+func TestH_SealWithPassword(t *testing.T) {
+	withTestKey(t)
+	sealed, err := Seal("", "pw", []byte("data"))
 	require.NoError(t, err)
+	plain, err := Open(sealed, "")
+	require.NoError(t, err, "the app key opens it")
+	require.Equal(t, "data", string(plain))
+	plain, err = Open(sealed, "pw")
+	require.NoError(t, err, "the password opens it")
+	require.Equal(t, "data", string(plain))
+	_, err = Open(sealed, "no")
+	require.ErrorIs(t, err, ErrWrongPassword)
 
+	noSlot, err := Seal("", "", []byte("data"))
+	require.NoError(t, err)
+	_, err = Open(noSlot, "pw")
+	require.ErrorIs(t, err, ErrWrongPassword, "no password slot: nothing reveals it")
+}
+
+func TestH_LegacyPrefixStillOpens(t *testing.T) {
+	withTestKey(t)
+	sealed, err := Seal("", "", []byte("data"))
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(sealed, "henc://"))
+	rest, ok := CutPrefix(sealed)
+	require.True(t, ok)
+	plain, err := Open(LegacyPrefix+rest, "")
+	require.NoError(t, err)
+	require.Equal(t, "data", string(plain))
+	require.True(t, IsSealed(LegacyPrefix+rest))
+}
+
+func TestH_TryDecryptTreatsOtherValuesAsNotEncrypted(t *testing.T) {
+	withTestKey(t)
+	_, otherPub, err := GenerateKeyPair()
+	require.NoError(t, err)
+	forOther, err := Seal(otherPub, "", []byte("data"))
+	require.NoError(t, err)
 	for name, value := range map[string]string{
-		"plain base64": base64.StdEncoding.EncodeToString([]byte(`{"SponsorId":"X"}`)),
-		"not base64":   "not base64!",
-		"too short":    "AAAA",
-		"no marker":    sealWithoutMarker(t, key, []byte("data")),
-		"other key's":  mustEncrypt(t, newTestKey(t), []byte("data")),
-		"empty":        "",
+		"plain base64":    "eyJTcG9uc29ySWQiOiJYIn0=",
+		"not base64":      FullPrefix + "not base64!",
+		"too short":       FullPrefix + "AAAA",
+		"another key's":   forOther,
+		"empty":           "",
+		"prefix only":     FullPrefix,
+		"plain JSON text": `{"a":1}`,
 	} {
-		_, ok := TryDecryptWithKey(key, value)
+		_, ok := TryDecrypt(value)
 		require.False(t, ok, name)
 	}
-	_, ok := TryDecryptWithKey("", encrypted)
-	require.False(t, ok, "a build without the key cannot decrypt")
 
-	_, err = Encrypt(base64.StdEncoding.EncodeToString([]byte("short")), []byte("data"))
-	require.ErrorContains(t, err, "32 bytes")
+	sealed, err := Seal("", "", []byte("data"))
+	require.NoError(t, err)
+	restore := SetPrivateKeyForTest("", PublicKey)
+	defer restore()
+	require.False(t, CanOpen())
+	_, ok := TryDecrypt(sealed)
+	require.False(t, ok, "a build without the private key cannot open it")
 }
 
-func mustEncrypt(t *testing.T, key string, plaintext []byte) string {
-	t.Helper()
-	encrypted, err := Encrypt(key, plaintext)
+func TestH_PublicKeyFollowsPrivateKey(t *testing.T) {
+	priv, pub, err := GenerateKeyPair()
 	require.NoError(t, err)
-	return encrypted
+	restore := SetPrivateKeyForTest(priv, officialPublicKey)
+	defer restore()
+	PublicKey = officialPublicKey
+	if k, err := appPrivateKey(); err == nil && k != nil {
+		require.Equal(t, pub, Encode(k.PublicKey().Bytes()))
+	}
 }
 
-// a value that decrypts with the right key but lacks the marker is not treated as encrypted
-func sealWithoutMarker(t *testing.T, encodedKey string, plaintext []byte) string {
-	t.Helper()
-	key, err := DecodeKey(encodedKey)
+func TestH_EnvelopeNeedsKeyAndPassword(t *testing.T) {
+	withTestKey(t)
+	for _, content := range []string{`{"outbounds":[]}`, "https://example.com/sub"} {
+		env, err := SealEnvelope("", "open me", []byte(content))
+		require.NoError(t, err)
+		require.True(t, IsEnvelope(env))
+		require.False(t, strings.HasPrefix(env, FullPrefix), "an envelope has no prefix")
+		require.True(t, IsEnvelope(FullPrefix+env), "a prefix in front is still read")
+		require.False(t, IsEnvelope("henc://AQ"))
+		require.True(t, IsEnvelope(LegacyPrefix+env), "the earlier prefix is still read")
+		withPrefix, err := OpenEnvelope(FullPrefix+env, "open me")
+		require.NoError(t, err)
+		require.Equal(t, content, string(withPrefix))
+		sealed, err := Seal("", "", []byte(content))
+		require.NoError(t, err)
+		require.False(t, IsEnvelope(sealed), "a sealed config is not an envelope")
+		plain, err := OpenEnvelope(env, "open me")
+		require.NoError(t, err)
+		require.Equal(t, content, string(plain))
+		_, err = OpenEnvelope(env, "wrong")
+		require.ErrorIs(t, err, ErrNeedOpeningPassword)
+		_, err = OpenEnvelope(env, "")
+		require.ErrorIs(t, err, ErrNeedOpeningPassword)
+		_, err = Open(env, "")
+		require.ErrorIs(t, err, ErrNeedOpeningPassword, "the app key alone does not open it")
+	}
+
+	sealed, err := Seal("", "", []byte(`{"outbounds":[{"type":"vless","server":"1.2.3.4"}]}`))
 	require.NoError(t, err)
-	block, err := aes.NewCipher(key)
+	env, err := SealEnvelope("", "pw", []byte(sealed+"\n"))
 	require.NoError(t, err)
-	gcm, err := cipher.NewGCM(block)
+	require.Less(t, len(env), len(sealed)+92, "a sealed text inside is carried as bytes")
+	plain, err := OpenEnvelope(env, "pw")
 	require.NoError(t, err)
-	nonce := make([]byte, gcm.NonceSize())
-	return base64.StdEncoding.EncodeToString(gcm.Seal(nonce, nonce, plaintext, nil))
+	require.Equal(t, sealed, string(plain))
+
+	open, err := SealEnvelope("", "", []byte("x"))
+	require.NoError(t, err)
+	require.False(t, EnvelopeNeedsPassword(open))
+	require.True(t, EnvelopeNeedsPassword(env))
+	plain, err = OpenEnvelope(open, "ignored")
+	require.NoError(t, err, "no opening password: the app key alone opens it")
+	require.Equal(t, "x", string(plain))
+	_, err = Open(open, "")
+	require.ErrorIs(t, err, ErrNeedOpeningPassword, "Open does not release an envelope")
+
+	_, otherPub, err := GenerateKeyPair()
+	require.NoError(t, err)
+	forOther, err := SealEnvelope(otherPub, "pw", []byte("x"))
+	require.NoError(t, err)
+	_, err = OpenEnvelope(forOther, "pw")
+	require.Error(t, err, "another app key cannot open it, even with the password")
 }

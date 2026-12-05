@@ -227,25 +227,25 @@ func TestH_PsiphonBuildConfigBase64Variants(t *testing.T) {
 }
 
 // embedded config and key are package-level build-time values: these tests must not run in parallel
-func hWithEmbedded(t *testing.T, key, config string) {
-	oldKey, oldConfig := secret.Key, embeddedHiddifyConfig
-	secret.Key, embeddedHiddifyConfig = key, config
-	t.Cleanup(func() { secret.Key, embeddedHiddifyConfig = oldKey, oldConfig })
+func hWithEmbedded(t *testing.T, private, public, config string) {
+	restore := secret.SetPrivateKeyForTest(private, public)
+	oldConfig := embeddedHiddifyConfig
+	embeddedHiddifyConfig = config
+	t.Cleanup(func() { restore(); embeddedHiddifyConfig = oldConfig })
 }
 
-func hTestKey(t *testing.T) string {
+func hTestKeyPair(t *testing.T) (string, string) {
 	t.Helper()
-	key := make([]byte, 32)
-	for i := range key {
-		key[i] = byte(i + 1)
-	}
-	return base64.StdEncoding.EncodeToString(key)
+	private, public, err := secret.GenerateKeyPair()
+	require.NoError(t, err)
+	return private, public
 }
 
 func TestH_PsiphonEncryptedConfig(t *testing.T) {
-	key := hTestKey(t)
-	hWithEmbedded(t, key, "")
-	encrypted, err := secret.Encrypt(key, []byte(hTestPartnerConfig))
+	private, public := hTestKeyPair(t)
+	hWithEmbedded(t, private, public, "")
+	// anyone can encrypt a config for the app with its public key
+	encrypted, err := secret.Seal(public, "", []byte(hTestPartnerConfig))
 	require.NoError(t, err)
 
 	config, err := buildConfig(option.PsiphonOutboundOptions{Config: encrypted}, defaultEstablishTunnelTimeout, "psiphon")
@@ -255,10 +255,10 @@ func TestH_PsiphonEncryptedConfig(t *testing.T) {
 }
 
 func TestH_PsiphonHiddifyConfig(t *testing.T) {
-	key := hTestKey(t)
-	encrypted, err := secret.Encrypt(key, []byte(hTestPartnerConfig))
+	private, public := hTestKeyPair(t)
+	encrypted, err := secret.Seal(public, "", []byte(hTestPartnerConfig))
 	require.NoError(t, err)
-	hWithEmbedded(t, key, encrypted)
+	hWithEmbedded(t, private, public, encrypted)
 
 	config, err := buildConfig(option.PsiphonOutboundOptions{Config: "hiddify", EgressRegion: "DE"}, defaultEstablishTunnelTimeout, "psiphon")
 	require.NoError(t, err)
@@ -267,20 +267,22 @@ func TestH_PsiphonHiddifyConfig(t *testing.T) {
 }
 
 func TestH_PsiphonHiddifyConfigNotEmbedded(t *testing.T) {
-	hWithEmbedded(t, "", "")
+	_, public := hTestKeyPair(t)
+	hWithEmbedded(t, "", public, "")
 	config, err := buildConfig(option.PsiphonOutboundOptions{Config: "hiddify"}, defaultEstablishTunnelTimeout, "psiphon")
 	require.NoError(t, err, "builds without the secret fall back to the defaults")
 	require.Equal(t, defaultSponsorID, config.SponsorId)
 }
 
 func TestH_PsiphonEncryptedConfigWrongKey(t *testing.T) {
-	encrypted, err := secret.Encrypt(hTestKey(t), []byte(hTestPartnerConfig))
+	_, otherPublic := hTestKeyPair(t)
+	encrypted, err := secret.Seal(otherPublic, "", []byte(hTestPartnerConfig))
 	require.NoError(t, err)
-	other := make([]byte, 32)
-	hWithEmbedded(t, base64.StdEncoding.EncodeToString(other), "")
-	// not decryptable with this build's key: treated as plain base64, which is not a JSON config
+	private, public := hTestKeyPair(t)
+	hWithEmbedded(t, private, public, "")
+	// encrypted for another key: an error that says so, not a base64 parse error
 	_, err = buildConfig(option.PsiphonOutboundOptions{Config: encrypted}, defaultEstablishTunnelTimeout, "psiphon")
-	require.ErrorContains(t, err, "parse psiphon config")
+	require.ErrorIs(t, err, secret.ErrNoPrivateKey)
 }
 
 func TestH_PsiphonInstanceDirectory(t *testing.T) {

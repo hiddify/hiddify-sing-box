@@ -259,14 +259,14 @@ func (h *Outbound) Close() error {
 	return nil
 }
 
-// embeddedHiddifyConfig is the app's Psiphon config, encrypted at build time from the
-// CI secret PSIPHON_CONFIG; outbounds use it with config "hiddify".
+// embeddedHiddifyConfig is the app's Psiphon config, the CI secret PSIPHON_CONFIG sealed at build
+// time for the app public key (hiddify/secret); outbounds use it with config "hiddify".
 var embeddedHiddifyConfig string
 
 const hiddifyConfigName = "hiddify"
 
 // resolveConfig returns the Psiphon config JSON for options.Config: "hiddify" (the embedded app
-// config), a value encrypted with the build-time key, or plain base64. "{}" means use the defaults.
+// config), a "henc://" value sealed for the app key, or plain base64. "{}" means use the defaults.
 func resolveConfig(value string) ([]byte, error) {
 	value = strings.TrimSpace(value)
 	if value == hiddifyConfigName {
@@ -275,10 +275,14 @@ func resolveConfig(value string) ([]byte, error) {
 	if value == "" {
 		return []byte("{}"), nil
 	}
-	if plaintext, ok := secret.TryDecrypt(value); ok {
+	if secret.IsSealed(value) {
+		plaintext, err := secret.Open(value, "")
+		if err != nil {
+			return nil, E.Cause(err, "open encrypted psiphon config")
+		}
 		return plaintext, nil
 	}
-	return decodeBase64Config(value) // not encrypted with this build's key
+	return decodeBase64Config(value)
 
 }
 
