@@ -89,6 +89,19 @@ func (p *Psiphon) Dial(address string, conn net.Conn) (net.Conn, error) {
 	return tunneled, err
 }
 
+// DialUDP opens a UDP flow to address, an IP address and port, over the tunnel's udpgw channel.
+func (p *Psiphon) DialUDP(address string) (net.Conn, error) { //H
+	ctl := p.controller.Load()
+	if ctl == nil {
+		return nil, errors.New("controller not initialized")
+	}
+	tunneled, err := ctl.DialUDP(address)
+	if err != nil && strings.Contains(err.Error(), noActiveTunnels) {
+		p.setConnected(false)
+	}
+	return tunneled, err
+}
+
 // noActiveTunnels is the controller's dial error while no tunnel is up.
 const noActiveTunnels = "no active tunnels"
 

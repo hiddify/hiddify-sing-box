@@ -20,6 +20,7 @@ import (
 	"github.com/sagernet/sing-box/hiddify/secret"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common/bufio" //H
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
@@ -110,7 +111,7 @@ func NewOutbound(ctx context.Context, _ adapter.Router, logger log.ContextLogger
 	}
 	outbound := &Outbound{
 		cancel:      cancel,
-		Adapter:     outbound.NewAdapterWithDialerOptions(C.TypePsiphon, tag, []string{N.NetworkTCP}, options.DialerOptions),
+		Adapter:     outbound.NewAdapterWithDialerOptions(C.TypePsiphon, tag, []string{N.NetworkTCP, N.NetworkUDP}, options.DialerOptions), //H: UDP over udpgw, see h_udp.go
 		dialer:      outboundDialer,
 		psiphon:     psiphon,
 		logger:      logger,
@@ -188,7 +189,7 @@ func (h *Outbound) DialContext(ctx context.Context, network string, destination 
 		// 	return nil, E.New("psiphon tunnel is not established")
 		// }
 	case N.NetworkUDP:
-		return nil, E.New("UDP is not supported by psiphon outbound")
+		return h.dialUDP(ctx, destination) //H: see h_udp.go
 	default:
 		return nil, E.Extend(N.ErrUnknownNetwork, network)
 	}
@@ -236,7 +237,14 @@ func (h *Outbound) DialContext(ctx context.Context, network string, destination 
 
 }
 func (h *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
-	return nil, E.New("UDP is not supported by psiphon outbound")
+	packetConn, destinationAddress, err := h.ListenPacketWithDestination(ctx, destination) //H: see h_udp.go
+	if err != nil {                                                                        //H
+		return nil, err //H
+	} //H
+	if destinationAddress.IsValid() && destination != M.SocksaddrFrom(destinationAddress, destination.Port) { //H
+		return bufio.NewNATPacketConn(bufio.NewPacketConn(packetConn), M.SocksaddrFrom(destinationAddress, destination.Port), destination), nil //H
+	} //H
+	return packetConn, nil //H
 }
 
 func (h *Outbound) Close() error {

@@ -111,8 +111,17 @@ server it knows is blocked and it cannot fetch a new list.
   downloads in `data_directory/<tag>`; what an earlier version kept in `data_directory` itself is
   moved there. The tunnel core reports its state without saying which outbound it is about, so
   next to other Psiphon outbounds each one checks its own tunnel before it shows as connected.
-- Each TCP connection is opened through the Psiphon tunnel to its real destination. UDP is not
-  supported.
+- Each TCP connection is opened through the Psiphon tunnel to its real destination.
+- UDP goes through the tunnel's udpgw channel, the one Psiphon's own VPN apps use: the Psiphon
+  server takes it in and sends each datagram from its own UDP socket. All UDP of a tunnel shares
+  one channel inside the tunnel's TCP connection, so voice and video calls and games work, with
+  more delay and loss handled by TCP instead of the app. A destination given as a domain is
+  resolved first, as udpgw carries only IP addresses; DNS on port 53 is answered by the Psiphon
+  server's resolver. A Psiphon server can refuse some UDP ports by its traffic rules, and keeps
+  at most 32 UDP flows per client, dropping one after 30 seconds idle. The udpgw client is in the
+  tunnel core fork, not in upstream Psiphon.
+- QUIC (UDP port 443) is refused, as before: over udpgw it is slower than the TCP the browser
+  then uses, through the same tunnel.
 
 ## Configuration
 

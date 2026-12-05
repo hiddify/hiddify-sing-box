@@ -255,7 +255,9 @@ do about it. Items marked **Required** break or misbehave until they are handled
   security hop) it does not, and tries the TCP protocols with tactics off, so the app sets
   nothing for either. `scanner.enabled` overrides both. Its scores are in the shared scan store
   (see below). The default `client_platform` is now `<system>_hiddify` and
-  `establish_tunnel_timeout` 3 minutes.
+  `establish_tunnel_timeout` 3 minutes. The outbound carries UDP (except QUIC) over the fork's
+  udpgw client (`Controller.DialUDP`), which upstream Psiphon does not have: going back to the
+  upstream core needs that client kept here.
 - **Deep search: ask the user.** WARP (over WireGuard, AmneziaWG or MASQUE) and the unblocker's Psiphon
   implement `adapter.DeepSearcher`: when their search finds nothing within `search_timeout`
   (1 minute), `DeepSearchAvailable()` is true, and hiddify-core sends it as
