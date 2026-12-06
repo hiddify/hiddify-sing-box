@@ -99,7 +99,7 @@ func (c *DefaultDialerClient) OpenStream(ctx context.Context, url string, sessio
 	go func() {
 		resp, err := c.client.Do(req)
 		if err != nil {
-			if !uploadOnly { // stream-down is enough
+			if !uploadOnly && requestCtx.Err() == nil { // stream-down is enough //H: a request its own stream cancelled (Close) says nothing about the connection
 				c.closed.Store(true) //H
 			}
 			doErr.Store(&err) //H: published before gotConn is closed
@@ -276,7 +276,8 @@ func (c *DefaultDialerClient) PostPacket(ctx context.Context, url string, sessio
 // WaitReadCloser is the download stream of OpenStream: reads wait until the response arrives
 // (Set) or the stream is closed. Set runs on the request goroutine, so the reader is guarded.
 // Its lifetime ends with Close, which also cancels the request (cancel), never with the dial
-// context: a multiplexer cancels that one as soon as the dial returns.
+// context: a multiplexer cancels that one as soon as the dial returns. A request ended by that
+// cancel does not mark the client closed: only a request that failed by itself does. //H
 type WaitReadCloser struct {
 	cancel context.CancelFunc //H
 	Wait   chan struct{}
