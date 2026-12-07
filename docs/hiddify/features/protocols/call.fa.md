@@ -107,12 +107,13 @@ included in this build, rebuild with -tags with_call» متوقف می‌شود.
 
 | فیلد | نوع | پیش‌فرض | معنی |
 |---|---|---|---|
-| `platform` | string | ندارد، الزامی | سرویس: `vk`، `telemost`، `dion`، `wbstream` یا `bitrix`. از روی لینک حدس زده نمی‌شود. |
+| `platform` | string | ندارد، الزامی | سرویس: `vk`، `telemost`، `dion`، `wbstream`، `bitrix`، `soroush` یا `bale`. از روی لینک حدس زده نمی‌شود. |
 | `join_link` | string | `""` | تماسی که باید به آن پیوست. در outbound الزامی است. در inbound اگر خالی بماند، تماس تازه‌ای ساخته می‌شود و لینکش را از لاگ بردارید. |
-| `mode` | string | پایین‌تر را ببینید | روش حمل داده، فقط برای `wbstream` و `bitrix`: `dc` (data channel) یا `video`. هر دو طرف باید یک حالت داشته باشند. |
-| `cookies` | فهرستی از `{name, value}` | `[]` | فقط inbound. کوکی‌های نشست واردشدهٔ شما روی سرویس. |
-| `email` | string | `""` | inbound، فقط `dion`. همراه `password`، برای ورود بدون کوکی، یا ورود دوباره وقتی کوکی refresh نیست یا منقضی شده است. |
-| `password` | string | `""` | inbound، فقط `dion`. همراه `email`. |
+| `mode` | string | پایین‌تر را ببینید | روش حمل داده، برای `wbstream`، `bitrix`، `soroush` و `bale`: `dc` (data channel) یا `video`. هر دو طرف باید یک حالت داشته باشند. |
+| `cookies` | فهرستی از `{name, value}` | `[]` | کوکی‌های نشست واردشدهٔ شما روی سرویس. |
+| `session` | string | `""` | توکن نشست تولیدشده توسط دستور `sing-box tools call-auth` برای `soroush` (`splus1:...`). در `bale` اختیاری است و پیوستن به لینک بدون آن هم کار می‌کند. |
+| `email` | string | `""` | همراه `password`، برای ورود بدون کوکی، یا ورود دوباره وقتی کوکی refresh نیست یا منقضی شده است (`dion` فقط در inbound). |
+| `password` | string | `""` | همراه `email` (`dion`). |
 | `read_buffer` | number | `32768` | اندازهٔ بافر خواندن برای تونل‌های data channel، به بایت. |
 
 فیلدهای معمول dial (`detour`، `bind_interface` و بقیه) هم کار می‌کنند. تونل از آن‌ها برای رسیدن
@@ -127,8 +128,10 @@ included in this build, rebuild with -tags with_call» متوقف می‌شود.
 | `dion` | Dion | بله | `https://dion.vc/event/<slug>`، `dion://<slug>` یا خود slug. | استفاده نمی‌شود، ویدیو |
 | `wbstream` | WB Stream | بله | `https://stream.wb.ru/room/<id>`، `wbstream://<id>` یا خود id. | `dc` (پیش‌فرض) یا `video` |
 | `bitrix` | Bitrix24 | **خیر** | `https://<portal>/video/<alias>` | `video` (پیش‌فرض) یا `dc` |
+| `soroush` | سروش پلاس | بله | لینک جلسهٔ سروش: `https://splus.ir/meet/<slug>`، `soroush://<slug>` یا خود slug. | `dc` (پیش‌فرض) یا `video` |
+| `bale` | بله | بله | لینک تماس بله: `https://meet.bale.ai/i/<code>`، `bale://<code>` یا خود code. | `dc` (پیش‌فرض) یا `video` |
 
-### کوکی‌ها
+### کوکی‌ها و ثبت‌نام (`session`)
 
 `cookies` یک فهرست JSON از شیءهای `{"name": …, "value": …}` است، همان قالبی که افزونه‌های
 خروجی‌گرفتن کوکی در مرورگر می‌سازند. فیلدهای دیگر این شیءها نادیده گرفته می‌شوند و مدخل‌های بی‌نام
@@ -142,6 +145,14 @@ included in this build, rebuild with -tags with_call» متوقف می‌شود.
   `password` فهرست می‌تواند خالی باشد. بدون آن‌ها نباید خالی باشد.
 - `wbstream`: باید `__wb_device_id` را داشته باشد. از بقیه فقط `wbx-refresh`، `x_wbaas_token`،
   `_wbauid` و `wbx-validation-key` فرستاده می‌شوند.
+- `soroush`: از MTProto روی WebSocket (`wss://im-server.splus.ir:443/apiws`) و LiveKit استفاده می‌کند.
+  برای ورود یا ثبت‌نام با شماره موبایل و کد پیامکی، دستور `sing-box tools call-auth -p soroush` را
+  اجرا کنید و رشتهٔ `splus1:...` را در فیلد `session` (یا کوکی `splus_session`) قرار دهید.
+- `bale`: تماس‌های Meet بله روی WebSocket (`wss://meet.bale.ai/ws`) با پروتکل mkproto اپ وب و LiveKit
+  اجرا می‌شوند. پیوستن به لینک هیچ حسابی نمی‌خواهد: طرف joiner یک توکن مهمان از
+  `https://meet.bale.ai/token` می‌گیرد و به تماس وارد می‌شود. برای ساختن لینک، آن را یک بار در خود
+  اپ بله بسازید و در `join_link` بگذارید؛ توکن نشست (`session` از `sing-box tools call-auth -p bale`)
+  اختیاری است.
 
 کوکی‌ها و رمز عبور به اندازهٔ ورود به حسابتان قدرت دارند. هر کسی که کانفیگ شما را بخواند می‌تواند
 از حسابتان استفاده کند.
@@ -159,6 +170,10 @@ included in this build, rebuild with -tags with_call» متوقف می‌شود.
 - در `vk`، لاگ توکن پیوستن به تماس را، که بخشی از کلید تونل است، نشان نمی‌دهد.
 - وقتی طرف سرور تماس تازه می‌سازد، لینک در هر بار اتصال عوض می‌شود. برای ثابت ماندن لینک،
   `join_link` را در inbound تنظیم کنید.
+- در `soroush`، هر دو طرف (inbound و outbound) به `session` نیاز دارند که از طریق ثبت‌نام/ورود
+  با شماره موبایل و کد پیامکی (`sing-box tools call-auth -p soroush`) ساخته می‌شود.
+  در `bale` هیچ طرفی به `session` نیاز ندارد؛ هر دو طرف به‌عنوان مهمان به لینک تماس وارد می‌شوند و
+  رسانه و داده از طریق LiveKit (در حالت `dc` یا `video`) منتقل می‌شود.
 
 ## محدودیت‌های شناخته‌شده
 

@@ -5,12 +5,19 @@ import (
 )
 
 type DataPacketWrapper struct {
-	inner datachannel.ReadWriteCloser
-	kind  int
+	inner    datachannel.ReadWriteCloser
+	kind     int
+	identity string // sender identity stamped into each packet (Hiddify)
 }
 
 func NewDataPacketWrapper(inner datachannel.ReadWriteCloser, kind int) *DataPacketWrapper {
 	return &DataPacketWrapper{inner: inner, kind: kind}
+}
+
+// NewDataPacketWrapperWithIdentity stamps the sender identity, which the Bale
+// LiveKit SFU requires on user packets. (Hiddify)
+func NewDataPacketWrapperWithIdentity(inner datachannel.ReadWriteCloser, kind int, identity string) *DataPacketWrapper {
+	return &DataPacketWrapper{inner: inner, kind: kind, identity: identity}
 }
 
 func (w *DataPacketWrapper) ReadDataChannel(p []byte) (int, bool, error) {
@@ -33,7 +40,7 @@ func (w *DataPacketWrapper) ReadDataChannel(p []byte) (int, bool, error) {
 }
 
 func (w *DataPacketWrapper) WriteDataChannel(p []byte, isString bool) (int, error) {
-	wire := EncodeDataPacketUser(p, w.kind)
+	wire := EncodeDataPacketUserFrom(p, w.kind, w.identity)
 	if _, err := w.inner.WriteDataChannel(wire, isString); err != nil {
 		return 0, err
 	}
