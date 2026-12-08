@@ -2,12 +2,18 @@ package psiphon
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"runtime"
+	"slices"
 
 	"github.com/Psiphon-Labs/psiphon-tunnel-core/psiphon"
+	"github.com/Psiphon-Labs/psiphon-tunnel-core/psiphon/common/parameters"
+	"github.com/Psiphon-Labs/psiphon-tunnel-core/psiphon/common/protocol"
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/hiddify/edgescan"
+	"github.com/sagernet/sing-box/hiddify/rating"
 	"github.com/sagernet/sing-box/option"
 )
 
@@ -106,32 +112,114 @@ func (h *Outbound) scanEdges() {
 	}
 	h.scanner.beginAttempt()
 	network, results, err := h.scanner.Scan()
+	h.useScan(network, results, err)
+}
+
+// useScan sets the tunnel core's next attempt from a scan: its network, the CDN routes that
+// answered, and the protocols it tries first.
+func (h *Outbound) useScan(network edgescan.NetworkInfo, results []edgescan.Result, err error) {
+	config := h.psiphon.config
 	if !h.fixedNetworkID && network.Name != "" {
-		h.psiphon.config.NetworkID = network.Name
+		config.NetworkID = network.Name
 	}
-	// the protocols that came up on this network first, the others after them
-	if first := h.scanner.firstProtocols(network.Name, h.psiphon.config.LimitTunnelProtocols); len(first) > 0 {
-		h.psiphon.config.InitialLimitTunnelProtocols = first
-		h.psiphon.config.InitialLimitTunnelProtocolsCandidateCount = preferredCandidates
-	} else {
-		h.psiphon.config.InitialLimitTunnelProtocols = nil
-		h.psiphon.config.InitialLimitTunnelProtocolsCandidateCount = 0
-	}
+	var overrides parameters.FrontedMeekDialOverrideSpecs
 	if err != nil {
 		h.logger.Warn(scannerName, ": ", err, "; Psiphon scans the built-in edges itself")
-		h.psiphon.config.FrontedMeekDialOverrides = nil
-		h.psiphon.config.FrontedMeekCDNScanUseBuiltInSpec = true
-		return
+	} else {
+		overrides = frontingOverrides(results, h.scanner.candidates(), h.scanner.setOf)
+		h.logger.Info(scannerName, ": ", len(results), " edges answered, best ", results[0].Target, " in ", results[0].RTT, ", ", len(overrides), " CDN routes for Psiphon")
 	}
-	overrides := frontingOverrides(results, h.scanner.candidates(), h.scanner.setOf)
-	h.logger.Info(scannerName, ": ", len(results), " edges answered, best ", results[0].Target, " in ", results[0].RTT, ", ", len(overrides), " CDN routes for Psiphon")
-	h.psiphon.config.FrontedMeekDialOverrides = overrides
+	config.FrontedMeekDialOverrides = overrides
 	// The core numbers its CDN candidates across all its servers: with its own scan on, an
 	// override is only tried by the first few dials, whatever server they are for, and the rest
 	// go to the scan, which pairs every edge with every server. With it off, each server of a CDN
 	// that answered cycles through that CDN's edges, and the scanner, round after round, does the
 	// searching. Without an override, the core scans by itself.
-	h.psiphon.config.FrontedMeekCDNScanUseBuiltInSpec = len(overrides) == 0
+	config.FrontedMeekCDNScanUseBuiltInSpec = len(overrides) == 0
+	// The protocols tried first are drawn from all of them by their rating on this network. The
+	// CDN routes that answered rate the protocol that dials over them, the way the scan reached
+	// them, until it is rated itself: the core uses the routes for its CDN protocols alone, and
+	// left to draw from all its protocols, it gives nearly every candidate to direct dials, which
+	// a network that lets only the CDN through drops, one timeout after another, until the
+	// search ends (#2703: 0 of 958 dials over the 3 routes).
+	var routed []string
+	if len(overrides) > 0 {
+		routed = cdnRouteProtocols(config.LimitTunnelProtocols)
+	}
+	first := h.scanner.firstProtocols(network.Name, dialableProtocols(config), func(tunnelProtocol string) rating.Score {
+		if slices.Contains(routed, tunnelProtocol) {
+			return cdnRoutePrior
+		}
+		return 0
+	})
+	// In its aggressive mode (a deep search, see limitSearch) the core draws the protocols of
+	// every candidate from the first ones, for the whole attempt and not for its first
+	// candidates: the others would never be dialed. It tries every protocol of each server
+	// there anyway, so none are first.
+	if config.AggressiveEstablishment {
+		first = nil
+	}
+	if len(first) > 0 {
+		config.InitialLimitTunnelProtocols = first
+		config.InitialLimitTunnelProtocolsCandidateCount = preferredCandidates
+	} else {
+		config.InitialLimitTunnelProtocols = nil
+		config.InitialLimitTunnelProtocolsCandidateCount = 0
+	}
+	h.scanner.attemptFirst(network.Name, first)
+}
+
+// cdnRoutePrior is the rating the scanner's CDN routes give the protocol that dials over them,
+// until it is rated on the network: a weight of 4 against 1 for a protocol not rated yet.
+const cdnRoutePrior rating.Score = 5
+
+// startScanned starts the tunnel core for an attempt set up by a scan. The protocols tried first
+// in an attempt that ends without a tunnel lose a point on the network, as a tunnel that comes up
+// gives its protocol one (see edgeScanner.protocolConnected): the next attempts draw by how often
+// each got through. An attempt that was stopped (the outbound closing, another network, a deep
+// search asked for) did not fail: its protocols had no fair try, and lose nothing.
+func (h *Outbound) startScanned() error {
+	err := h.psiphon.Start()
+	if attemptFailed(err) && h.ctx.Err() == nil && h.scanner != nil {
+		h.scanner.firstFailed()
+	}
+	return err
+}
+
+// attemptFailed reports whether err, of the tunnel core's start, is of an attempt the core gave
+// up on, and not of one that was stopped.
+func attemptFailed(err error) bool {
+	return err != nil && !errors.Is(err, context.Canceled)
+}
+
+// dialableProtocols are the protocols of config the tunnel core can dial. Its connections go
+// through an upstream proxy (see the top of this file), where it leaves out the protocols that do
+// not go through one (QUIC, in-proxy). One of them drawn first takes the place of a protocol the
+// core can dial, and the core counts its first candidates by the dials it makes: when no server
+// has the first protocols that are left, it makes none, for the whole attempt.
+func dialableProtocols(config *psiphon.Config) []string {
+	if config.UpstreamProxyURL == "" {
+		return config.LimitTunnelProtocols
+	}
+	var dialable []string
+	for _, tunnelProtocol := range config.LimitTunnelProtocols {
+		if protocol.TunnelProtocolSupportsUpstreamProxy(tunnelProtocol) {
+			dialable = append(dialable, tunnelProtocol)
+		}
+	}
+	return dialable
+}
+
+// cdnRouteProtocols are those of protocols that dial over the scanner's CDN routes the way the
+// scanner reached the edges: fronted meek over the CDN, in TLS on TCP.
+func cdnRouteProtocols(protocols []string) []string {
+	var routed []string
+	for _, tunnelProtocol := range protocols {
+		if protocol.TunnelProtocolUsesFrontedMeekCDN(tunnelProtocol) && protocol.TunnelProtocolUsesMeekHTTPS(tunnelProtocol) {
+			routed = append(routed, tunnelProtocol)
+		}
+	}
+	return routed
 }
 
 // useScanner gives the outbound its scanner: the first hop.

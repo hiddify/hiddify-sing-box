@@ -436,7 +436,7 @@ func (h *Outbound) connectOnce() error {
 		return nil //H
 	} //H
 	h.scanEdges()
-	return h.psiphon.Start()
+	return h.startScanned() //H: see h_tunnel_protocols.go
 }
 
 // func (h *Outbound) connectOnce() error {

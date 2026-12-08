@@ -15,6 +15,7 @@ import (
 
 	"github.com/Psiphon-Labs/psiphon-tunnel-core/psiphon/common/parameters"
 	"github.com/sagernet/sing-box/hiddify/edgescan"
+	"github.com/sagernet/sing-box/hiddify/rating"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json/badoption"
@@ -71,6 +72,9 @@ type edgeScanner struct {
 	seedSets map[netip.Addr]string
 	// lastEdge is the edge the tunnel core connected over in this attempt (see h_last_way.go)
 	lastEdge edgescan.Target
+	// firstNetwork and first are the network of this attempt and the protocols it tries first
+	firstNetwork string
+	first        []string
 }
 
 const (
@@ -590,22 +594,53 @@ func (s *edgeScanner) protocolConnected(event NoticeEvent) {
 	s.save()
 }
 
-// firstProtocols are the protocols the tunnel core tries first on network: up to
-// preferredProtocols of those that came up there before, drawn by weight (see
-// edgescan.Book.OrderMethods), so the core does not go through all of them before the one that
-// works; none before any came up.
-func (s *edgeScanner) firstProtocols(network string, protocols []string) []string {
+// firstProtocols are the protocols the tunnel core tries first on network: preferredProtocols
+// of them, drawn by weight from their rating there (see edgescan.Book.OrderMethods), and a
+// protocol not rated there by what prior gives it. Each attempt draws again: the ones that got
+// through come up most, and every protocol has its turn, where the core, left to itself, draws
+// them evenly and goes through all of them before the one that works.
+func (s *edgeScanner) firstProtocols(network string, protocols []string, prior func(protocol string) rating.Score) []string {
 	methods := make([]string, len(protocols))
 	for i, protocol := range protocols {
 		methods[i] = protocolMethod(protocol)
 	}
 	var first []string
-	for _, method := range s.book.OrderMethods(network, methods, nil) {
-		if score, _ := s.book.MethodScore(network, method); score > 0 && len(first) < preferredProtocols {
-			first = append(first, strings.TrimPrefix(method, "proto/"))
+	for _, method := range s.book.OrderMethods(network, methods, func(method string) rating.Score {
+		if prior == nil {
+			return 0
 		}
+		return prior(strings.TrimPrefix(method, "proto/"))
+	}) {
+		if len(first) == preferredProtocols {
+			break
+		}
+		first = append(first, strings.TrimPrefix(method, "proto/"))
 	}
 	return first
+}
+
+// attemptFirst keeps the network of the attempt and the protocols it tries first, for firstFailed.
+func (s *edgeScanner) attemptFirst(network string, first []string) {
+	s.access.Lock()
+	s.firstNetwork, s.first = network, first
+	s.access.Unlock()
+}
+
+// firstFailed takes a point from the protocols tried first in an attempt that ended without a
+// tunnel (tempered: see edgescan.EndpointPolicy).
+func (s *edgeScanner) firstFailed() {
+	s.access.Lock()
+	network, first := s.firstNetwork, s.first
+	s.first = nil
+	s.access.Unlock()
+	if network == "" || len(first) == 0 {
+		return
+	}
+	now := time.Now()
+	for _, protocol := range first {
+		s.book.MethodFailure(network, protocolMethod(protocol), now)
+	}
+	s.save()
 }
 
 const (

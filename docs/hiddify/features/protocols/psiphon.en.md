@@ -98,11 +98,18 @@ server it knows is blocked and it cannot fetch a new list.
   restart: the new one starts, then the old one closes, and the new one goes on with the shared
   scores. The tunnel core's data store and notice writer are global; they are shared, counted and
   kept across the replacement (tested: US, then DE, then US again).
-- **Protocols by their rating:** the protocols that brought a tunnel up on the network are
-  rated there, and up to 3 of them, drawn by weight, are tried first for the first 20
-  candidates, then all of them: the tunnel core does not go through every protocol before the
-  one that works. The CDN sets and the server names are drawn by their rating the same way (see
-  [WARP scanner and noise](warp-scanner.en.md#search-and-deep-search)).
+- **Protocols by their rating:** each attempt draws 3 protocols, by weight, from all of them, and
+  the tunnel core tries those first for the first 20 candidates, then all of them. The weight is
+  the protocol's rating on the network: a tunnel that comes up gives its protocol a point, an
+  attempt that ends without one takes a point from the 3 it tried first (at most one an hour), and
+  a protocol not rated yet weighs 1. While FRONTED-MEEK-CDN-OSSH is not rated, the CDN routes the
+  scanner found give it a weight of 4: the tunnel core applies the routes to its CDN protocols
+  alone, the way the scanner reached them (TLS on TCP). So the protocols that got through come up
+  most, every protocol still has its turn, and the core does not go through all of them before
+  the one that works. The CDN sets and the server names are drawn by their rating the same way
+  (see [WARP scanner and noise](warp-scanner.en.md#search-and-deep-search)). In a deep search no
+  protocol is tried first: in its aggressive mode the tunnel core dials the first protocols alone,
+  for the whole attempt.
 - When the network changes, the outbound tells the tunnel core to reconnect.
 - When the tunnel core stops (it gives up after `establish_tunnel_timeout`, or fails), it is
   started again after 5 seconds, then twice as long each time, up to every 5 minutes; a
