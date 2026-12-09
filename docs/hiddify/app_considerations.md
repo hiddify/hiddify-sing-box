@@ -23,6 +23,14 @@ do about it. Items marked **Required** break or misbehave until they are handled
   like the other forks. An OpenVPN server's client is counted as its auth-user-pass user name, or
   else its certificate's common name; a panel that gives users one shared client certificate sets
   `duplicate_cn`, or each new client replaces another's session.
+- **OpenVPN client status and untrusted certificates.** An `openvpn-client` endpoint whose client
+  gave up (refused credentials with `auth-retry none`, an untrusted server certificate) now has the
+  failed status and its error as the status error; hiddify-core shows it as the proxy's `error`.
+  An untrusted certificate's error ends with `peer-fingerprint AB:CD:…` (SHA-256 of the leaf, upper
+  case, colons): the app may offer to trust it by setting `tls.peer_fingerprint` to it (64
+  lowercase hex digits) and removing `tls.certificate`, as OpenVPN 2.6 pins a server with
+  `peer-fingerprint` in place of `--ca`. "peer fingerprint mismatch" in the error means a pinned
+  certificate changed.
 - **Build tags.** `with_masque` is now in the core Makefile and in hiddify-core's Makefile
   (hiddify-core commit `6bea470`). Four new features are behind tags that are **off** by default:
   `with_kcp` (mKCP), `with_sudoku` (Sudoku), `with_bond` (Bond) and `with_call` (call tunnel). A
