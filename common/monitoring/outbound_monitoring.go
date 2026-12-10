@@ -85,6 +85,7 @@ type OutboundMonitoring struct {
 	verifyIPv6       bool                      // H: option.MonitoringOptions.VerifyIPv6
 	quality          atomic.Pointer[quality]   // H: what is measured beyond the URL test (jitter, transfer check); a hot reload sets it, see h_schedule.go
 	ipv6Declared     map[string]bool           // H: option.MonitoringOptions.IPv6Declared
+	serverIPs        serverIpInfos             // H: the IP info of the servers looked up in this run, see h_server_ipinfo.go
 	currentLinkIndex atomic.Uint32
 	access           sync.Mutex
 	idleTimeout      atomic.Int64 // H: a time.Duration, see idle(); a hot reload sets it
@@ -243,18 +244,18 @@ func (m *OutboundMonitoring) getMinGroupOutboundHistory(groupTag string) *adapte
 				minHis = his
 			} else if his.Delay < minHis.Delay {
 				minHis.Delay = his.Delay
-				minHis.IpInfo, minHis.IpInfoFromCache = his.IpInfo, his.IpInfoFromCache //H
+				takeIpInfo(minHis, his) //H: the exit and the server of one member, see h_server_ipinfo.go
 			} else if minHis.IpInfo == nil {
-				minHis.IpInfo, minHis.IpInfoFromCache = his.IpInfo, his.IpInfoFromCache //H
+				takeIpInfo(minHis, his) //H: the exit and the server of one member, see h_server_ipinfo.go
 			}
 		} else {
 			if minHisFromCache == nil {
 				minHisFromCache = his
 			} else if his.Delay < minHisFromCache.Delay {
 				minHisFromCache.Delay = his.Delay
-				minHisFromCache.IpInfo, minHisFromCache.IpInfoFromCache = his.IpInfo, his.IpInfoFromCache //H
+				takeIpInfo(minHisFromCache, his) //H
 			} else if minHisFromCache.IpInfo == nil {
-				minHisFromCache.IpInfo, minHisFromCache.IpInfoFromCache = his.IpInfo, his.IpInfoFromCache //H
+				takeIpInfo(minHisFromCache, his) //H
 			}
 		}
 	}
@@ -263,7 +264,7 @@ func (m *OutboundMonitoring) getMinGroupOutboundHistory(groupTag string) *adapte
 	if minHis == nil || minHis.Delay >= TimeoutDelay {
 		final = minHisFromCache
 	} else if minHisFromCache != nil && minHis.IpInfo == nil {
-		final.IpInfo, final.IpInfoFromCache = minHisFromCache.IpInfo, minHisFromCache.IpInfoFromCache //H
+		takeIpInfo(final, minHisFromCache) //H
 	}
 
 	return final
@@ -795,7 +796,8 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim 
 			}
 		}
 	}
-	if m.measures().jitter { //H
+	m.learnServerIpInfo(tag, out, his.IpInfo) //H: the entry, after the test, see h_server_ipinfo.go
+	if m.measures().jitter {                  //H
 		his.Jitter = m.measureJitterOf(parent, out, m.urls[idx], known.Jitter) //H
 		m.logger.Info("MONITORING jitter ", tag, ": ", his.Jitter, " ms")      //H
 	} //H
@@ -1354,9 +1356,10 @@ func (m *OutboundMonitoring) loadHistory() *History {
 			// H: a cached timeout stays one, so the cycle tests it last (cycleOrder)
 			state.mu.Lock()
 			state.history = *his
-			state.history.IpInfoFromCache = his.IpInfo != nil //H
-			state.history.IPv6FromCache = his.IPv6 != nil     //H
-			state.fillRegionFromName(tag)                     //H: a flag in its name, when the cache has no IP info
+			state.history.IpInfoFromCache = his.IpInfo != nil             //H
+			state.history.IPv6FromCache = his.IPv6 != nil                 //H
+			state.history.ServerIpInfoFromCache = his.ServerIpInfo != nil //H
+			state.fillRegionFromName(tag)                                 //H: a flag in its name, when the cache has no IP info
 			state.from_cache = true
 			state.mu.Unlock()
 		}

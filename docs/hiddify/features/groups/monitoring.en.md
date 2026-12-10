@@ -153,6 +153,29 @@ When every one of them fails, as they do on a busy network where they rate-limit
 Cloudflare's own `cloudflare.com/cdn-cgi/trace` is asked, along with api.country.is and
 api.my-ip.io: it answers the address and the country only, with no rate limit.
 
+
+### Where the server is
+
+The exit IP is where the internet sees the outbound. A relay, a tunnel through a CDN or a chain
+exits in another place than its server, the address it connects to, and a profile usually names
+its proxies after the server's country. So after a working test, monitoring also looks up the
+server: it takes the server address from the outbound's options (`server`, or the only peer of a
+WireGuard or AmneziaWG endpoint), resolves a domain as the outbound's dialer does, with the
+default domain resolver, and asks the services that answer for a given IP (ipwho.is, ip-api.com,
+ipinfo.io, ipapi.co, api.ip.sb, api.country.is, freeipapi.com, reallyfreegeoip.org) about it,
+through the outbound itself. The answer is `URLTestHistory.ServerIpInfo`, beside `IpInfo`.
+
+- It runs after the test, apart from it: the delay and the exit show as soon as they are known.
+- A server is looked up once per run, however many outbounds share it. A server that is its own
+  exit takes the exit's information, without a request. A failed lookup is asked again at the
+  next working test.
+- An answer counts only when it has a country and is about the IP asked: a service that ignores
+  the IP in its URL answers for the exit.
+- A server on the device or the local network, and an outbound without a single server (a group,
+  direct, a WARP endpoint whose scanner picks the address, Psiphon, Tor) have none.
+- It is saved with the other results and loaded at start as from the cache
+  (`ServerIpInfoFromCache`), until a lookup of this run.
+
 ## Configuration
 
 ```json
@@ -189,7 +212,8 @@ api.my-ip.io: it answers the address and the country only, with no rate limit.
 | `idle_timeout` | duration | `10m` | Stop testing after this long with no connections. |
 | `debounce_window` | duration | `500ms` | How long to collect results before groups get an update. |
 
-The IP information services see a request from the exit IP address of each outbound.
+The IP information services see a request from the exit IP address of each outbound; a lookup of a
+server tells them the server's IP, never the device's.
 
 ### Transfer check
 

@@ -365,6 +365,12 @@ do about it. Items marked **Required** break or misbehave until they are handled
   test leaves them as they are). The exit IP of WARP, Psiphon or a rotating proxy can change
   between runs, so `URLTestHistory.IpInfoFromCache` says which they are, and hiddify-core sends it
   as `IpInfo.from_cache`. Show such an IP as not confirmed yet (dimmed, or with a mark).
+- **Where the server is, beside the exit.** `URLTestHistory.ServerIpInfo` is the IP information
+  of the server an outbound connects to, its entry; `IpInfo` stays its exit. A relay or a tunnel
+  through a CDN has two countries, and its name usually names the server's (hiddify-app #2837).
+  It comes some time after the test, nil for an outbound without a single server, and
+  `ServerIpInfoFromCache` marks the last run's. hiddify-core sends it as
+  `OutboundInfo.server_ipinfo`. See [monitoring](features/groups/monitoring.en.md#where-the-server-is).
 - **Core STARTED and a single proxy.** hiddify-core moves WAITING → STARTED from the ping of the
   `lowest` (lowest-delay) balancer when the profile has 2+ proxies. With only one proxy, `lowest`
   is not built; connectivity then uses that proxy's own ping (the select leaf) so the core does

@@ -32,6 +32,7 @@ type Manager struct {
 
 	insecure map[string]string          // H: why each outbound is not secure (option.InsecureReason)
 	sunsets  map[string]*sunset.Subject // H: the compatibility paths each outbound may take
+	servers  map[string]string          // H: the server each outbound connects to (option.ServerAddress)
 }
 
 func NewManager(registry adapter.OutboundRegistry, endpoint adapter.EndpointManager, defaultTag string) *Manager {
@@ -42,6 +43,7 @@ func NewManager(registry adapter.OutboundRegistry, endpoint adapter.EndpointMana
 		outboundByTag: make(map[string]adapter.Outbound),
 		insecure:      make(map[string]string),          //H
 		sunsets:       make(map[string]*sunset.Subject), //H
+		servers:       make(map[string]string),          //H
 	}
 }
 
@@ -220,6 +222,7 @@ func (m *Manager) remove(tag string, ignoreDependents bool) error {
 	delete(m.outboundByTag, tag)
 	delete(m.insecure, tag) //H
 	delete(m.sunsets, tag)  //H
+	delete(m.servers, tag)  //H
 	index := slices.Index(m.outbounds, outbound)
 	if index == -1 {
 		panic("invalid outbound index")
@@ -298,6 +301,7 @@ func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.
 	m.outboundByTag[tag] = outbound
 	m.insecure[tag] = option.InsecureReason(options) //H
 	m.sunsets[tag] = sunsetSubject                   //H
+	m.servers[tag] = option.ServerAddress(options)   //H
 	m.sortedStale = m.sortedStale || !started        //H
 	if tag == m.defaultTag || (m.defaultTag == "" && m.defaultOutbound == nil) || m.defaultOutbound == existsOutbound && replaced {
 		m.defaultOutbound = outbound
