@@ -44,6 +44,7 @@ func (m *OutboundMonitoring) buildRegistry(previous *monitoringRegistry) (*monit
 			} else {
 				state.from_cache = state.history.Delay != 0
 				state.history.IpInfoFromCache = state.history.IpInfo != nil
+				state.history.ServerIpInfoFromCache = state.history.ServerIpInfo != nil // its server may be another
 			}
 			old.mu.Unlock()
 		}

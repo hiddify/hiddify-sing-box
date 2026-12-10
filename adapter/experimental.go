@@ -30,6 +30,11 @@ type URLTestHistory struct {
 	IsFromCache bool           `json:"from_cache"`
 	// IpInfoFromCache: IpInfo is the one of a previous run, not looked up in this one yet. //H
 	IpInfoFromCache bool `json:"ipinfo_from_cache"` //H
+	// ServerIpInfo: the IP info of the server the outbound connects to, its entry; IpInfo is its
+	// exit. nil until looked up, and for an outbound without a single server. //H
+	ServerIpInfo *ipinfo.IpInfo `json:"server_ipinfo,omitempty"` //H
+	// ServerIpInfoFromCache: ServerIpInfo is the one of a previous run, not looked up in this one yet. //H
+	ServerIpInfoFromCache bool `json:"server_ipinfo_from_cache,omitempty"` //H
 	// IPv6: whether the outbound carries IPv6, as the monitoring verified at the URL test, the
 	// link declared or the connections showed; nil until known. //H
 	IPv6 *bool `json:"ipv6,omitempty"` //H

@@ -22,6 +22,7 @@ type Manager struct {
 	endpoints     []adapter.Endpoint
 	endpointByTag map[string]adapter.Endpoint
 	insecure      map[string]string // H: why each endpoint is not secure (option.InsecureReason)
+	servers       map[string]string // H: the server each endpoint connects to (option.ServerAddress)
 }
 
 func NewManager(registry adapter.EndpointRegistry) *Manager {
@@ -29,6 +30,7 @@ func NewManager(registry adapter.EndpointRegistry) *Manager {
 		registry:      registry,
 		endpointByTag: make(map[string]adapter.Endpoint),
 		insecure:      make(map[string]string), //H
+		servers:       make(map[string]string), //H
 	}
 }
 
@@ -81,6 +83,7 @@ func (m *Manager) Remove(tag string) error {
 	}
 	delete(m.endpointByTag, tag)
 	delete(m.insecure, tag) //H
+	delete(m.servers, tag)  //H
 	index := slices.Index(m.endpoints, endpoint)
 	if index == -1 {
 		panic("invalid endpoint index")
@@ -128,6 +131,7 @@ func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.
 	}
 	m.endpointByTag[tag] = endpoint
 	m.insecure[tag] = option.InsecureReason(options) //H
+	m.servers[tag] = option.ServerAddress(options)   //H
 	m.access.Unlock()
 	if replaced {
 		err = adapter.CloseLate(m.scope, existsEndpoint)
