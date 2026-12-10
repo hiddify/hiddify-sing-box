@@ -94,7 +94,13 @@ func (s *linuxSearcher) FindProcessInfo(ctx context.Context, network string, sou
 			return !strings.HasPrefix(processPath, "/system/bin/app_process")
 		})
 	} else {
-		processInfo.ProcessPaths = processPaths
+		for _, processPath := range processPaths {
+			if appID, isFlatpak := strings.CutPrefix(processPath, flatpakPrefix); isFlatpak {
+				processInfo.PackageNames = append(processInfo.PackageNames, appID)
+			} else {
+				processInfo.ProcessPaths = append(processInfo.ProcessPaths, processPath)
+			}
+		}
 	}
 	if s.packageManager != nil {
 		appID := uid % 100000
@@ -196,6 +202,7 @@ func buildProcessPaths(uid uint32) (map[uint32][]string, error) {
 		if err != nil {
 			continue
 		}
+		var identities []string
 		for _, fd := range fds {
 			n, err := syscall.Readlink(filepath.Join(fdPath, fd.Name()), buffer)
 			if err != nil {
@@ -205,12 +212,49 @@ func buildProcessPaths(uid uint32) (map[uint32][]string, error) {
 			if !ok {
 				continue
 			}
-			if !slices.Contains(processPaths[inode], exePath) {
-				processPaths[inode] = append(processPaths[inode], exePath)
+			if identities == nil {
+				identities = processIdentities(processPath, exePath)
+			}
+			for _, identity := range identities {
+				if !slices.Contains(processPaths[inode], identity) {
+					processPaths[inode] = append(processPaths[inode], identity)
+				}
 			}
 		}
 	}
 	return processPaths, nil
+}
+
+// flatpakPrefix marks a Flatpak app id among a process's paths; FindProcessInfo moves it to the package names.
+const flatpakPrefix = "flatpak:"
+
+// processIdentities is the program's path plus what names its app on desktop Linux. An AppImage runs from a new
+// /tmp/.mount_* folder every launch, so its .AppImage file (the APPIMAGE variable) is added as a path. A Flatpak
+// runs in a sandbox where every app's program is /app/..., so its app id (from .flatpak-info) is added.
+func processIdentities(processPath, exePath string) []string {
+	identities := []string{exePath}
+	if strings.HasPrefix(exePath, "/tmp/.mount_") {
+		if environ, err := os.ReadFile(filepath.Join(processPath, "environ")); err == nil {
+			for _, variable := range strings.Split(string(environ), "\x00") {
+				if appImage, found := strings.CutPrefix(variable, "APPIMAGE="); found && appImage != "" {
+					identities = append(identities, appImage)
+				}
+			}
+		}
+	}
+	if info, err := os.ReadFile(filepath.Join(processPath, "root", ".flatpak-info")); err == nil {
+		inApplication := false
+		for _, line := range strings.Split(string(info), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "[") {
+				inApplication = line == "[Application]"
+			} else if appID, found := strings.CutPrefix(line, "name="); found && inApplication && appID != "" {
+				identities = append(identities, flatpakPrefix+appID)
+				break
+			}
+		}
+	}
+	return identities
 }
 
 func isIgnorableProcError(err error) bool {
