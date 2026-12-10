@@ -39,7 +39,7 @@ func (m *OutboundMonitoring) testHardLimit(task *testTask) time.Duration {
 		factor = m.timeoutFactor(state.outbound)
 	}
 	limit := 2*test + m.urlTestTimeout + 2*networkResetWait
-	if m.measureJitter.Load() { // the jitter probe after the test has its own urlTestTimeout
+	if m.measures().jitter { // the jitter probe after the test has its own urlTestTimeout
 		limit += m.urlTestTimeout
 	}
 	return factor * limit

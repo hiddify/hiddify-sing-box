@@ -83,7 +83,7 @@ type OutboundMonitoring struct {
 	ipv6Access       sync.Mutex                // H: guards ipv6
 	ipv6             map[string]*ipv6Knowledge // H: what is known of each outbound's IPv6, see h_ipv6.go
 	verifyIPv6       bool                      // H: option.MonitoringOptions.VerifyIPv6
-	measureJitter    atomic.Bool               // H: option.MonitoringOptions.MeasureJitter; a hot reload sets it, see h_schedule.go
+	quality          atomic.Pointer[quality]   // H: what is measured beyond the URL test (jitter, transfer check); a hot reload sets it, see h_schedule.go
 	ipv6Declared     map[string]bool           // H: option.MonitoringOptions.IPv6Declared
 	currentLinkIndex atomic.Uint32
 	access           sync.Mutex
@@ -795,7 +795,7 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim 
 			}
 		}
 	}
-	if m.measureJitter.Load() { //H
+	if m.measures().jitter { //H
 		his.Jitter = m.measureJitterOf(parent, out, m.urls[idx], known.Jitter) //H
 		m.logger.Info("MONITORING jitter ", tag, ": ", his.Jitter, " ms")      //H
 	} //H
@@ -820,16 +820,20 @@ func (m *OutboundMonitoring) startCycle(periodic bool) bool { //H
 	go func() {
 		defer m.endCycle() //H: tells the groups, which held their selection during it
 		m.logger.Info("starting regular outbound monitoring cycle")
-		m.runCycle()
+		worked := m.runCycle()         //H
 		for m.cycleAgain.Swap(false) { // periodicCycle is already false: retestAll cleared it
 			m.logger.Info("running the monitoring cycle again: outbounds were marked for a new test during it") //H: a network change or jitter turned on
-			m.runCycle()
+			worked = m.runCycle() || worked                                                                     //H
 		}
+		for worked { //H: before the groups take the cycle's results
+			m.checkTransfers()          //H
+			worked = m.runCyclesAgain() //H: marked during the check, see runCyclesAgain
+		} //H
 	}()
 	return true
 }
 
-func (m *OutboundMonitoring) runCycle() {
+func (m *OutboundMonitoring) runCycle() (worked bool) { //H: whether an outbound answered
 	cycleID := m.cycleSeq.Add(1)
 	tags := m.collectCycleTargets()
 	m.logger.Info("MONITORING cycle ", cycleID, " starts: ", len(tags), " outbounds due (periodic: ", m.periodicCycle.Load(), ")") //H
@@ -853,10 +857,12 @@ func (m *OutboundMonitoring) runCycle() {
 			}
 		}
 		if success > 0 || idx == len(m.urls)-1 {
+			worked = success > 0 //H
 			return
 		}
 		m.currentLinkIndex.Store((m.currentLinkIndex.Load() + 1) % uint32(len(m.urls)))
 	}
+	return //H
 }
 
 func (m *OutboundMonitoring) runStage(cycleID uint64, tags []string) []testOutcome {

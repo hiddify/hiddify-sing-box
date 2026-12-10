@@ -34,6 +34,31 @@ type MonitoringOptions struct {
 	// through it and keep how much they vary (adapter.URLTestHistory.Jitter), for a balancer with
 	// jitter_weight. Off by default: it costs a connection and a few requests per test.
 	MeasureJitter bool `json:"measure_jitter,omitempty"` //H
+	// H: after each cycle, the fastest few members of every group must carry an upload, a
+	// download, or both, of the sizes set, through an endpoint (a real speed test); once one
+	// member of a group has, a member that failed ranks behind every member that did not. Off
+	// when unset, without endpoints, or with neither an upload nor a download. See
+	// TransferCheckOptions.
+	TransferCheck *TransferCheckOptions `json:"transfer_check,omitempty"` //H
+}
+
+// TransferCheckOptions are the options of the transfer check (common/monitoring/h_transfer.go). A
+// URL test is one small request: an outbound that answers it but stalls an upload, or a stream
+// past its first kilobytes, looked the fastest. //H
+type TransferCheckOptions struct {
+	// Endpoints are base URLs of the speed test contract: POST <endpoint>/__up takes the upload,
+	// GET <endpoint>/__down?bytes=<n> sends n bytes. The next is tried when one fails. None: off.
+	Endpoints badoption.Listable[string] `json:"endpoints,omitempty"`
+	// UploadBytes is the size of the upload; 0 checks no upload.
+	UploadBytes int `json:"upload_bytes,omitempty"`
+	// DownloadBytes is the size of the download; 0 checks no download. With both 0: off.
+	DownloadBytes int `json:"download_bytes,omitempty"`
+	// Candidates is how many members of each group are checked: the fastest working ones by
+	// delay, and the one the group has selected; 4 when 0.
+	Candidates int `json:"candidates,omitempty"`
+	// Timeout is how long one outbound has for both transfers at one endpoint, three times as
+	// long over a DNS tunnel, as for its URL test; 10s when 0.
+	Timeout badoption.Duration `json:"timeout,omitempty"`
 }
 
 // KeepTopOptions are the options of keep top (common/monitoring/h_keep_top.go). //H

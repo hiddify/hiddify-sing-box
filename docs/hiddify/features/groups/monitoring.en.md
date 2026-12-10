@@ -180,6 +180,7 @@ api.my-ip.io: it answers the address and the country only, with no rate limit.
 | `verify_ipv6` | bool | `false` | After each outbound's URL test, the same URL is fetched once more over the host's IPv6 address through it, once per run, to learn whether the outbound carries IPv6; see [IPv6 by outbound](../dns/ipv6-by-outbound.en.md). |
 | `ipv6_declared` | object, tag to bool | | Outbounds whose IPv6 the link declared (`ipv6=1`, `ipv6=0`); known from the start. |
 | `measure_jitter` | bool | `false` | After each outbound's URL test answers, one more connection through it carries six HEAD requests to the same URL one after another; the mean difference between consecutive round trips, the first left out for its handshake, is the outbound's jitter (saved with its results), for a [balancer](balancer.en.md) with `jitter_weight`. When it cannot be measured (the server closes the connection), the last jitter stays. Off by default: a connection and a few requests more per test. |
+| `transfer_check` | object | | After each cycle in which an outbound answered, the fastest few working members of every group, and the one its selection leads to, must carry an upload, a download or both, of the sizes set, through an endpoint (a real speed test); see [transfer check](#transfer-check). Off when unset, without endpoints, or with both sizes `0`. |
 | `ipv6_probe` | | | Retired, no effect. |
 | `workers` | int | `10` | Tests that run at once. |
 | `url_test_timeout` | duration | `5s` | Longest time for one test of the cycle, and for one IP information request. |
@@ -190,8 +191,56 @@ api.my-ip.io: it answers the address and the country only, with no rate limit.
 
 The IP information services see a request from the exit IP address of each outbound.
 
-A hot reload changes `interval`, `idle_timeout` and `measure_jitter` on the running monitoring,
-with `keep_top`; the other fields need a restart. A new interval starts from the reload: the next
+### Transfer check
+
+A URL test is one small request. A server that answers it but stalls an upload, or a stream past
+its first kilobytes (a filter that throttles after a few kilobytes), looked the fastest, and the
+groups chose it. With `transfer_check`, after each cycle in which an outbound answered, and before
+the groups take its results, the `candidates` fastest working members of every group by delay,
+and the one the group's selection leads to, each send `upload_bytes` with `POST <endpoint>/__up`
+and receive `download_bytes` with `GET <endpoint>/__down?bytes=<n>`, through themselves, within
+`timeout`; a size of `0` skips that direction, and the next endpoint is tried when one fails. An
+outbound passes when each request made answers 2xx and the download brings every byte.
+
+When at least one candidate passed, the endpoint works and every candidate's result counts: a
+[balancer](balancer.en.md) ranks a member that failed behind every member that did not fail
+(unchecked members included), in its own order; a member that answers is still never taken for
+dead. When none passed, the endpoint may be what failed: the check tells nothing, those
+candidates are unchecked again, and the groups rank as without it. A member that failed is still
+a candidate by its delay, so it is checked again at the next cycle. A result is of the last check
+only: an outbound that is no candidate any more is unchecked again, so a failure does not rank it
+last with nothing checking it again. A check that a network reset broke records nothing, and a
+retest asked for during the check (a network change) runs when it is over. The results are not
+saved across runs; an outbound replaced by a hot reload is unchecked.
+
+```json
+{
+  "experimental": {
+    "monitoring": {
+      "transfer_check": {
+        "endpoints": ["https://speed.cloudflare.com"],
+        "upload_bytes": 65536,
+        "download_bytes": 131072
+      }
+    }
+  }
+}
+```
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `endpoints` | list of strings | | Base URLs of the speed test contract (`POST /__up`, `GET /__down?bytes=n`). None: off. |
+| `upload_bytes` | int | `0` | The size of the upload; `0` sends none. |
+| `download_bytes` | int | `0` | The size of the download; `0` asks for none. With both `0` the check is off. |
+| `candidates` | int | `4` | How many of each group's fastest working members are checked, beside its selection. |
+| `timeout` | duration | `10s` | How long one outbound has for its transfers at one endpoint. |
+
+It costs data: about `upload_bytes + download_bytes` per candidate per cycle, the candidates of
+all groups counted once. The endpoint sees a request from the exit IP address of each candidate.
+
+A hot reload changes `interval`, `idle_timeout`, `measure_jitter` and `transfer_check` on the
+running monitoring, with `keep_top`; the other fields need a restart. The transfer check, turned
+on, runs after the next cycle; turned off, its results are forgotten. A new interval starts from the reload: the next
 cycle comes one new interval later. Turning `measure_jitter` on tests every outbound again at
 once, so a balancer with `jitter_weight` has a jitter to rank by; turning it off keeps the
 results. hiddify-app's auto select goals set these three (gaming: every minute, with jitter), so

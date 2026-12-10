@@ -95,11 +95,12 @@ func (s *LowestDelay) UpdateOutboundsInfo(history map[string]*adapter.URLTestHis
 				s.logKeep(net, current, best, history, "a cached ping does not take a real one") //H
 				continue                                                                         //H
 			} //H
-			if since := time.Since(s.switchedAt); !s.switchedAt.IsZero() && since < s.stay { //H
+			leaves := leavesFailedTransfer(history, currentHis, bestHis)                                //H: it failed the transfer check and best did not: neither the stay nor the tolerance keeps it, see h_score.go
+			if since := time.Since(s.switchedAt); !leaves && !s.switchedAt.IsZero() && since < s.stay { //H
 				s.logKeep(net, current, best, history, "chosen ", since.Round(time.Second), " ago, stays ", s.stay) //H
 				continue                                                                                            //H
 			} //H
-			if uint32(bestMeasured)+threshold >= uint32(currentMeasured) { //H
+			if !leaves && uint32(bestMeasured)+threshold >= uint32(currentMeasured) { //H
 				s.logKeep(net, current, best, history, "not faster by more than ", threshold, " ms") //H
 				continue
 			}

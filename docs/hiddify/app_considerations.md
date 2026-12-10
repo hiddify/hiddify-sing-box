@@ -186,7 +186,13 @@ do about it. Items marked **Required** break or misbehave until they are handled
   (`OutboundMonitoring.SetSchedule`): switching the auto select goal (fastest to gaming sets a
   1-minute interval and jitter) no longer restarts the core and drops its connections
   (hiddify-app #2522). Turning jitter on tests every outbound again at once. The other monitoring
-  options still need a restart.
+  options still need a restart, but for `transfer_check`, hot reloaded the same way.
+- **The transfer check is a monitoring option, off unless sent.** `experimental.monitoring.
+  transfer_check` with `endpoints` and `upload_bytes`, `download_bytes` or both makes the fastest
+  members of each group carry them after each cycle (the sizes have no default: 0 skips that
+  direction, both 0 is off); a balancer then ranks a member that failed behind the others, once
+  one member passed. It costs data on every cycle, so an app should offer it as the user's
+  choice. The result is in `URLTestHistory.Transfer` (not saved, not in the clash API).
 - **IPv6 for the apps is off by default, and verified per proxy when on.** hiddify-core answers
   the apps with `ipv4_only` DNS rules and rejects every IPv6 destination before the sniff rule
   (so before the handshake) unless the IPv6 mode turns IPv6 on; the app's routing page says why

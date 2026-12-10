@@ -51,6 +51,8 @@ func (s *LowestDelay) logSwitch(net string, current, best adapter.Outbound, hist
 		why = []any{"the selected one failed its test"}
 	case his.IsFromCache:
 		why = []any{"a real ping takes a cached pick: a cached ping only orders the members"}
+	case leavesFailedTransfer(history, his, history[best.Tag()]):
+		why = []any{"the selected one failed the transfer check"}
 	default:
 		why = []any{"faster by ", currentDelay - bestDelay, " ms, more than the tolerance of ", threshold, " ms"}
 	}

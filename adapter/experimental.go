@@ -47,6 +47,10 @@ type URLTestHistory struct {
 	// Jitter: how much the round trips of one connection through the outbound vary, in ms, when
 	// the monitoring measures it (option measure_jitter); 0 when not measured. //H
 	Jitter uint16 `json:"jitter,omitempty"` //H
+	// Transfer: whether the outbound carried the transfer check's upload and download (option
+	// transfer_check), when a check of this run told; nil when not checked, or when no outbound
+	// passed that check, so the endpoint may be what failed. Never stored. //H
+	Transfer *bool `json:"-"` //H
 }
 
 type URLTestHistoryStorage interface {

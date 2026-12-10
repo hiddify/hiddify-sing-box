@@ -124,9 +124,23 @@ whose ping swings, which is what a game or a call feels. A member without a meas
 by its delay; one that answers never scores as dead. The group gets no jitter unless the monitoring
 measures it. hiddify-core uses it for its gaming (`2`) and streaming (`1`) goals.
 
+#### Ranking by the transfer check
+
+When the [monitoring's transfer check](monitoring.en.md#transfer-check) is on and a member of the
+group passed it, every strategy ranks a member that failed it behind every member that did not
+fail (unchecked ones too), in its own order, after the jitter score: a server that answers a URL
+test but does not carry an upload or a longer stream is picked only when nothing else answers.
+Before a member passed, the endpoint may be what failed, and the check counts for nothing. No
+option of the group: it follows the monitoring.
+
+A `lowest-delay` group leaves the member it uses as soon as that member failed the check and the
+best member did not, whatever its tolerance, `tolerance_ratio` and the 30 s stay: by the rank alone
+a failed member a few milliseconds from the others stayed. The other strategies only rank by the
+check: a failed member that holds a `pool` slot, or is within the acceptable delay, is still used.
+
 A `lowest-delay` group with `tolerance_ratio` `1` or more never leaves a member that answers, since
-no member is faster by all of its delay: it stays until the member fails (hiddify-core's stable
-goal). A `pool` of one slot without `tolerance` is the first working member in config order, kept
+no member is faster by all of its delay: it stays until the member fails its test or the transfer
+check (hiddify-core's stable goal). A `pool` of one slot without `tolerance` is the first working member in config order, kept
 until it fails (its first-alive goal).
 
 ## Configuration

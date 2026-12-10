@@ -34,22 +34,27 @@ func scheduleOf(options option.MonitoringOptions) (interval, idle time.Duration)
 	return interval, idle
 }
 
-// storeSchedule sets the schedule of options, and reports whether the interval changed and
-// whether jitter measuring was turned on.
+// storeSchedule sets the schedule of options and what is measured beyond the URL test (see
+// quality), and reports whether the interval changed and whether jitter measuring was turned on.
+// The transfer check needs no retest: it runs after the next cycle.
 func (m *OutboundMonitoring) storeSchedule(options option.MonitoringOptions) (intervalChanged, jitterOn bool) {
 	interval, idle := scheduleOf(options)
 	intervalChanged = time.Duration(m.mainInterval.Swap(int64(interval))) != interval
 	m.idleTimeout.Store(int64(idle))
-	jitterOn = !m.measureJitter.Swap(options.MeasureJitter) && options.MeasureJitter
+	measured := qualityOf(options)
+	previous := m.quality.Swap(measured)
+	jitterOn = measured.jitter && (previous == nil || !previous.jitter)
 	return intervalChanged, jitterOn
 }
 
 // SetSchedule applies the schedule of options to the running monitoring. A new interval resets
 // the running ticker: the next cycle comes one new interval from now. Turning jitter measuring on
 // tests every outbound again at once, as a group that ranks by jitter has none to rank by until
-// then; turning it off keeps the results, which only those groups read.
+// then; turning it off keeps the results, which only those groups read. Turning the transfer
+// check off forgets its results: every balancer ranks by them, and nothing checks them again.
 func (m *OutboundMonitoring) SetSchedule(options option.MonitoringOptions) {
 	m.access.Lock()
+	transferChecked := m.measures().transfer != nil
 	intervalChanged, jitterOn := m.storeSchedule(options)
 	if intervalChanged && m.mainTicker != nil {
 		interval := m.interval()
@@ -60,7 +65,10 @@ func (m *OutboundMonitoring) SetSchedule(options option.MonitoringOptions) {
 	}
 	running := m.started && !m.closed
 	m.access.Unlock()
-	m.logger.Info("MONITORING schedule: every ", m.interval(), ", idle after ", m.idle(), ", jitter ", options.MeasureJitter)
+	m.logger.Info("MONITORING schedule: every ", m.interval(), ", idle after ", m.idle(), ", jitter ", options.MeasureJitter, ", transfer check ", m.measures().transfer != nil)
+	if transferChecked && m.measures().transfer == nil {
+		m.forgetTransfers(nil)
+	}
 	if jitterOn && running {
 		m.retestForJitter()
 	}
