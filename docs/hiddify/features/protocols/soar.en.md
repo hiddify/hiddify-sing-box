@@ -30,8 +30,8 @@ addresses on ports 80 and 443 unless it is started with `-allow-ports`.
 The filter sees DNS queries for names under your zone, sent to ordinary resolvers, which forward
 them to your server. Every session starts with an X25519 key exchange signed by the server's
 Ed25519 key, so a forged answer cannot authenticate and is ignored; data is sealed with
-ChaCha20-Poly1305. Names start at 101 characters, which networks that drop long names still
-pass, and grow only where they go through. Where UDP/53 is intercepted, DNS over TCP is used;
+ChaCha20-Poly1305. Names start at 101 characters, grow only where they go through, and
+shrink where even those are dropped (Iran passes 100). Where UDP/53 is intercepted, DNS over TCP is used;
 where TXT records are refused, AAAA records carry the answers.
 
 It does not help when no resolver you can reach forwards queries for your zone.
@@ -94,13 +94,13 @@ TCP only. UDP is not carried.
 | `smart_pool` | bool or object | on | The smart pool for the resolvers written, as described above; `false` turns it off. The object takes the [pool's settings](../dns/smart-dns-pool.en.md), among them `discovery`, which also steers Soar's own discovery: `country`, `sample_ranges`, `want` (default 16 here), `concurrency` (16), `pace` (`20ms`). With the pool off, write `{"enabled": false, "discovery": {...}}`. |
 | `pretest_domain` | string | `"www.google.com"` | With the pool: the name queried to check a resolver. |
 | `pretest_record_type` | string | `"a"` | With the pool: the record type of that query. |
-| `tcp` | string | `"auto"` | DNS over TCP: `auto` (for a resolver whose UDP never answers), `on`, `only` or `off`. `off` with the pool alone. |
+| `tcp` | string | `"auto"` | DNS over TCP: `auto` (for a resolver whose UDP never answers), `on`, `only` or `off`. The pool itself never gets a TCP path. |
 | `safe_qname` | int | `101` | Name length every resolver starts at. |
 | `max_qname` | int | `253` | Longest name a resolver is probed up to. |
 | `max_answer` | int | `1232` | Largest DNS answer probed up to, in bytes. |
 | `hold` | duration | `500ms` | How long the server may hold an idle query. |
 | `max_inflight` | int | `128` | Queries outstanding over all resolvers (at most 1024). |
-| `max_path_window` | int | `32`; `max_inflight` with the pool alone | Queries outstanding over one resolver. |
+| `max_path_window` | int | `32`; for the pool `max_inflight` | Queries outstanding over one resolver. |
 | `max_streams` | int | `64` | Connections open at once (at most 256). |
 | `stream_window` | int | `262144` | Each connection's receive window, in bytes. |
 | `send_buffer` | int | `65536` | Each connection's send buffer, in bytes. |

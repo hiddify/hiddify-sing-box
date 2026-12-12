@@ -77,8 +77,10 @@ func TestH_SoarNewOutbound(t *testing.T) {
 	require.Equal(t, testZone, cfg.Zone)
 	require.Equal(t, []string{out.pool.Addr()}, cfg.Resolvers)
 	require.False(t, cfg.Discovery.Enabled)
-	require.Equal(t, "off", cfg.TCP)
-	require.Equal(t, 128, cfg.MaxPathWindow)
+	require.Equal(t, "", cfg.TCP)
+	require.Equal(t, 0, cfg.MaxPathWindow)
+	require.True(t, cfg.UDPOnly(out.pool.Addr()))
+	require.Equal(t, 128, cfg.PathWindow(out.pool.Addr()))
 	require.Len(t, out.candidates, 2)
 	require.Equal(t, defaultConnectTimeout, out.connectTimeout)
 	require.Equal(t, "www.google.com", out.options.PreTestDomain)
@@ -104,6 +106,12 @@ func TestH_SoarNewOutbound(t *testing.T) {
 	require.True(t, cfg.Discovery.Enabled)
 	require.Equal(t, "", cfg.TCP)
 	require.Equal(t, 0, cfg.MaxPathWindow)
+	// the pool keeps its own window and stays UDP with discovery on too; discovered
+	// resolvers keep the per-resolver default and may get a TCP path (hiddify-app#2798)
+	require.True(t, cfg.UDPOnly(out.pool.Addr()))
+	require.False(t, cfg.UDPOnly("8.8.8.8:53"))
+	require.Equal(t, 128, cfg.PathWindow(out.pool.Addr()))
+	require.Equal(t, 0, cfg.PathWindow("8.8.8.8:53"))
 
 	// smart_pool off: every resolver is a path of the client's own
 	out = newTestOutbound(t, option.SoarOptions{Domain: testZone, PublicKey: key, Resolvers: []string{"8.8.8.8", "1.1.1.1:5353", "[2001:db8::1]"}, SmartPool: &option.SmartPoolOptions{}, TCP: "ON", MaxPathWindow: 16})

@@ -30,6 +30,12 @@ type PoolOptions struct {
 	// tunnel whose client times its own retransmissions by the round trip (DNSTT's KCP) a held
 	// query inflates the round trip and shrinks its window; a failed one is retransmitted.
 	FailFast bool
+	// FixedAttemptTimeout keeps each try at PerAttempt instead of the adaptive timeout
+	// (multidns.Options.DisableAdaptiveTimeout: the mean latency plus four deviations, from
+	// 300 ms). A tunnel whose server holds an idle query before answering (Soar's held polls)
+	// gets answers later than its quick ones by the hold: the adaptive timeout, learned from the
+	// quick ones, dropped them as late, so every held poll failed (hiddify-app#2798).
+	FixedAttemptTimeout bool
 }
 
 // PoolOptionsFrom reads an outbound's smart_pool block; nil means the defaults.
@@ -55,6 +61,7 @@ func managerOptions(logger log.ContextLogger, tag string, options PoolOptions) m
 		DownAfterFailures:      options.DownAfter,
 		LoadBalance:            LBFromString(options.LoadBalance),
 		PacingMaxWait:          pacingMaxWait(options.FailFast),
+		DisableAdaptiveTimeout: options.FixedAttemptTimeout,
 		Logger:                 NewLoggerAdapter(logger, tag),
 	}
 }

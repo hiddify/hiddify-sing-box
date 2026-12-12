@@ -28,6 +28,8 @@ replace masterdnsvpn-go => ../replace/MasterDnsVPN
 
 replace github.com/getlantern/soar => ../replace/soar
 
+replace github.com/hiddify/hmrd_multi_resolver_dns => ../replace/hmrd_multi_resolver_dns
+
 replace github.com/sagernet/sing-vmess => ../replace/sing-vmess
 
 replace github.com/xchacha20-poly1305/sing-trusttunnel => ../replace/sing-trusttunnel

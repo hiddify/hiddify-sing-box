@@ -339,6 +339,9 @@ replace masterdnsvpn-go => ./replace/MasterDnsVPN
 
 replace github.com/getlantern/soar => ./replace/soar
 
+// hmrd (smart DNS pool): github.com/hiddify/hmrd_multi_resolver_dns
+replace github.com/hiddify/hmrd_multi_resolver_dns => ./replace/hmrd_multi_resolver_dns
+
 replace github.com/amnezia-vpn/amneziawg-go/v3 => ./replace/amneziawg-go
 
 replace github.com/sagernet/sing-tun => ./replace/sing-tun

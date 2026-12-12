@@ -208,7 +208,11 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		if err != nil {
 			return nil, err
 		}
-		pool, err := dnspool.StartPool(logger, tag, dnspool.PoolOptionsFrom(options.SmartPool), dial)
+		poolOptions := dnspool.PoolOptionsFrom(options.SmartPool)
+		// the server holds idle polls before answering them: keep each try at its full timeout,
+		// or the pool drops a held answer as late once it has timed the quick ones
+		poolOptions.FixedAttemptTimeout = true
+		pool, err := dnspool.StartPool(logger, tag, poolOptions, dial)
 		if err != nil {
 			return nil, err
 		}
@@ -222,15 +226,24 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		// the client sees the pool as one resolver on the loopback, which reaches the resolvers
 		// (over TCP too) itself; discovered resolvers, if any, are paths of their own. Datagrams
 		// to the pool skip the protected socket, which may be bound to the outside interface.
-		config.Resolvers = []string{pool.Addr()}
+		poolPath := poolAddr.String()
+		config.Resolvers = []string{poolPath}
 		config.ListenPacket = func(ctx context.Context, network, address string) (net.PacketConn, error) {
 			return newSplitPacketConn(ctx, poolAddr, listenOutside)
 		}
-		if !discover {
-			config.TCP = "off"
-			if config.MaxPathWindow <= 0 {
-				// the client's per-resolver window would cap the whole pool
-				config.MaxPathWindow = max(config.MaxInflight, 128)
+		// The pool reaches its resolvers itself, over TCP too: the client never needs a TCP path
+		// to it, and one only failed every query in flight each time the pool closed it. Also
+		// with discovery on, when the client has paths of its own (hiddify-app#2798).
+		config.UDPOnly = func(resolver string) bool { return resolver == poolPath }
+		if config.MaxPathWindow <= 0 {
+			// the client's per-resolver window would cap the whole pool; discovered
+			// resolvers keep the per-resolver default
+			poolWindow := max(config.MaxInflight, 128)
+			config.PathWindow = func(resolver string) int {
+				if resolver == poolPath {
+					return poolWindow
+				}
+				return 0
 			}
 		}
 		logger.InfoContext(ctx, "soar smart_pool listening on ", pool.Addr())

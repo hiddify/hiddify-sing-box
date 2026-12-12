@@ -34,11 +34,11 @@ type SoarOptions struct {
 	PreTestRecordType string `json:"pretest_record_type,omitempty"`
 
 	// TCP is the use of DNS over TCP to the resolvers: auto (default: for a resolver whose UDP
-	// never answers), on, only or off. With the smart pool alone it is off: the pool reaches the
-	// resolvers itself.
+	// never answers), on, only or off. The smart pool never gets a TCP path: it reaches the
+	// resolvers itself, over TCP too; resolvers found by discovery follow this setting.
 	TCP string `json:"tcp,omitempty"`
-	// SafeQName is the query name length every resolver starts at (default 101, the most some
-	// networks pass); MaxQName the longest it probes up to (default 253).
+	// SafeQName is the query name length every resolver starts at (default 101; a resolver that
+	// keeps losing names that long goes below it); MaxQName the longest it probes up to (default 253).
 	SafeQName int `json:"safe_qname,omitempty"`
 	MaxQName  int `json:"max_qname,omitempty"`
 	// MaxAnswer caps the DNS answer size, in bytes, probed up to (default 1232).
@@ -46,8 +46,8 @@ type SoarOptions struct {
 	// Hold is how long the server may hold an idle query (default 500ms).
 	Hold badoption.Duration `json:"hold,omitempty"`
 	// MaxInflight caps the queries outstanding over all resolvers (default 128); MaxPathWindow
-	// over one resolver (default 32; with the smart pool alone, MaxInflight, since the pool is
-	// one).
+	// over one resolver (default 32; the smart pool, unless this is set, MaxInflight, since it
+	// is many).
 	MaxInflight   int `json:"max_inflight,omitempty"`
 	MaxPathWindow int `json:"max_path_window,omitempty"`
 	// MaxStreams caps the connections open at once (default 64, at most 256).

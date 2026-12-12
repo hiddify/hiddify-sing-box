@@ -54,3 +54,6 @@
 	path = replace/sing-trusttunnel
 	url = https://github.com/hiddify/sing-trusttunnel.git
 	branch = hiddify
+[submodule "replace/hmrd_multi_resolver_dns"]
+	path = replace/hmrd_multi_resolver_dns
+	url = https://github.com/hiddify/hmrd_multi_resolver_dns
