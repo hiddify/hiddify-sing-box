@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,21 +23,15 @@ import (
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	aTLS "github.com/sagernet/sing/common/tls"
-
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c" //nolint:staticcheck
 )
 
 var _ adapter.V2RayServerTransport = (*Server)(nil)
 
 type Server struct {
-	ctx        context.Context
 	logger     logger.ContextLogger
 	tlsConfig  tls.ServerConfig
 	handler    adapter.V2RayServerTransportHandler
 	httpServer *http.Server
-	h2Server   *http2.Server
-	h2cHandler http.Handler
 	host       []string
 	path       string
 	method     string
@@ -46,24 +41,21 @@ type Server struct {
 
 func NewServer(ctx context.Context, logger logger.ContextLogger, options option.V2RayHTTPOptions, tlsConfig tls.ServerConfig, handler adapter.V2RayServerTransportHandler) (*Server, error) {
 	server := &Server{
-		ctx:       ctx,
 		tlsConfig: tlsConfig,
 		logger:    logger,
 		handler:   handler,
-		h2Server: &http2.Server{
-			IdleTimeout: time.Duration(options.IdleTimeout),
-		},
-		host:    options.Host,
-		path:    options.Path,
-		method:  options.Method,
-		headers: options.Headers.Build(),
-		version: options.Version, //H
+		host:      options.Host,
+		path:      options.Path,
+		method:    options.Method,
+		headers:   options.Headers.Build(),
+		version:   options.Version, //H
 	}
 	if !strings.HasPrefix(server.path, "/") {
 		server.path = "/" + server.path
 	}
 	server.httpServer = &http.Server{
 		Handler:           server,
+		IdleTimeout:       time.Duration(options.IdleTimeout),
 		ReadHeaderTimeout: C.TCPTimeout,
 		MaxHeaderBytes:    http.DefaultMaxHeaderBytes,
 		BaseContext: func(net.Listener) context.Context {
@@ -73,18 +65,13 @@ func NewServer(ctx context.Context, logger logger.ContextLogger, options option.
 			return log.ContextWithNewID(ctx)
 		},
 	}
-	//nolint:staticcheck
-	server.h2cHandler = h2c.NewHandler(server, server.h2Server)
+	badhttp.ConfigureHTTP2(server.httpServer, false)
 	return server, nil
 }
 
 func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
-	if request.Method == "PRI" && len(request.Header) == 0 && request.URL.Path == "*" && request.Proto == "HTTP/2.0" {
-		s.h2cHandler.ServeHTTP(writer, request)
-		return
-	}
 	host := request.Host
-	if len(s.host) > 0 && !common.Contains(s.host, host) {
+	if len(s.host) > 0 && !slices.Contains(s.host, host) {
 		s.invalidRequest(writer, request, http.StatusBadRequest, E.New("bad host: ", host))
 		return
 	}
@@ -179,10 +166,10 @@ func (s *Server) Serve(listener net.Listener) error {
 			if len(s.tlsConfig.NextProtos()) == 0 { //H
 				s.tlsConfig.SetNextProtos([]string{"http/1.1"}) //H
 			} //H
-		} else if len(s.tlsConfig.NextProtos()) == 0 {
-			s.tlsConfig.SetNextProtos([]string{http2.NextProtoTLS, "http/1.1"})
-		} else if !common.Contains(s.tlsConfig.NextProtos(), http2.NextProtoTLS) {
-			s.tlsConfig.SetNextProtos(append([]string{http2.NextProtoTLS}, s.tlsConfig.NextProtos()...))
+		} else if len(s.tlsConfig.NextProtos()) == 0 { //H
+			s.tlsConfig.SetNextProtos([]string{"h2", "http/1.1"})
+		} else if !slices.Contains(s.tlsConfig.NextProtos(), "h2") {
+			s.tlsConfig.SetNextProtos(append([]string{"h2"}, s.tlsConfig.NextProtos()...))
 		}
 		listener = aTLS.NewListener(listener, s.tlsConfig)
 	}

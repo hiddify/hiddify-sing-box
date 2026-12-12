@@ -5,7 +5,6 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -29,58 +28,64 @@ import (
 var _ adapter.Router = (*Router)(nil)
 
 type Router struct {
-	ctx                          context.Context
-	logger                       log.ContextLogger
-	inbound                      adapter.InboundManager
-	outbound                     adapter.OutboundManager
-	dns                          adapter.DNSRouter
-	dnsTransport                 adapter.DNSTransportManager
-	connection                   adapter.ConnectionManager
-	network                      adapter.NetworkManager
-	httpClientManager            adapter.HTTPClientManager
-	rules                        []adapter.Rule
-	rulesAccess                  sync.RWMutex      // H: rules and rule-sets are replaced by hot reload
-	ruleSetContents              map[string][]byte // H: options of each rule-set, to reuse unchanged ones
-	needFindProcess              bool
-	ruleSetNeedFindProcess       atomic.Bool
-	ruleSetNeedFindProcessAccess sync.Mutex
-	hasUpdatableRuleSet          bool
-	needFindNeighbor             bool
-	leaseFiles                   []string
-	ruleSets                     []adapter.RuleSet
-	ruleSetMap                   map[string]adapter.RuleSet
-	ruleSetUpdater               *R.RuleSetUpdater
-	processSearcher              process.Searcher
-	processCache                 *freelru.Cache[processCacheKey, processCacheEntry]
-	neighborResolver             adapter.NeighborResolver
-	pauseManager                 pause.Manager
-	trackers                     []adapter.ConnectionTracker
-	platformInterface            adapter.PlatformInterface
-	dnsHijackSlots               chan struct{} //H: bounds the hijacked DNS queries handed off by HijackDNSPacket
-	hReload                      hReloadState  //H: what hot reloads of the rules left to close
+	ctx                           context.Context
+	logger                        log.ContextLogger
+	inbound                       adapter.InboundManager
+	outbound                      adapter.OutboundManager
+	dns                           adapter.DNSRouter
+	dnsTransport                  adapter.DNSTransportManager
+	connection                    adapter.ConnectionManager
+	network                       adapter.NetworkManager
+	httpClientManager             adapter.HTTPClientManager
+	rules                         []adapter.Rule
+	staticFindProcessLevel        process.FindLevel
+	ruleSetFindProcessLevel       atomic.Uint32
+	ruleSetFindProcessLevelAccess sync.Mutex
+	hasUpdatableRuleSet           bool
+	needFindNeighbor              bool
+	leaseFiles                    []string
+	ruleSets                      []adapter.RuleSet
+	ruleSetMap                    map[string]adapter.RuleSet
+	ruleSetUpdater                *R.RuleSetUpdater
+	processSearcher               process.Searcher
+	processCache                  *freelru.Cache[processCacheKey, processCacheEntry]
+	neighborResolver              adapter.NeighborResolver
+	pauseManager                  pause.Manager
+	trackers                      []adapter.ConnectionTracker
+	platformInterface             adapter.PlatformInterface
+	rulesAccess                   sync.RWMutex      // H: rules and rule-sets are replaced by hot reload
+	ruleSetContents               map[string][]byte // H: options of each rule-set, to reuse unchanged ones
+	dnsHijackSlots                chan struct{}     //H: bounds the hijacked DNS queries handed off by HijackDNSPacket
+	hReload                       hReloadState      //H: what hot reloads of the rules left to close
 }
 
 func NewRouter(ctx context.Context, logFactory log.Factory, options option.RouteOptions, dnsOptions option.DNSOptions) *Router {
 	platformInterface := service.FromContext[adapter.PlatformInterface](ctx)
+	var findProcessLevel process.FindLevel
+	if options.FindProcess || hasRule(options.Rules, isProcessPathRule) || hasDNSRule(dnsOptions.Rules, isProcessPathDNSRule) {
+		findProcessLevel = process.FindLevelPath
+	} else if hasRule(options.Rules, isProcessOwnerRule) || hasDNSRule(dnsOptions.Rules, isProcessOwnerDNSRule) || C.IsAndroid && platformInterface != nil {
+		findProcessLevel = process.FindLevelOwner
+	}
 	router := &Router{ //H: the manager learns the IPv6 carry-over below
-		ctx:               ctx,
-		logger:            logFactory.NewLogger("router"),
-		inbound:           service.FromContext[adapter.InboundManager](ctx),
-		outbound:          service.FromContext[adapter.OutboundManager](ctx),
-		dns:               service.FromContext[adapter.DNSRouter](ctx),
-		dnsTransport:      service.FromContext[adapter.DNSTransportManager](ctx),
-		connection:        service.FromContext[adapter.ConnectionManager](ctx),
-		network:           service.FromContext[adapter.NetworkManager](ctx),
-		httpClientManager: service.FromContext[adapter.HTTPClientManager](ctx),
-		rules:             make([]adapter.Rule, 0, len(options.Rules)),
-		ruleSetMap:        make(map[string]adapter.RuleSet),
-		ruleSetContents:   make(map[string][]byte),                   //H
-		dnsHijackSlots:    make(chan struct{}, dnsHijackConcurrency), //H
-		needFindProcess:   hasRule(options.Rules, isProcessRule) || hasDNSRule(dnsOptions.Rules, isProcessDNSRule) || options.FindProcess || C.IsAndroid && platformInterface != nil,
-		needFindNeighbor:  hasRule(options.Rules, isNeighborRule) || hasDNSRule(dnsOptions.Rules, isNeighborDNSRule) || hasLocalNeighborDNSServer(dnsOptions.Servers) || options.FindNeighbor,
-		leaseFiles:        options.DHCPLeaseFiles,
-		pauseManager:      service.FromContext[pause.Manager](ctx),
-		platformInterface: platformInterface,
+		ctx:                    ctx,
+		logger:                 logFactory.NewLogger("router"),
+		inbound:                service.FromContext[adapter.InboundManager](ctx),
+		outbound:               service.FromContext[adapter.OutboundManager](ctx),
+		dns:                    service.FromContext[adapter.DNSRouter](ctx),
+		dnsTransport:           service.FromContext[adapter.DNSTransportManager](ctx),
+		connection:             service.FromContext[adapter.ConnectionManager](ctx),
+		network:                service.FromContext[adapter.NetworkManager](ctx),
+		httpClientManager:      service.FromContext[adapter.HTTPClientManager](ctx),
+		rules:                  make([]adapter.Rule, 0, len(options.Rules)),
+		ruleSetMap:             make(map[string]adapter.RuleSet),
+		ruleSetContents:        make(map[string][]byte),                   //H
+		dnsHijackSlots:         make(chan struct{}, dnsHijackConcurrency), //H
+		staticFindProcessLevel: findProcessLevel,
+		needFindNeighbor:       hasRule(options.Rules, isNeighborRule) || hasDNSRule(dnsOptions.Rules, isNeighborDNSRule) || hasLocalNeighborDNSServer(dnsOptions.Servers) || options.FindNeighbor,
+		leaseFiles:             options.DHCPLeaseFiles,
+		pauseManager:           service.FromContext[pause.Manager](ctx),
+		platformInterface:      platformInterface,
 	}
 	hSetIPv6Fallback(router.connection, options.IPv6Fallback) //H
 	return router                                             //H
@@ -109,7 +114,7 @@ func (r *Router) Initialize(rules []option.Rule, ruleSets []option.RuleSet) erro
 			}
 			r.ruleSets = append(r.ruleSets, ruleSet)
 			r.ruleSetMap[tag] = ruleSet
-			r.ruleSetContents[tag] = ruleSetContent(options)
+			r.ruleSetContents[tag] = ruleSetContent(options) //H
 			if options.Type != C.RuleSetTypeInline {
 				r.hasUpdatableRuleSet = true
 			}
@@ -216,17 +221,17 @@ func (r *Router) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		if startContext != nil {
 			startContext.Close()
 		}
-		r.ruleSetUpdater = R.NewRuleSetUpdater(r.ctx, r.ruleSets)
+		r.ruleSetUpdater = R.NewRuleSetUpdater(r.ctx, r.logger, r.ruleSets)
 		if r.ruleSetUpdater != nil {
 			scope.Add(r.ruleSetUpdater.Close)
 		}
 		r.network.Initialize(r.ruleSets)
 		for _, ruleSet := range r.ruleSets {
 			ruleSet.RegisterCallback(func(adapter.RuleSet) {
-				r.updateRuleSetNeedFindProcess()
+				r.updateRuleSetFindProcessLevel()
 			})
 		}
-		r.updateRuleSetNeedFindProcess()
+		r.updateRuleSetFindProcessLevel()
 		r.initProcessSearcher(monitor) //H: also run by hot reload
 		if r.processSearcher != nil {
 			scope.Add(r.processSearcher.Close)
@@ -272,15 +277,28 @@ func (r *Router) AppendTracker(tracker adapter.ConnectionTracker) {
 }
 
 func (r *Router) NeedFindProcess() bool {
-	return r.needFindProcess || r.ruleSetNeedFindProcess.Load()
+	return r.findProcessLevel() != process.FindLevelNone
 }
 
-func (r *Router) updateRuleSetNeedFindProcess() {
-	r.ruleSetNeedFindProcessAccess.Lock()
-	defer r.ruleSetNeedFindProcessAccess.Unlock()
-	r.ruleSetNeedFindProcess.Store(slices.ContainsFunc(r.hRuleSets(), func(ruleSet adapter.RuleSet) bool { //H: a hot reload replaces them
-		return ruleSet.Metadata().ContainsProcessRule
-	}))
+func (r *Router) findProcessLevel() process.FindLevel {
+	return max(r.staticFindProcessLevel, process.FindLevel(r.ruleSetFindProcessLevel.Load()))
+}
+
+func (r *Router) updateRuleSetFindProcessLevel() {
+	r.ruleSetFindProcessLevelAccess.Lock()
+	defer r.ruleSetFindProcessLevelAccess.Unlock()
+	level := process.FindLevelNone
+	for _, ruleSet := range r.hRuleSets() { //H: a hot reload replaces them
+		metadata := ruleSet.Metadata()
+		if metadata.ContainsProcessPathRule {
+			level = process.FindLevelPath
+			break
+		}
+		if metadata.ContainsProcessOwnerRule {
+			level = process.FindLevelOwner
+		}
+	}
+	r.ruleSetFindProcessLevel.Store(uint32(level))
 }
 
 func (r *Router) NeedFindNeighbor() bool {

@@ -193,3 +193,11 @@ func hReadLimited(path string, flags int) ([]byte, error) {
 	}
 	return io.ReadAll(io.LimitReader(file, hIdentityFileLimit))
 }
+
+// hNeedProcessPaths says whether a lookup at level reads the process paths. On desktop Linux a Flatpak app id is
+// found with the process paths and is matched as a package name (hSplitProcessPaths), so a package_name rule,
+// which needs only FindLevelOwner, needs the paths too. On Android the package names come from the package
+// manager instead.
+func hNeedProcessPaths(level FindLevel) bool {
+	return level >= FindLevelPath || !C.IsAndroid && level >= FindLevelOwner
+}

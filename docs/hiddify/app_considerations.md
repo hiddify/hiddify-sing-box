@@ -56,6 +56,25 @@ do about it. Items marked **Required** break or misbehave until they are handled
   configs fail to load in the default build; keep the app from generating them, or build with the
   tag.
 
+- **sing-box v1.15.0-beta.1.** The fork is now on upstream v1.15.0-beta.1, merged (not rebased)
+  with alpha.16 as the merge base, since upstream rewrote its history after alpha.16. `sing`,
+  `sing-tun`, `sing-openvpn` and `tailscale` under `replace/` merged their new upstream pins on
+  `-beta1` branches (`v5-beta1`, `dev-beta1`, `main-beta1`, `dev-beta1`); `sing-mux`, `sing-vmess`,
+  `wireguard-go`, `quic-go` and `gvisor` kept theirs. What hiddify-core and the app must change:
+  - **Required:** `libbox.PlatformInterface` has a new method, `UnderAppStore() bool`
+    (sing-box refuses a TUN `loopback_address` when it is true). hiddify-core's
+    `MobilePlatformInterface` passes it on, and the app's Android `PlatformInterfaceWrapper`
+    and the iOS and macOS `ExtensionPlatformInterface` implement it, together with the new core
+    library.
+  - Process lookup has levels now (`process.FindLevel`): owner rules (`package_name`, `user`)
+    no longer read the process paths. On desktop Linux they still do, since a Flatpak app id,
+    matched as a package name, comes from them (`hNeedProcessPaths`).
+  - The HTTP/2 clients (V2Ray HTTP, gRPC lite, HTTP proxy) use net/http's HTTP/2 now and do the
+    TLS handshake when they dial: a client and a server with no common ALPN fail at dial.
+  - UoT writes its header in front of the payload: a packet writer must leave the front headroom
+    the connection asks for (`N.CalculateFrontHeadroom`), as `bufio.CopyPacket` does.
+  - New upstream module `github.com/sagernet/sing-ikev2`.
+
 - **sing-box v1.15.0-alpha.16.** The fork is now on upstream v1.15.0-alpha.16, and the forks
   under `replace/` on the matching upstream pins (`sing`, `sing-tun`, `sing-mux`, `sing-vmess`,
   `wireguard-go`, `quic-go` and `tailscale` on new `-alpha16` branches). What hiddify-core must

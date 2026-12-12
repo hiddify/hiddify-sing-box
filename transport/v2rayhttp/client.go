@@ -2,14 +2,11 @@ package v2rayhttp
 
 import (
 	"context"
-	"io"
 	"math/rand"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -17,55 +14,44 @@ import (
 	"github.com/sagernet/sing-box/common/tls"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
-	"github.com/sagernet/sing/common"
+	"github.com/sagernet/sing-box/transport/http2client"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
-	"golang.org/x/net/http2"
 )
 
 var _ adapter.V2RayMultiplexClientTransport = (*Client)(nil)
 
 type Client struct {
-	ctx        context.Context
 	dialer     N.Dialer
 	serverAddr M.Socksaddr
-	transport  common.TypedValue[http.RoundTripper]
-	http2      bool
+	http2      *http2client.Client
 	requestURL url.URL
 	host       []string
 	method     string
 	headers    http.Header
-	closeIdle  atomic.Bool
 }
 
 func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, options option.V2RayHTTPOptions, tlsConfig tls.Config) (adapter.V2RayClientTransport, error) {
 	useHTTP2 := tlsConfig != nil && options.Version != 1 //H
-	var transport http.RoundTripper
-	if !useHTTP2 {
-		if tlsConfig != nil { //H
+	var http2Client *http2client.Client
+	if !useHTTP2 { //H
+		if tlsConfig != nil { //H: HTTP/1.1 over TLS
 			if len(tlsConfig.NextProtos()) == 0 { //H
 				tlsConfig.SetNextProtos([]string{"http/1.1"}) //H
 			} //H
 			dialer = tls.NewDialer(dialer, tlsConfig) //H
 		} //H
-		transport = &http.Transport{
-			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				return dialer.DialContext(ctx, network, M.ParseSocksaddr(addr))
-			},
-		}
-	} else {
+	} else { //H
 		if len(tlsConfig.NextProtos()) == 0 {
-			tlsConfig.SetNextProtos([]string{http2.NextProtoTLS})
+			tlsConfig.SetNextProtos([]string{"h2"})
 		}
-		tlsDialer := tls.NewDialer(dialer, tlsConfig)
-		transport = &http2.Transport{
-			ReadIdleTimeout: time.Duration(options.IdleTimeout),
-			PingTimeout:     time.Duration(options.PingTimeout),
-			DialTLSContext: func(ctx context.Context, network, addr string, cfg *tls.STDConfig) (net.Conn, error) {
-				return tlsDialer.DialTLSContext(adapter.ContextForMultiplexSession(ctx), M.ParseSocksaddr(addr))
+		http2Client = http2client.NewClient(tls.NewDialer(dialer, tlsConfig), serverAddr, &http.Transport{
+			HTTP2: &http.HTTP2Config{
+				SendPingTimeout: time.Duration(options.IdleTimeout),
+				PingTimeout:     time.Duration(options.PingTimeout),
 			},
-		}
+		})
 	}
 	if options.Method == "" {
 		options.Method = http.MethodPut
@@ -95,21 +81,19 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 		headers.Set("User-Agent", C.DefaultBrowserAgent) //H
 	} //H
 	client := &Client{
-		ctx:        ctx,
 		dialer:     dialer,
 		serverAddr: serverAddr,
 		requestURL: requestURL,
 		host:       options.Host,
 		method:     options.Method,
-		headers:    headers,
-		http2:      useHTTP2,
+		headers:    headers, //H
+		http2:      http2Client,
 	}
-	client.transport.Store(transport)
 	return client, nil
 }
 
 func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
-	if !c.http2 {
+	if c.http2 == nil {
 		return c.dialHTTP(ctx)
 	} else {
 		return c.dialHTTP2(ctx)
@@ -144,15 +128,11 @@ func (c *Client) dialHTTP(ctx context.Context) (net.Conn, error) {
 }
 
 func (c *Client) dialHTTP2(ctx context.Context) (net.Conn, error) {
-	pipeInReader, pipeInWriter := io.Pipe()
-	requestCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	request := &http.Request{
 		Method: c.method,
-		Body:   pipeInReader,
 		URL:    &c.requestURL,
 		Header: c.headers.Clone(),
 	}
-	request = request.WithContext(requestCtx)
 	switch hostLen := len(c.host); hostLen {
 	case 0:
 		// https://github.com/v2fly/v2ray-core/blob/master/transport/internet/http/config.go#L13
@@ -162,56 +142,36 @@ func (c *Client) dialHTTP2(ctx context.Context) (net.Conn, error) {
 	default:
 		request.Host = c.host[rand.Intn(hostLen)]
 	}
-	conn := NewLateHTTPConn(pipeInWriter, cancel)
-	keepSession := adapter.KeepSessionFromContext(ctx)
-	conn.onClose = func() {
-		if c.closeIdle.Load() && !keepSession {
-			CloseIdleConnections(c.transport.Load())
-		}
+	session, _, err := c.http2.Acquire(ctx)
+	if err != nil {
+		return nil, err
 	}
-	handshakeTimeout := C.TCPTimeout
+	responseTimeout := C.TCPTimeout
 	if deadline, hasDeadline := ctx.Deadline(); hasDeadline {
-		handshakeTimeout = time.Until(deadline)
+		responseTimeout = time.Until(deadline)
 	}
-	var handshakeTimedOut atomic.Bool
-	handshakeTimer := time.AfterFunc(handshakeTimeout, func() {
-		handshakeTimedOut.Store(true)
-		cancel()
-	})
-	go func() {
-		response, err := c.transport.Load().RoundTrip(request)
-		handshakeTimer.Stop()
-		if err != nil {
-			if handshakeTimedOut.Load() {
-				err = os.ErrDeadlineExceeded
-			}
-			conn.Setup(nil, err)
-		} else if response.StatusCode != 200 {
-			response.Body.Close()
-			conn.Setup(nil, E.New("v2ray-http: unexpected status: ", response.Status))
-		} else {
-			conn.Setup(response.Body, nil)
-		}
-	}()
-	return conn, nil
+	return session.Open(ctx, request, responseTimeout), nil
 }
 
 func (c *Client) MultiplexEnabled() bool {
-	return c.http2
+	return c.http2 != nil
 }
 
 func (c *Client) SetKeepIdleConnections(keep bool) {
-	c.closeIdle.Store(!keep)
-	if !keep {
-		c.CloseIdleConnections()
+	if c.http2 != nil {
+		c.http2.SetKeepIdleConnections(keep)
 	}
 }
 
 func (c *Client) CloseIdleConnections() {
-	CloseIdleConnections(c.transport.Load())
+	if c.http2 != nil {
+		c.http2.CloseIdleConnections()
+	}
 }
 
 func (c *Client) Close() error {
-	c.transport.Store(ResetTransport(c.transport.Load()))
+	if c.http2 != nil {
+		return c.http2.Close()
+	}
 	return nil
 }

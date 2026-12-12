@@ -16,7 +16,7 @@ func TestH_RuleSetUpdateDuringReload(t *testing.T) {
 	go func() {
 		defer group.Done()
 		for range 2000 {
-			router.updateRuleSetNeedFindProcess() // what a rule-set's update callback runs
+			router.updateRuleSetFindProcessLevel() // what a rule-set's update callback runs
 		}
 	}()
 	go func() {

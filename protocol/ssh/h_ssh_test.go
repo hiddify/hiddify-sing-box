@@ -85,8 +85,11 @@ func (r *testRouter) RoutePacketConnectionEx(ctx context.Context, conn N.PacketC
 	r.record(metadata)
 	go func() {
 		defer conn.Close()
+		// as bufio.CopyPacket: a writer such as UoT puts its header in front of the payload
+		frontHeadroom := N.CalculateFrontHeadroom(conn)
 		for {
 			buffer := buf.NewPacket()
+			buffer.Resize(frontHeadroom, 0)
 			destination, err := conn.ReadPacket(buffer)
 			if err != nil {
 				buffer.Release()

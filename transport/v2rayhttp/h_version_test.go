@@ -77,31 +77,28 @@ func hNewClient(t *testing.T, options option.V2RayHTTPOptions, tlsConfig tls.Con
 func TestH_HTTPClientVersionSelection(t *testing.T) {
 	t.Run("plain", func(t *testing.T) {
 		client := hNewClient(t, option.V2RayHTTPOptions{}, nil)
-		require.False(t, client.http2)
+		require.Nil(t, client.http2)
 		require.False(t, client.MultiplexEnabled())
 		require.Equal(t, "http", client.requestURL.Scheme)
-		require.IsType(t, &http.Transport{}, client.transport.Load())
 	})
 	t.Run("plain version 2 stays http1", func(t *testing.T) {
 		client := hNewClient(t, option.V2RayHTTPOptions{Version: 2}, nil)
-		require.False(t, client.http2)
+		require.Nil(t, client.http2)
 	})
 	for _, version := range []int{0, 2} {
 		_, clientTLS := hNewTLSPair(t, nil, nil)
 		client := hNewClient(t, option.V2RayHTTPOptions{Version: version}, clientTLS)
-		require.True(t, client.http2, "version %d", version)
+		require.NotNil(t, client.http2, "version %d", version)
 		require.True(t, client.MultiplexEnabled())
 		require.Equal(t, "https", client.requestURL.Scheme)
-		require.IsType(t, &http2.Transport{}, client.transport.Load())
-		require.Equal(t, []string{http2.NextProtoTLS}, clientTLS.NextProtos())
+		require.Equal(t, []string{"h2"}, clientTLS.NextProtos())
 	}
 	t.Run("tls version 1", func(t *testing.T) {
 		_, clientTLS := hNewTLSPair(t, nil, nil)
 		client := hNewClient(t, option.V2RayHTTPOptions{Version: 1}, clientTLS)
-		require.False(t, client.http2)
+		require.Nil(t, client.http2)
 		require.False(t, client.MultiplexEnabled())
 		require.Equal(t, "https", client.requestURL.Scheme)
-		require.IsType(t, &http.Transport{}, client.transport.Load())
 		require.Equal(t, []string{"http/1.1"}, clientTLS.NextProtos())
 		_, isTLSDialer := client.dialer.(tls.Dialer)
 		require.True(t, isTLSDialer, "version 1 over TLS must wrap the dialer with TLS")
@@ -268,7 +265,9 @@ func TestH_HTTPVersionMismatchFails(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	conn, err := transport.DialContext(ctx)
-	require.NoError(t, err)
+	if err != nil {
+		return // the HTTP/2 client does the TLS handshake on dial: no common ALPN fails it here
+	}
 	defer conn.Close()
 	readDone := make(chan error, 1)
 	go func() {

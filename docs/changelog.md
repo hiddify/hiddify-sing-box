@@ -2,6 +2,47 @@
 icon: material/alert-decagram
 ---
 
+#### 1.15.0-beta.1
+
+* Add IKEv2 client and server support **1**
+* Improve MASQUE client interoperability **2**
+* Fixes and improvements
+
+**1**:
+
+The new [IKEv2 Client](/configuration/endpoint/ikev2-client/) and
+[IKEv2 Server](/configuration/endpoint/ikev2-server/) endpoints provide IKEv2/IPsec VPN support.
+The new [IKEv2 DNS server](/configuration/dns/server/ikev2/) uses DNS settings provided by the VPN server.
+
+**2**:
+
+The [MASQUE Client](/configuration/endpoint/masque-client/) now supports static tunnel addresses
+and new protocol options for compatibility with more servers.
+
+#### 1.15.0-alpha.18
+
+* Add reauthentication support for Tailscale endpoint **1**
+* Fixes and improvements
+
+**1**:
+
+You can now reauthenticate a [Tailscale](/configuration/endpoint/tailscale/) endpoint without logging out
+through the graphical clients, the Dashboard, or `sing-box api tailscale reauthenticate`.
+
+#### 1.14.9
+
+* iOS/tvOS: Reject `tun.loopback_address` in App Store builds
+* Fixes and improvements
+
+#### 1.15.0-alpha.17
+
+* Update tailscale to v1.106.3
+* Fixes and improvements
+
+#### 1.14.8
+
+* Fixes and improvements
+
 #### 1.15.0-alpha.16
 
 * Fixes and improvements

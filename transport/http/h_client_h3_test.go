@@ -110,11 +110,11 @@ func TestH_HTTP3TunnelFailureFallback(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { client.Close() })
 			tcp := &fallbackTestDialer{}
-			client.tlsDialer = nil
+			client.http2 = nil // skip HTTP/2: the fallback goes straight to the HTTP/1.1 dialer
 			client.http1Dialer = tcp
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			stream, err := client.OpenTunnel(ctx, "connect-ip", "/")
+			stream, err := client.OpenTunnel(ctx, hConnectIPRequest(t))
 			if mode == "authentication" || mode == "certificate" {
 				require.Error(t, err)
 				require.NotErrorIs(t, err, ErrHTTP3Unavailable)
@@ -139,7 +139,7 @@ func TestH_HTTP3TunnelFailureFallback(t *testing.T) {
 				_, err = stream.(DatagramStream).ReceiveDatagram(ctx)
 				require.ErrorIs(t, err, ErrHTTP3Unavailable)
 				client.ReportTunnelError(err)
-				nextStream, err := client.OpenTunnel(ctx, "connect-ip", "/")
+				nextStream, err := client.OpenTunnel(ctx, hConnectIPRequest(t))
 				require.NoError(t, err)
 				nextStream.Close()
 			}

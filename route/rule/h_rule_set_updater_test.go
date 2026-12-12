@@ -40,7 +40,7 @@ func hUpdaterRuleSet(t *testing.T, url string, lastUpdated time.Time, retryDelay
 func hRunUpdater(t *testing.T, ruleSet *RemoteRuleSet, wait time.Duration) bool {
 	loaded := make(chan struct{}, 16)
 	ruleSet.RegisterCallback(func(adapter.RuleSet) { loaded <- struct{}{} })
-	updater := NewRuleSetUpdater(context.Background(), []adapter.RuleSet{ruleSet})
+	updater := NewRuleSetUpdater(context.Background(), logger.NOP(), []adapter.RuleSet{ruleSet})
 	updater.Start()
 	defer updater.Close()
 	select {

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	C "github.com/sagernet/sing-box/constant"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -158,4 +160,12 @@ func TestH_ReadAsideKeepsMarkOfHungRead(t *testing.T) {
 	data, err := hReadAside(key, "b", 0)
 	require.NoError(t, err)
 	require.Equal(t, []byte("b"), data)
+}
+
+// A package_name rule asks for the owner only, but on desktop Linux a Flatpak app id, matched as
+// a package name, comes from the process paths.
+func TestH_PackageNameRuleReadsProcessPaths(t *testing.T) {
+	require.False(t, hNeedProcessPaths(FindLevelNone))
+	require.True(t, hNeedProcessPaths(FindLevelPath))
+	require.Equal(t, !C.IsAndroid, hNeedProcessPaths(FindLevelOwner))
 }

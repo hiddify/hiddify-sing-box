@@ -494,13 +494,13 @@ func TestH_HotReloadedRuleSetsCloseWithBox(t *testing.T) {
 	require.Eventually(t, func() bool { return updaters() == before+1 }, 10*time.Second, 20*time.Millisecond, "one updater runs")
 	fileSet, loaded := instance.Router().RuleSet("file-set")
 	require.True(t, loaded)
-	require.True(t, fileSet.Metadata().ContainsProcessRule)
+	require.True(t, fileSet.Metadata().ContainsProcessPathRule)
 	require.True(t, instance.Router().NeedFindProcess())
 
 	require.NoError(t, instance.Close())
 	require.Eventually(t, func() bool { return updaters() == before }, 10*time.Second, 20*time.Millisecond,
 		"the rule-set updater of the last reload still runs after the box closed")
-	require.False(t, fileSet.Metadata().ContainsProcessRule, "a rule-set the reload created was not closed")
+	require.False(t, fileSet.Metadata().ContainsProcessPathRule, "a rule-set the reload created was not closed")
 
 	rulesOnly := hParseOptions(t, ctx, config("", ""))
 	_, err = instance.HotReloadWithResult(context.Background(), &rulesOnly)
