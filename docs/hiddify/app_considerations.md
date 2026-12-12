@@ -333,6 +333,12 @@ do about it. Items marked **Required** break or misbehave until they are handled
   `establish_tunnel_timeout` 3 minutes. The outbound carries UDP (except QUIC) over the fork's
   udpgw client (`Controller.DialUDP`), which upstream Psiphon does not have: going back to the
   upstream core needs that client kept here.
+- **ModPsiphon.** A `psiphon` outbound whose server list, list key, server-entry key or target
+  server is not Psiphon's own (the defaults or the embedded `"hiddify"` config), as a
+  `psiphon://` link with `remote_server_list_url` or `remote_server_list_signature_public_key`
+  makes, has the display type `ModPsiphon` (sent as `OutboundInfo.type`) and keeps its files in
+  `data/psiphon-mod/<id>/<tag>`. The app shows the type as it comes; it must not map it back to
+  "Psiphon". See [ModPsiphon](features/protocols/psiphon.en.md#modpsiphon-servers-or-keys-that-are-not-psiphons-own).
 - **Deep search: ask the user.** WARP (over WireGuard, AmneziaWG or MASQUE) and the unblocker's Psiphon
   implement `adapter.DeepSearcher`: when their search finds nothing within `search_timeout`
   (1 minute), `DeepSearchAvailable()` is true, and hiddify-core sends it as

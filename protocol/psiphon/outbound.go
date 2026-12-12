@@ -73,6 +73,7 @@ type Outbound struct {
 	establishTimeout time.Duration
 	options          option.PsiphonOutboundOptions // H: for the first hop by detour, see PreStart
 	lastWayPending   bool                          // H: the next attempt is the first of a search: it tries the last way (see h_last_way.go)
+	modded           bool                          // H: its servers or their key are not Psiphon's own: shown as ModPsiphon (see h_mod.go)
 }
 
 type tunnelOwner struct{ notify func() }
@@ -122,7 +123,11 @@ func NewOutbound(ctx context.Context, _ adapter.Router, logger log.ContextLogger
 		// the network named by the scanner's detection, unless set (see scanEdges)
 		fixedNetworkID:   config.NetworkID != defaultNetworkID,
 		establishTimeout: timeout,
+		modded:           isModPsiphon(config), //H
 	}
+	if outbound.modded { //H
+		logger.Warn("psiphon: ", tag, " uses a server list or key that is not Psiphon's own: shown as ", displayModPsiphon, ", its files kept in ", config.DataRootDirectory) //H
+	} //H
 	if scannerEnabled(options) {
 		outbound.useScanner()
 	}
@@ -346,6 +351,9 @@ func buildConfig(options option.PsiphonOutboundOptions, timeout time.Duration, t
 	if dataDir == "" {
 		dataDir = defaultDataDirectory
 	}
+	if isModPsiphon(config) { //H: servers or a key not Psiphon's own: files of their own (see h_mod.go)
+		dataDir = modDataDirectory(dataDir, config) //H
+	} //H
 	// each outbound downloads into a directory of its own: several Psiphon outbounds run at once
 	// (one per egress region), and must not write the same server list files. What was kept in
 	// the shared directory before is migrated.

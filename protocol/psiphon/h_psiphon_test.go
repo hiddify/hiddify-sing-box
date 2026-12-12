@@ -64,7 +64,8 @@ func TestH_PsiphonBuildConfigOverrides(t *testing.T) {
 	}
 	config, err := buildConfig(options, 90*time.Second, "psiphon")
 	require.NoError(t, err)
-	require.Equal(t, filepath.Join("/tmp/psi", "psiphon"), config.DataRootDirectory)
+	modDir := modDataDirectory("/tmp/psi", config)
+	require.Equal(t, filepath.Join("/tmp/psi-mod", filepath.Base(modDir), "psiphon"), config.DataRootDirectory, "another server list: files of its own")
 	require.Equal(t, "DE", config.EgressRegion)
 	require.Equal(t, "PC", config.PropagationChannelId)
 	require.Equal(t, "SP", config.SponsorId)
@@ -77,8 +78,8 @@ func TestH_PsiphonBuildConfigOverrides(t *testing.T) {
 	require.Equal(t, "socks5://127.0.0.1:1080", config.UpstreamProxyURL)
 	require.False(t, config.AllowDefaultDNSResolverWithBindToDevice)
 	require.Equal(t, 90, *config.EstablishTunnelTimeoutSeconds)
-	require.Equal(t, "/tmp/psi", config.MigrateDataStoreDirectory)
-	require.Equal(t, filepath.Join("/tmp/psi", "server_list_compressed"), config.MigrateRemoteServerListDownloadFilename)
+	require.Equal(t, modDir, config.MigrateDataStoreDirectory, "Psiphon's own files are never migrated into it")
+	require.Equal(t, filepath.Join(modDir, "server_list_compressed"), config.MigrateRemoteServerListDownloadFilename)
 }
 
 func TestH_PsiphonDurationToSeconds(t *testing.T) {
@@ -193,7 +194,7 @@ func TestH_PsiphonBuildConfigFromPartnerConfig(t *testing.T) {
 	require.Equal(t, "encrypted-parameters", config.AdditionalParameters)
 	// unset values still get the defaults; managed values are not taken from the config
 	require.Equal(t, defaultRemoteServerListURL, config.RemoteServerListUrl)
-	require.Equal(t, filepath.Join(defaultDataDirectory, "psiphon"), config.DataRootDirectory, "a directory per outbound")
+	require.Equal(t, filepath.Join(modDataDirectory(defaultDataDirectory, config), "psiphon"), config.DataRootDirectory, "its own list key: a ModPsiphon")
 	require.Equal(t, 90, *config.EstablishTunnelTimeoutSeconds, "a 0 (forever) timeout must not hang the outbound")
 	require.True(t, config.DisableLocalHTTPProxy)
 	require.True(t, config.DisableLocalSocksProxy)

@@ -190,6 +190,24 @@ The `network` field is accepted but has no effect: the outbound is TCP only.
 For each identity and server list field, the order is: the value set in the outbound, then the
 value in `config`, then the default.
 
+### ModPsiphon: servers or keys that are not Psiphon's own
+
+A share link or a config can set its own server list and the key that signs it
+(`remote_server_list_url`, `remote_server_list_signature_public_key`), or its own server and
+server-entry key (in `config`). Such an outbound then trusts whatever servers that list names, not
+Psiphon's. It still works, but:
+
+- its display type is **`ModPsiphon`**, not `Psiphon`, so the user does not take it for the Psiphon
+  network;
+- it keeps its files apart: `<data_directory>-mod/<id>/<tag>`, where `<id>` is made from its
+  server list, keys and server. Servers it learned never mix with Psiphon's, nor with another
+  ModPsiphon's, and Psiphon's files are never moved into it;
+- a warning is logged when it is created.
+
+Psiphon's own are the defaults and the app's embedded config (`"hiddify"`). A `henc://` or
+base64 `config` is not trusted for this: anyone can make one. A link that names Psiphon's own
+list and key is plain Psiphon.
+
 ## Sources and credits
 
 Parts of this feature come from these projects. Thanks to their authors.
