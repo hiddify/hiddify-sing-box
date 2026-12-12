@@ -61,4 +61,17 @@ type KeepTopOptions struct {
 	// that may beat the kept ones, and an outbound that answered before and failed more than
 	// refresh ago. 1 hour when 0; below 0, never.
 	Refresh badoption.Duration `json:"refresh,omitempty"`
+	// Groups each keep the count fastest of their own lazy outbounds in use too, beside the
+	// count fastest of all, as pinned ones: a group of a few outbounds (a routing rule's) would
+	// otherwise often have none of them in use, and use the first one, untested.
+	Groups []KeepTopGroupOptions `json:"groups,omitempty"`
+}
+
+// KeepTopGroupOptions is a group of keep top (KeepTopOptions.Groups). //H
+type KeepTopGroupOptions struct {
+	// Outbounds are the tags of the group's outbounds; the ones that are not lazy are always in
+	// use, and the group keeps the count fastest of the others.
+	Outbounds badoption.Listable[string] `json:"outbounds,omitempty"`
+	// Count is how many of them to keep in use: 1 when 0.
+	Count int `json:"count,omitempty"`
 }

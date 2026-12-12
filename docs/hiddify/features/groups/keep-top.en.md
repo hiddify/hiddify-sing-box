@@ -85,6 +85,12 @@ It does not. It only decides which outbounds exist and which are used.
 - The outbound selected in a selector, and the ones listed in `pinned`, are always used,
   whatever their ping, beside the `count` fastest. Selecting or pinning one that
   rests takes it out of rest and tests it.
+- Each of `groups` keeps the `count` fastest of its own lazy outbounds in use too, as pinned
+  ones, beside the `count` fastest of all: a small group (the proxies of a routing rule) then
+  always has some of its own in use, and only those, not the whole group. They are ranked by their
+  pings: the ones that answered, fastest first, then the untested, then the ones that timed out;
+  one that stops answering gives its place to the next, and a pick through the ones at rest
+  (`refresh`) lets a faster one take its place.
 - An outbound that goes to rest keeps its connections until they end.
 - When every kept outbound has timed out, a new pick goes through them again; the ones that
   answer stay in use while it looks. When none answers at all, it goes through them again after
@@ -160,6 +166,7 @@ Outbound field:
 | `batch` | int | `10` | How many outbounds are tested at a time, beside the best so far. Below `0`: all at once. |
 | `quick` | bool | `false` | End the pick once the outbounds still to test were slower at their last test than the ones found. |
 | `pinned` | list of strings | | Tags of lazy outbounds that are always in use beside the `count` fastest, whatever their ping, like the one selected in a selector. |
+| `groups` | list of objects | | Groups that each keep their fastest in use too: `outbounds`, the tags of the group, and `count`, how many of its lazy ones to keep (`1` when `0`). |
 | `refresh` | duration | `1h` | With every place taken, how often a pick looks at the ones at rest again, and with `quick` how old an answer may be before it is tested again. Below `0`: never. |
 
 ## Notes

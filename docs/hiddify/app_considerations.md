@@ -468,7 +468,9 @@ do about it. Items marked **Required** break or misbehave until they are handled
   in use, without a loading mark. Selecting one takes it out of rest and tests it; a tap on its
   ping tests it; a URL test or a speed test of a group is of the ones in use. The proxies the
   user keeps loaded (`keep-top-pinned`, a list of tags, from the proxy's details) are always in
-  use beside the fastest. `OutboundGroup.keep_top_picking` says a pick is under way, for the
+  use beside the fastest. The group of a routing rule's proxy filter (hiddify-core) keeps its own
+  fastest in use too (`keep_top.groups`): only those of its proxies join the ones in use.
+  `OutboundGroup.keep_top_picking` says a pick is under way, for the
   footer of the list; it is also true while keep top fills a free place or tests the proxies at
   rest again (after 10 and 30 minutes, then 1, 2, 4 and every 6 hours), which needs nothing from the app. A proxy at
   rest that answers a test of the list is used at once while a place is free, and in the place of

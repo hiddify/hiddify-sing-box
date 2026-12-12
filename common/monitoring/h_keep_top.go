@@ -407,6 +407,14 @@ func (m *OutboundMonitoring) keepTopPinnedLocked() []string {
 				pinned = append(pinned, tag)
 			}
 		}
+		// each group's fastest (keep_top.groups)
+		for _, group := range k.options.Groups {
+			for _, tag := range groupBest(group, k.tags, k.owners, k.pings) {
+				if !slices.Contains(pinned, tag) {
+					pinned = append(pinned, tag)
+				}
+			}
+		}
 	}
 	// held by what needs the real one (a DNS server its endpoint): it runs anyway
 	for tag, owner := range k.owners {
