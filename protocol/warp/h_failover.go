@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -57,6 +58,12 @@ type warpFailover struct {
 	connectedAt time.Time
 	recorded    bool // the current endpoint's first handshake is counted
 	lastTx      uint64
+	// networkCheckPending is a network change seen while the device or network was paused: its
+	// check waits for the wake, as the endpoint may not answer on the new network
+	networkCheckPending bool
+	// networkCheckMissed is a network change whose check found another check running: set
+	// without access (its TryLock failed), taken by the next check
+	networkCheckMissed atomic.Bool
 }
 
 func (w *WARPEndpoint) scannerEnabled() bool {
@@ -554,6 +561,8 @@ func (w *WARPEndpoint) InterfaceUpdated(ctx context.Context) {
 func (w *WARPEndpoint) watch(session *warpSession) {
 	ticker := time.NewTicker(failoverInterval)
 	defer ticker.Stop()
+	woken, stopWakes := wakeSignal(service.FromContext[pause.Manager](w.ctx))
+	defer stopWakes()
 	for {
 		select {
 		case <-session.done:
@@ -561,6 +570,8 @@ func (w *WARPEndpoint) watch(session *warpSession) {
 		case <-w.ctx.Done():
 			return
 		case <-ticker.C:
+			w.check(session, false)
+		case <-woken: // a network change seen while paused is checked now, not at the next tick
 			w.check(session, false)
 		}
 	}
@@ -578,10 +589,15 @@ func (w *WARPEndpoint) check(session *warpSession, networkChanged bool) {
 		return
 	}
 	if !failover.access.TryLock() {
+		if networkChanged { // the running check may not have seen the change: the next one checks it
+			failover.networkCheckMissed.Store(true)
+		}
 		return
 	}
 	defer failover.access.Unlock()
-	if pauseManager := service.FromContext[pause.Manager](w.ctx); pauseManager != nil && (pauseManager.IsDevicePaused() || pauseManager.IsNetworkPaused()) {
+	paused := w.paused()
+	networkChanged = failover.takeNetworkCheck(paused, networkChanged)
+	if paused { // a paused device connects nothing: the endpoint is checked after the wake
 		return
 	}
 	var inner adapter.Outbound
@@ -678,4 +694,38 @@ func peerStatus(inner adapter.Outbound) (lastHandshake time.Time, tx uint64) {
 		lastHandshake = time.Unix(seconds, nanoseconds)
 	}
 	return
+}
+
+// takeNetworkCheck tells whether a check is to be done as after a network change. A network
+// change while paused is kept for the first check after the wake: the check of the change itself
+// is skipped while paused, and the next one would only replace an endpoint that is stuck for
+// staleHandshake. Called under failover.access.
+func (f *warpFailover) takeNetworkCheck(paused, networkChanged bool) bool {
+	networkChanged = f.networkCheckMissed.Swap(false) || networkChanged
+	if paused {
+		f.networkCheckPending = f.networkCheckPending || networkChanged
+		return false
+	}
+	networkChanged = networkChanged || f.networkCheckPending
+	f.networkCheckPending = false
+	return networkChanged
+}
+
+// wakeSignal receives once for each device or network wake of manager (none without a manager),
+// until stop. The pause manager calls back under its lock, so the callback only signals.
+func wakeSignal(manager pause.Manager) (woken <-chan struct{}, stop func()) {
+	if manager == nil {
+		return nil, func() {}
+	}
+	signal := make(chan struct{}, 1)
+	element := manager.RegisterCallback(func(event int) {
+		if event != pause.EventDeviceWake && event != pause.EventNetworkWake {
+			return
+		}
+		select {
+		case signal <- struct{}{}:
+		default: // a check is already due
+		}
+	})
+	return signal, func() { manager.UnregisterCallback(element) }
 }
