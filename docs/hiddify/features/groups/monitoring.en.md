@@ -200,7 +200,9 @@ the groups take its results, the `candidates` fastest working members of every g
 and the one the group's selection leads to, each send `upload_bytes` with `POST <endpoint>/__up`
 and receive `download_bytes` with `GET <endpoint>/__down?bytes=<n>`, through themselves, within
 `timeout`; a size of `0` skips that direction, and the next endpoint is tried when one fails. An
-outbound passes when each request made answers 2xx and the download brings every byte.
+outbound passes when each request made answers 2xx and the download brings every byte. When
+every endpoint answers it with another status (a rate limit on its exit IP, say), the answer still
+came back through it, so it is not failed: it stays unchecked.
 
 When at least one candidate passed, the endpoint works and every candidate's result counts: a
 [balancer](balancer.en.md) ranks a member that failed behind every member that did not fail

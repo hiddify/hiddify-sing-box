@@ -139,6 +139,34 @@ func TestH_MonitoringTransferCheckEndpointDown(t *testing.T) {
 	require.Nil(t, transferOf(m, "b"))
 }
 
+// An endpoint that refuses the check through one outbound (a rate limit on its exit IP: 429)
+// tells nothing about that outbound: it stays unchecked while another member passes.
+func TestH_MonitoringTransferCheckRejected(t *testing.T) {
+	url, endpoint, addr := transferServer(t, false)
+	limited := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/__up", "/__down":
+			io.Copy(io.Discard, r.Body)
+			w.WriteHeader(http.StatusTooManyRequests)
+		default:
+			time.Sleep(3 * time.Millisecond)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	t.Cleanup(limited.Close)
+	good := &fakeOutbound{tag: "good", dial: dialTo(addr, nil)}
+	exit := limited.Listener.Addr().String() // the rated outbound's exit reaches the limited one
+	rated := &fakeOutbound{tag: "rated", dial: func(ctx context.Context, network string, _ M.Socksaddr) (net.Conn, error) {
+		var dialer net.Dialer
+		return dialer.DialContext(ctx, network, exit)
+	}}
+	grp := &fakeGroup{fakeOutbound: fakeOutbound{tag: "grp"}, all: []string{"good", "rated"}}
+	m := startTransferMonitor(t, url, endpoint, []string{"good", "rated"}, good, rated, grp)
+	require.NotNil(t, transferOf(m, "good"))
+	require.True(t, *transferOf(m, "good"))
+	require.Nil(t, transferOf(m, "rated"), "a refusal of the endpoint is no failure of the outbound")
+}
+
 // A hot reload turns the check on and off with the schedule; without endpoints, or with nothing
 // to move either way, it is off. The sizes have no default: a direction of 0 is not checked.
 func TestH_MonitoringTransferCheckSchedule(t *testing.T) {

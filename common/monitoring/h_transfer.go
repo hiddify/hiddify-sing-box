@@ -2,6 +2,7 @@ package monitoring
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"time"
@@ -93,7 +94,7 @@ func (m *OutboundMonitoring) checkTransfers() {
 		m.forgetTransfers(nil)
 		return
 	}
-	results := make([]bool, len(tags))
+	results := make([]transferResult, len(tags))
 	through := make([]adapter.Outbound, len(tags)) // the instances checked: a reload may replace one meanwhile
 	slots := make(chan struct{}, max(m.workersCount, 1))
 	var wg sync.WaitGroup
@@ -120,8 +121,8 @@ func (m *OutboundMonitoring) checkTransfers() {
 		return
 	}
 	passed := 0
-	for _, ok := range results {
-		if ok {
+	for _, result := range results {
+		if result == transferPassed {
 			passed++
 		}
 	}
@@ -133,8 +134,8 @@ func (m *OutboundMonitoring) checkTransfers() {
 			continue
 		}
 		var transfer *bool
-		if passed > 0 {
-			ok := results[i]
+		if passed > 0 && results[i] != transferUnknown {
+			ok := results[i] == transferPassed
 			transfer = &ok
 		}
 		m.setTransfer(tag, transfer, through[i])
@@ -235,27 +236,43 @@ func (m *OutboundMonitoring) transferCandidate(reg *monitoringRegistry, tag stri
 	return state.history.Delay, state.workedLocked()
 }
 
-// transferOf reports whether tag carried the upload and the download through one of the
-// endpoints, each tried in turn within the plan's timeout, and the instance it went through: nil
-// when tag is no longer monitored.
-func (m *OutboundMonitoring) transferOf(tag string, plan *transferPlan) (bool, adapter.Outbound) {
+// transferResult is what the transfer check learned of one outbound.
+type transferResult uint8
+
+const (
+	// transferUnknown: no endpoint was tried, or every one refused the request with a non-2xx
+	// answer (a rate limit on the outbound's exit IP, say). That answer came back through the
+	// outbound, so it is no failure of the outbound; it stays unchecked.
+	transferUnknown transferResult = iota
+	transferPassed
+	transferFailed
+)
+
+// transferOf reports what the check learned of tag, each endpoint tried in turn within the
+// plan's timeout, and the instance it went through: nil when tag is no longer monitored.
+func (m *OutboundMonitoring) transferOf(tag string, plan *transferPlan) (transferResult, adapter.Outbound) {
 	state := m.getState(tag)
 	if state == nil {
-		return false, nil
+		return transferUnknown, nil
 	}
 	release := adapter.AcquireOutbound(state.outbound) // a lazy outbound stays over the check
 	defer release()
 	timeout := m.timeoutFactor(state.outbound) * plan.timeout
+	result := transferUnknown
 	for _, endpoint := range plan.endpoints {
 		ctx, cancel := context.WithTimeout(m.ctx, timeout)
 		err := urltest.URLTestTransfer(ctx, endpoint, state.outbound, plan.upload, plan.download)
 		cancel()
 		if err == nil {
-			return true, state.outbound
+			return transferPassed, state.outbound
 		}
 		m.logger.Debug("outbound ", tag, ": transfer check at ", endpoint, " failed: ", err)
+		var rejected *urltest.TransferRejectedError
+		if !errors.As(err, &rejected) {
+			result = transferFailed
+		}
 	}
-	return false, state.outbound
+	return result, state.outbound
 }
 
 // setTransfer records the transfer check's result of tag, and tells its groups when it changed.

@@ -55,6 +55,18 @@ func URLTestTransfer(ctx context.Context, endpoint string, detour N.Dialer, uplo
 	return nil
 }
 
+// TransferRejectedError is a non-2xx answer of the endpoint. The request and its answer went
+// through the outbound, so it tells about the endpoint (a rate limit on the exit IP, an outage),
+// not about whether the outbound carries data.
+type TransferRejectedError struct {
+	Direction  string
+	StatusCode int
+}
+
+func (e *TransferRejectedError) Error() string {
+	return e.Direction + ": status " + strconv.Itoa(e.StatusCode)
+}
+
 // transferUp sends size bytes with POST <endpoint>/__up and wants a 2xx answer.
 func transferUp(ctx context.Context, client *http.Client, endpoint string, size int) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+"/__up", bytes.NewReader(make([]byte, size)))
@@ -69,7 +81,7 @@ func transferUp(ctx context.Context, client *http.Client, endpoint string, size 
 	io.Copy(io.Discard, response.Body)
 	response.Body.Close()
 	if response.StatusCode/100 != 2 {
-		return E.New("upload: status ", response.StatusCode)
+		return &TransferRejectedError{Direction: "upload", StatusCode: response.StatusCode}
 	}
 	return nil
 }
@@ -86,7 +98,7 @@ func transferDown(ctx context.Context, client *http.Client, endpoint string, siz
 	}
 	defer response.Body.Close()
 	if response.StatusCode/100 != 2 {
-		return E.New("download: status ", response.StatusCode)
+		return &TransferRejectedError{Direction: "download", StatusCode: response.StatusCode}
 	}
 	received, err := io.Copy(io.Discard, io.LimitReader(response.Body, int64(size)))
 	if err != nil {
