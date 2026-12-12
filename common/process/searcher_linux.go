@@ -94,7 +94,7 @@ func (s *linuxSearcher) FindProcessInfo(ctx context.Context, network string, sou
 			return !strings.HasPrefix(processPath, "/system/bin/app_process")
 		})
 	} else {
-		processInfo.ProcessPaths = processPaths
+		processInfo.ProcessPaths, processInfo.PackageNames = hSplitProcessPaths(processPaths) //H: Flatpak app ids are package names
 	}
 	if s.packageManager != nil {
 		appID := uid % 100000
@@ -196,6 +196,7 @@ func buildProcessPaths(uid uint32) (map[uint32][]string, error) {
 		if err != nil {
 			continue
 		}
+		var identities []string //H
 		for _, fd := range fds {
 			n, err := syscall.Readlink(filepath.Join(fdPath, fd.Name()), buffer)
 			if err != nil {
@@ -205,9 +206,14 @@ func buildProcessPaths(uid uint32) (map[uint32][]string, error) {
 			if !ok {
 				continue
 			}
-			if !slices.Contains(processPaths[inode], exePath) {
-				processPaths[inode] = append(processPaths[inode], exePath)
-			}
+			if identities == nil { //H: read once per process, only if it has a socket
+				identities = hProcessIdentities(processPath, exePath) //H: the AppImage file, the Flatpak app id
+			} //H
+			for _, identity := range identities { //H
+				if !slices.Contains(processPaths[inode], identity) { //H
+					processPaths[inode] = append(processPaths[inode], identity) //H
+				} //H
+			} //H
 		}
 	}
 	return processPaths, nil

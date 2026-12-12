@@ -101,6 +101,9 @@ its changes small and close to upstream so it can follow every sing-box release.
 - [Sensitive fields](docs/hiddify/features/sensitive-fields.en.md): the schema marks options that
   hold an address, credential, key or certificate with `x-sensitive`, for field-by-field config
   encryption.
+- [Flatpak and AppImage in process rules](docs/hiddify/features/linux-app-rules.en.md): on desktop
+  Linux, `package_name` matches a Flatpak app by its app id and `process_path` an AppImage by its
+  `.AppImage` file.
 
 ### Performance
 

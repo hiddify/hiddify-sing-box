@@ -60,6 +60,9 @@ func (r *Router) searchProcessInfo(ctx context.Context, metadata *adapter.Inboun
 		} else {
 			r.logger.InfoContext(ctx, "found process path: ", processPath)
 		}
+		if len(processInfo.PackageNames) > 0 { //H: a Flatpak app id on Linux
+			r.logger.InfoContext(ctx, "found package name: ", strings.Join(processInfo.PackageNames, ", ")) //H
+		} //H
 		return
 	}
 	if len(processInfo.PackageNames) > 0 {

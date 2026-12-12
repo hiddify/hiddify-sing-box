@@ -17,6 +17,7 @@ an English and a Persian version.
 - [Proxy security](features/proxy-security.en.md): every outbound and endpoint is marked secure or not secure from its options (plaintext, no cipher, weak cipher, TLS without verification), for the app to show.
 - [Sunset changes](features/sunset.en.md): an old way of connecting kept for servers a client update broke, with a date the app warns from and a date it is removed.
 - [Sensitive fields](features/sensitive-fields.en.md): the schema marks options that hold an address, credential, key or certificate with `x-sensitive`, the values hiddify-core encrypts in a field-encrypted config.
+- [Flatpak and AppImage in process rules](features/linux-app-rules.en.md): on desktop Linux, `package_name` matches a Flatpak app by its app id and `process_path` an AppImage by its `.AppImage` file.
 
 ## Protocols
 

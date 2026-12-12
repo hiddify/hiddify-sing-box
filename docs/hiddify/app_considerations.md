@@ -439,6 +439,10 @@ do about it. Items marked **Required** break or misbehave until they are handled
 
 ## Behaviour the app should know about
 
+- **Flatpak and AppImage apps in route rules (Linux desktop, #50).** The process lookup reports a
+  Flatpak app's id as a package name and an AppImage's `.AppImage` file as a process path, see
+  [Flatpak and AppImage in process rules](features/linux-app-rules.en.md). An app rule editor on
+  Linux can offer `package_name` for Flatpak apps; nothing changes on Android.
 - **A failed `resolve` lookup does not fail the connection (hiddify-app #2687).** It is logged
   as a warning and the connection is routed by its domain, as without the rule. The rule hands
   every outbound the addresses it found, a proxy included: the proxy gets the IP, not the domain.
