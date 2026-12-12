@@ -225,3 +225,40 @@ func TestH_IPv6FallbackThroughConnectionManager(t *testing.T) {
 	require.Equal(t, "world", string(answer[:n]))
 	require.Equal(t, 1, dialer.domains)
 }
+
+// hiddify-app #2861: a browser races IPv6 and IPv4 and drops the IPv6 leg once IPv4 won, before
+// any answer came. That is the app leaving, not the exit failing: nothing is carried over and the
+// outbound is not taught "no IPv6".
+func TestH_IPv6FallbackAppLeftFirst(t *testing.T) {
+	silent := func() (net.Conn, error) {
+		local, remote := net.Pipe()
+		go func() {
+			defer remote.Close()
+			io.Copy(io.Discard, remote) // never answers
+		}()
+		return local, nil
+	}
+	dialer := &hIPv6TestDialer{v6: silent, domain: hPeer("hello", "world")}
+	observations := &hObservations{}
+	ctx := service.ContextWithDefaultRegistry(context.Background())
+	manager := NewConnectionManager(ctx, log.NewNOPFactory().NewLogger("connection"))
+	app, core := net.Pipe()
+	closed := make(chan error, 1)
+	metadata := adapter.InboundContext{
+		Network:       N.NetworkTCP,
+		Destination:   M.ParseSocksaddr("[2001:db8::1]:443"),
+		Domain:        "example.com",
+		RouteOutbound: "proxy",
+	}
+	go manager.hNewIPv6Connection(ctx, dialer, core, metadata, func(err error) { closed <- err }, observations)
+	_, err := app.Write([]byte("hello"))
+	require.NoError(t, err)
+	app.Close()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("onClose not called")
+	}
+	require.Equal(t, 0, dialer.domains, "nobody waits for a carry-over")
+	require.Empty(t, observations.all(), "nothing learned about the exit")
+}

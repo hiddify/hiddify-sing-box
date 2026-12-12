@@ -10,12 +10,15 @@ import (
 var _ RuleItem = (*IPv6UnavailableItem)(nil)
 
 // IPv6UnavailableItem matches a connection to an IPv6 destination that goes through the named
-// outbound (a group: the member it leads to) while the monitoring knows that outbound does not
-// carry IPv6, as its connections showed (route option ipv6_fallback). With a reject action, such
-// a connection is refused at once, before its handshake, and the client falls back to IPv4,
-// instead of being accepted by a proxy that then closes it, which a browser shows as a dead
-// site. An outbound not observed yet never matches: its first IPv6 connections are the ones that
-// teach, carried over IPv4 when needed. Without the monitoring it never matches.
+// outbound (a group: the member it leads to; a balancer without one selection: all its live
+// members) unless the monitoring knows that outbound carries IPv6, verified at its URL test or
+// shown by its connections. With a reject action, such a connection is refused at once, before
+// its handshake and the sniff, and the client falls back to IPv4, instead of being accepted by a
+// proxy that then closes it or lets it hang, which a browser shows as a dead site. An outbound
+// not verified yet matches too (hiddify-app #2861): where the URL test could not verify IPv6, its
+// IPv6 connections used to go on after the sniff and wait for the carry-over, and blocked sites
+// loaded or not depending on which family the browser tried. Without the monitoring it never
+// matches.
 //
 // "Goes through" is judged by the route rules on what is known of the connection where the item
 // is matched, before its handshake: its address, port, process and any domain the DNS or fake IP
@@ -51,8 +54,7 @@ func (r *IPv6UnavailableItem) Match(metadata *adapter.InboundContext) bool {
 			return false
 		}
 	}
-	supported, known := r.capability.OutboundIPv6(r.outbound)
-	if !known || supported {
+	if supported, known := r.capability.OutboundIPv6(r.outbound); known && supported {
 		return false
 	}
 	return r.routedVia(metadata)

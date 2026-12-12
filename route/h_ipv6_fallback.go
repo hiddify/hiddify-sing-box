@@ -30,7 +30,9 @@ import (
 // teaches the outbound's IPv6 (adapter.IPv6Capability): once an outbound is known to have no
 // IPv6, the DNS rule ipv6_by_outbound hands the apps no AAAA answers for it and the route rule
 // ipv6_unavailable_via refuses its IPv6 connections before the handshake, so the apps go IPv4
-// on their own; an outbound found carrying IPv6 is left alone.
+// on their own; the route rule refuses them as well while the outbound is not yet known to carry
+// IPv6 (hiddify-app #2861), so what reaches this carry-over is mostly a connection that a sniffed
+// domain sent through the proxy. An outbound found carrying IPv6 is left alone.
 
 // hIPv6FirstByteTimeout bounds the wait for the destination's first byte over IPv6. An exit
 // with no IPv6 route fails at once and the proxy closes the stream; an exit whose IPv6 route
@@ -149,6 +151,16 @@ func (m *ConnectionManager) hNewIPv6Connection(ctx context.Context, dialer N.Dia
 		m.hFailAfterCopy(ctx, conn, swapper, &done, onClose, E.Cause(readErr, "IPv6 destination ", destination, " gave nothing"))
 		return
 	}
+	if swapper.appEnded() {
+		// The app ended its side (a FIN or a reset) before any answer: a browser dropping the
+		// IPv6 leg of its Happy Eyeballs race once IPv4 won, or a preconnect it no longer needs.
+		// Nobody waits for a carry-over, and the exit's IPv6 was never put to the test, so
+		// nothing is learned (hiddify-app #2861: such connections taught "no IPv6" about an exit
+		// that carried it).
+		m.logger.DebugContext(ctx, "IPv6 destination ", destination, ": the app closed before any answer")
+		m.hEndQuietly(conn, swapper, &done, onClose)
+		return
+	}
 	m.logger.InfoContext(ctx, "IPv6 destination ", destination, " gave nothing (", readErr, "), carrying it over ", fallback)
 	next, err := dialer.DialContext(ctx, N.NetworkTCP, fallback)
 	if err != nil {
@@ -220,6 +232,14 @@ func (m *ConnectionManager) hFailAfterCopy(ctx context.Context, conn net.Conn, r
 	common.Close(conn, remote)
 }
 
+// hEndQuietly ends a connection the app itself gave up, upload copy running: no error to report.
+func (m *ConnectionManager) hEndQuietly(conn net.Conn, remote net.Conn, done *atomic.Bool, onClose N.CloseHandlerFunc) {
+	if done.Swap(true) && onClose != nil {
+		onClose(nil)
+	}
+	common.Close(conn, remote)
+}
+
 func hDialerString(dialer N.Dialer, metadata *adapter.InboundContext) string {
 	outbound, isOutbound := dialer.(adapter.Outbound)
 	if !isOutbound {
@@ -243,6 +263,7 @@ type hIPv6Swapper struct {
 	recording   bool
 	overflow    bool
 	closedWrite bool
+	ended       bool // the upload copy closed or half-closed it: the app ended its side
 	targetDead  bool
 	limit       int
 }
@@ -343,6 +364,14 @@ func (s *hIPv6Swapper) settle() {
 	s.mu.Unlock()
 }
 
+// appEnded says whether the app ended its side: until the carry-over decides, only the upload
+// copy closes the swapper, when the app sent its FIN or reset.
+func (s *hIPv6Swapper) appEnded() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ended
+}
+
 func (s *hIPv6Swapper) overflowed() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -353,6 +382,7 @@ func (s *hIPv6Swapper) CloseWrite() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closedWrite = true
+	s.ended = true
 	if closer, isCloser := s.target.(N.WriteCloser); isCloser {
 		return closer.CloseWrite()
 	}
@@ -362,6 +392,7 @@ func (s *hIPv6Swapper) CloseWrite() error {
 func (s *hIPv6Swapper) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.ended = true
 	return s.target.Close()
 }
 

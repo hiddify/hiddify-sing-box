@@ -23,8 +23,8 @@ func (c hIPv6Capability) OutboundIPv6(tag string) (bool, bool) {
 
 func (c hIPv6Capability) ObserveIPv6(tag string, carried bool) { c[tag] = carried }
 
-// The item matches an IPv6 destination only while the named outbound is known to lack IPv6; an
-// IPv4 destination, an outbound with IPv6 and one not observed yet never match.
+// The item matches an IPv6 destination unless the named outbound is known to carry IPv6: one
+// known without and one not verified yet match; an IPv4 destination and an outbound with IPv6 never do.
 func TestH_IPv6UnavailableItem(t *testing.T) {
 	t.Parallel()
 	ctx := service.ContextWithDefaultRegistry(context.Background())
@@ -40,7 +40,7 @@ func TestH_IPv6UnavailableItem(t *testing.T) {
 	require.Equal(t, "ipv6_unavailable_via=without6", without.String())
 
 	require.False(t, NewIPv6UnavailableItem(ctx, "with6").Match(v6))
-	require.False(t, NewIPv6UnavailableItem(ctx, "unknown").Match(v6), "not observed yet: let through, its connections teach")
+	require.True(t, NewIPv6UnavailableItem(ctx, "unknown").Match(v6), "not verified yet: refused before the sniff, the app goes IPv4 (hiddify-app #2861)")
 	require.False(t, NewIPv6UnavailableItem(service.ContextWithDefaultRegistry(context.Background()), "without6").Match(v6), "no monitoring: never matches")
 }
 

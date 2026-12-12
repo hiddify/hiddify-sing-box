@@ -21,14 +21,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// hFakeDNS answers every lookup with the addresses given; nothing else of a DNS router.
+// hFakeDNS answers every lookup with the addresses given, or the error; nothing else of a DNS
+// router.
 type hFakeDNS struct {
 	adapter.DNSRouter
 	addresses []netip.Addr
+	err       error
 }
 
 func (d *hFakeDNS) Lookup(ctx context.Context, domain string, options adapter.DNSQueryOptions) ([]netip.Addr, error) {
-	return d.addresses, nil
+	return d.addresses, d.err
 }
 
 // The monitoring learns an outbound's IPv6 from what the router observed on its connections:
@@ -197,4 +199,85 @@ func setCached(m *OutboundMonitoring, tag string, history adapter.URLTestHistory
 	s.history = history
 	s.from_cache = true
 	s.mu.Unlock()
+}
+
+// hiddify-app #2861: the test URLs are resolved by the direct DNS, which in China gives them no
+// IPv6 address, so IPv6 was never verified and every IPv6 connection went on unverified. Then
+// the verification fetches ipv6VerifyFallbackURL, an IPv6 literal, through the outbound. The DNS
+// router answers an empty AAAA with an error ("empty result"), so that case is tested as well as
+// an answer with IPv4 addresses only.
+func TestH_MonitoringVerifiesIPv6WithoutTestHostIPv6(t *testing.T) {
+	for name, dns := range map[string]*hFakeDNS{
+		"IPv4 only":    {addresses: []netip.Addr{netip.MustParseAddr("192.0.2.1")}},
+		"empty result": {err: errors.New("lookup ipv4only.test: empty result")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hVerifyIPv6WithoutTestHostIPv6(t, dns)
+		})
+	}
+}
+
+func hVerifyIPv6WithoutTestHostIPv6(t *testing.T, dns *hFakeDNS) {
+	listener, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skip("no IPv6 loopback: ", err)
+	}
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusMovedPermanently)
+	}))
+	server.Listener = listener
+	server.Start()
+	defer server.Close()
+	serverAddr := M.ParseSocksaddr("[::1]:" + strconv.Itoa(listener.Addr().(*net.TCPAddr).Port))
+	link := "http://ipv4only.test" + ":" + strconv.Itoa(int(serverAddr.Port)) + "/generate_204"
+	fallback := M.ParseSocksaddr("[2606:4700:4700::1111]:80")
+	var dialer net.Dialer
+	outbound := func(tag string, ipv6 bool) *fakeOutbound {
+		return &fakeOutbound{tag: tag, dial: func(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+			switch {
+			case destination.IsFqdn():
+				return dialer.DialContext(ctx, network, serverAddr.String())
+			case ipv6 && destination == fallback:
+				return dialer.DialContext(ctx, network, serverAddr.String())
+			}
+			return nil, errors.New("no route to host")
+		}}
+	}
+	with, without := outbound("with6", true), outbound("without6", false)
+	m := newTestMonitor(t, nil, option.MonitoringOptions{
+		Interval:       badoption.Duration(time.Hour),
+		Workers:        2,
+		URLs:           []string{link},
+		URLTestTimeout: badoption.Duration(time.Second),
+		VerifyIPv6:     true,
+	}, with, without)
+	service.MustRegister[adapter.DNSRouter](m.ctx, dns)
+	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
+	require.NoError(t, htest.Start(m, adapter.StartStatePostStart))
+	require.Eventually(t, func() bool {
+		_, known1 := m.OutboundIPv6("with6")
+		_, known2 := m.OutboundIPv6("without6")
+		return known1 && known2
+	}, 10*time.Second, 10*time.Millisecond)
+	supported, _ := m.OutboundIPv6("with6")
+	require.True(t, supported)
+	supported, _ = m.OutboundIPv6("without6")
+	require.False(t, supported)
+}
+
+// hiddify-app #2861: ipv6_unavailable_via refuses IPv6 through an outbound not known to carry it,
+// so a "no IPv6" no longer known after ipv6Forget is never taught again by a connection; the URL
+// test verifies it again instead.
+func TestH_MonitoringVerifiesIPv6AgainOnceForgotten(t *testing.T) {
+	m := newTestMonitor(t, nil, option.MonitoringOptions{VerifyIPv6: true}, &fakeOutbound{tag: "a"})
+	no, yes := false, true
+	require.True(t, m.ipv6Due("a", adapter.URLTestHistory{}), "never verified")
+	require.True(t, m.ipv6Due("a", adapter.URLTestHistory{IPv6: &yes, IPv6FromCache: true}), "cached from an earlier run")
+	require.False(t, m.ipv6Due("a", adapter.URLTestHistory{IPv6: &yes}), "carries IPv6")
+	m.recordIPv6("a", false)
+	require.False(t, m.ipv6Due("a", adapter.URLTestHistory{IPv6: &no}), "found without IPv6 just now")
+	m.ipv6Access.Lock()
+	m.ipv6["a"].observedAt = time.Now().Add(-ipv6Forget - time.Second)
+	m.ipv6Access.Unlock()
+	require.True(t, m.ipv6Due("a", adapter.URLTestHistory{IPv6: &no}), "forgotten: verified again")
 }

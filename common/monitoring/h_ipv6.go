@@ -27,6 +27,10 @@ const (
 	// meanwhile (no AAAA answers, IPv6 refused), so nothing else can tell when its exit gains
 	// IPv6; after this the next IPv6 connection is let through and carried over IPv4 if needed.
 	ipv6Forget = 10 * time.Minute
+	// ipv6VerifyFallbackURL is what the IPv6 verification fetches through the outbound when the
+	// test URL's host has no IPv6 address: a public resolver's IPv6 address, which answers plain
+	// HTTP (with a redirect, and any answer shows the exit carried IPv6).
+	ipv6VerifyFallbackURL = "http://[2606:4700:4700::1111]/"
 )
 
 type ipv6Knowledge struct {
@@ -242,6 +246,21 @@ func (m *OutboundMonitoring) seedIPv6Knowledge() {
 	}
 }
 
+// ipv6Due says whether the outbound's IPv6 is to be verified at this URL test: not verified in
+// this run, or found without IPv6 longer than ipv6Forget ago. ipv6_unavailable_via refuses IPv6
+// through an outbound not known to carry it, so no connection can teach it again once forgotten;
+// only the verification can.
+func (m *OutboundMonitoring) ipv6Due(tag string, known adapter.URLTestHistory) bool {
+	if known.IPv6 == nil || known.IPv6FromCache {
+		return true
+	}
+	if *known.IPv6 {
+		return false
+	}
+	_, isKnown := m.ipv6Knowledge(tag)
+	return !isKnown
+}
+
 // verifyIPv6Of is the URL test over IPv6 through the outbound (urltest.URLTestIPv6), with the
 // box's own DNS for the test host's IPv6 address; nil when nothing could be verified, which
 // leaves what is known as it is.
@@ -256,6 +275,18 @@ func (m *OutboundMonitoring) verifyIPv6Of(ctx context.Context, out *outboundStat
 	verifyContext, cancel := context.WithTimeout(ctx, m.urlTestTimeout)
 	defer cancel()
 	carried, err := urltest.URLTestIPv6(verifyContext, link, out.outbound, resolve)
+	if err != nil && link != ipv6VerifyFallbackURL {
+		// The test URLs are resolved by the direct DNS, which in some regions (China) gives them
+		// no IPv6 address: the DNS router answers an empty AAAA with an error ("empty result"),
+		// not only ErrNoIPv6Target, so nothing was ever verified there and every IPv6 connection
+		// went on unverified (hiddify-app #2861). An address that needs no DNS is fetched instead,
+		// with a timeout of its own: the lookup may have spent the first one, and a dial cut by
+		// the deadline would count as "no IPv6".
+		m.logger.Debug("outbound ", out.outbound.Tag(), ": the test URL gave no IPv6 address (", err, "), verifying with ", ipv6VerifyFallbackURL)
+		fallbackContext, cancelFallback := context.WithTimeout(ctx, m.urlTestTimeout)
+		defer cancelFallback()
+		carried, err = urltest.URLTestIPv6(fallbackContext, ipv6VerifyFallbackURL, out.outbound, resolve)
+	}
 	if err != nil {
 		m.logger.Debug("outbound ", out.outbound.Tag(), ": IPv6 not verified: ", err)
 		return nil

@@ -779,7 +779,7 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim 
 	if interim != nil {       //H
 		interim(his, false)
 	}
-	if m.verifyIPv6 && (known.IPv6 == nil || known.IPv6FromCache) { //H: once per run, like the IP lookup
+	if m.verifyIPv6 && m.ipv6Due(tag, known) { //H: once per run, again once a "no IPv6" is forgotten
 		his.IPv6 = m.verifyIPv6Of(parent, out, m.urls[idx]) //H
 	} //H
 	if known.IpInfo == nil || known.IpInfoFromCache { //H: until looked up in this run
