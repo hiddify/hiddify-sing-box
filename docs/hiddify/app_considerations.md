@@ -573,6 +573,22 @@ do about it. Items marked **Required** break or misbehave until they are handled
   [call tunnel page](features/protocols/call.en.md).
 - Not tested end to end in Hiddify.
 
+## Real Delay in hiddify-app
+
+- **Behaviour change — URL tests accept only a 2xx answer.** URL tests (Real Delay, monitoring,
+  urltest and balancer groups) now send HTTP GET instead of HEAD and count a proxy as working only
+  when the test URL answers with a 2xx status. A redirect (it is not followed), 4xx or 5xx now
+  fails the test, where upstream sing-box accepts any HTTP answer. The default URLs
+  (`generate_204`, `cp.cloudflare.com`) answer 204 and are not affected. A user's custom test URL
+  that answers with a redirect, such as `http://1.1.1.1` (301), now shows every server as failed:
+  the app should use a URL that answers 2xx (best a `generate_204`-style 204), and may say so where
+  the user enters the test URL. No gRPC or Flutter change is needed.
+- In Unified Delay both requests are checked. The warm-up body is read up to 64 KiB so the measured
+  request reuses the connection; with a larger body the connection cannot be reused, so the first
+  request's delay is reported and no second request is sent.
+- A successful probe under 1 ms is reported as 1 ms; 0 still means pending or failed.
+- The IPv6 check of `verify_ipv6` is not changed: it still accepts any HTTP answer.
+
 ## Deferred, needs the app
 
 - **Android auto-redirect rework** (from reF1nd 74f12fb8) is not ported: it changes the gomobile

@@ -183,7 +183,7 @@ func urlTest(ctx context.Context, link string, detour N.Dialer) (t uint16, err e
 	if N.NeedHandshakeForWrite(instance) {
 		start = time.Now()
 	}
-	req, err := http.NewRequest(http.MethodHead, link, nil)
+	req, err := http.NewRequest(http.MethodGet, link, nil) //H: measure an application-layer HTTP request for Real Delay
 	if err != nil {
 		return
 	}
@@ -217,11 +217,22 @@ func urlTest(ctx context.Context, link string, detour N.Dialer) (t uint16, err e
 	if err != nil {
 		return
 	}
+	if err = hCheckStatus(resp); err != nil { //H: an error page is not a working proxy
+		return 0, err //H
+	} //H
+	reusable := true                    //H
+	if IsUnifiedDelayFromContext(ctx) { //H: drain the warm-up body so HTTP/1 can reuse the connection
+		reusable, err = hDrainWarmUp(resp) //H
+		if err != nil {                    //H
+			resp.Body.Close() //H
+			return 0, err     //H
+		} //H
+	} //H
 	resp.Body.Close()
 
-	t = uint16(time.Since(start) / time.Millisecond)
+	t = hDelay(start) //H: a sub-ms success must not read as 0 (pending/failed)
 
-	if IsUnifiedDelayFromContext(ctx) {
+	if IsUnifiedDelayFromContext(ctx) && reusable { //H: a larger warm-up body closed the connection
 		select {
 		case <-ctx.Done():
 			return 0, ctx.Err() //H: a bare return reported the first request as the result
@@ -232,8 +243,11 @@ func urlTest(ctx context.Context, link string, detour N.Dialer) (t uint16, err e
 		if err != nil {
 			return
 		}
+		if err = hCheckStatus(resp); err != nil { //H: the measured request is checked too
+			return 0, err //H
+		} //H
 		resp.Body.Close()
-		t = uint16(time.Since(second) / time.Millisecond) //to avid timeout in the second call
+		t = hDelay(second) //H
 	}
 	return
 }

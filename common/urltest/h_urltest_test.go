@@ -2,9 +2,11 @@ package urltest
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -39,7 +41,7 @@ func countingServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	var hits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
-		require.Equal(t, http.MethodHead, r.Method)
+		require.Equal(t, http.MethodGet, r.Method)
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(server.Close)
@@ -70,6 +72,91 @@ func TestH_URLTestLoopback(t *testing.T) {
 	_, err = URLTest(ContextWithIsUnifiedDelay(ctx), "http://probe.example/generate_204", dialer)
 	require.NoError(t, err)
 	require.Equal(t, int32(3), hits.Load(), "unified delay performs a second request on the warmed connection")
+}
+
+func TestH_URLTestAccepts2xx(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusAccepted, http.StatusNoContent} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			var hits atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, http.MethodGet, r.Method)
+				hits.Add(1)
+				w.WriteHeader(status)
+				if status != http.StatusNoContent {
+					_, _ = io.WriteString(w, "connected")
+				}
+			}))
+			t.Cleanup(server.Close)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			delay, err := URLTest(ContextWithIsUnifiedDelay(ctx), "http://probe.example/success", &loopbackDialer{addr: server.Listener.Addr().String()})
+			require.NoError(t, err)
+			require.GreaterOrEqual(t, delay, uint16(1))
+			require.Equal(t, int32(2), hits.Load(), "Unified Delay must reuse the connection after draining the warm-up GET")
+		})
+	}
+}
+
+func TestH_URLTestUnifiedDelayLargeWarmUpBody(t *testing.T) {
+	var hits atomic.Int32
+	body := strings.Repeat("x", 4*hWarmUpDrainLimit)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(server.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	delay, err := URLTest(ContextWithIsUnifiedDelay(ctx), "http://probe.example/large", &loopbackDialer{addr: server.Listener.Addr().String()})
+	require.NoError(t, err, "a large warm-up body must not fail the test")
+	require.GreaterOrEqual(t, delay, uint16(1))
+	require.Equal(t, int32(1), hits.Load(), "the body is not downloaded in full and the closed connection is not reused")
+}
+
+func TestH_URLTestRejectsUnsuccessfulHTTPStatus(t *testing.T) {
+	statuses := []struct {
+		name   string
+		status int
+	}{
+		{name: "redirect", status: http.StatusFound},
+		{name: "forbidden", status: http.StatusForbidden},
+		{name: "not found", status: http.StatusNotFound},
+		{name: "server error", status: http.StatusInternalServerError},
+		{name: "multiple choices", status: http.StatusMultipleChoices},
+	}
+	for _, tc := range statuses {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, http.MethodGet, r.Method)
+				w.WriteHeader(tc.status)
+			}))
+			t.Cleanup(server.Close)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			_, err := URLTest(ctx, "http://probe.example/probe", &loopbackDialer{addr: server.Listener.Addr().String()})
+			require.Error(t, err, "HTTP status %d must not mark a proxy as reachable", tc.status)
+		})
+	}
+}
+
+func TestH_URLTestRejectsUnsuccessfulUnifiedDelayResponse(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(server.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_, err := URLTest(ContextWithIsUnifiedDelay(ctx), "http://probe.example/probe", &loopbackDialer{addr: server.Listener.Addr().String()})
+	require.Error(t, err, "the measured second request must also reject HTTP errors")
 }
 
 func TestH_URLTestCanceledAfterDialReportsError(t *testing.T) {
