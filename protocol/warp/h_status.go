@@ -43,8 +43,32 @@ func (w *WARPEndpoint) notReady() error {
 	default:
 		doing = "connecting"
 	}
-	if err := w.attemptError.Get(); err != nil {
-		return E.Cause(err, "WARP is not connected yet, ", doing, "; last attempt")
+	return &notReadyError{doing: doing, lastAttempt: w.attemptError.Get()}
+}
+
+// notReadyError is a dial while WARP has no tunnel: what it is doing, and why its last attempt
+// failed. When another WARP endpoint registers through this one (withWARPAPI), that registration
+// keeps only what this one is doing (brief): this one's last attempt went through the other
+// endpoints, the asking one too, so each retry took in the others' whole errors and the message
+// grew without end, to gigabytes of memory within seconds with a few WARP endpoints
+// (hiddify-app#2874).
+type notReadyError struct {
+	doing       string
+	lastAttempt error
+}
+
+func (e *notReadyError) Error() string {
+	if e.lastAttempt != nil {
+		return "WARP is not connected yet, " + e.doing + "; last attempt: " + e.lastAttempt.Error()
 	}
-	return E.New("WARP is not connected yet, ", doing)
+	return "WARP is not connected yet, " + e.doing
+}
+
+func (e *notReadyError) Unwrap() error {
+	return e.lastAttempt
+}
+
+// brief is the error without the last attempt.
+func (e *notReadyError) brief() error {
+	return &notReadyError{doing: e.doing}
 }
