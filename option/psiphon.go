@@ -22,4 +22,6 @@ type PsiphonOutboundOptions struct {
 	AllowDefaultDNSResolverWithBindToDevice *bool                  `json:"allow_default_dns_resolver_with_bind_to_device,omitempty"`
 	EstablishTunnelTimeout                  badoption.Duration     `json:"establish_tunnel_timeout,omitempty"`
 	Scanner                                 *PsiphonScannerOptions `json:"scanner,omitempty"` //H
+
+	PsiphonModeOptions //H: protocol_mode, in-proxy (Conduit), OSL, see h_psiphon_mode.go
 }

@@ -146,6 +146,9 @@ func (h *Outbound) PreStart() error {
 	return h.psiphon.PreStart()
 }
 func (h *Outbound) Start() error {
+	if usesInproxy(h.options) { //H: no bridge: in-proxy runs on UDP (see h_protocol_mode.go)
+		return h.startInproxy() //H
+	} //H
 	// The Psiphon library opens its own connections. Without this bridge they ignored the
 	// outbound's dialer (its detour, e.g. the main proxy), and in VPN mode they went back into
 	// the tunnel. Same approach as the Tor outbound.
@@ -339,6 +342,9 @@ func buildConfig(options option.PsiphonOutboundOptions, timeout time.Duration, t
 	config.UpstreamProxyURL = pick(options.UpstreamProxyURL, config.UpstreamProxyURL, "")
 
 	applyTunnelProtocols(config, options)
+	if err := applyProtocolMode(config, options); err != nil { //H: see h_protocol_mode.go
+		return nil, err //H
+	} //H
 
 	config.AllowDefaultDNSResolverWithBindToDevice = true
 	if options.AllowDefaultDNSResolverWithBindToDevice != nil {

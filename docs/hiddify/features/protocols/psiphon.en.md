@@ -157,6 +157,9 @@ server it knows is blocked and it cannot fetch a new list.
 | `allow_default_dns_resolver_with_bind_to_device` | bool | `true` | Let Psiphon use the system DNS resolver while bound to a network interface. |
 | `establish_tunnel_timeout` | duration | `3m` | How long the tunnel core tries to connect before it gives up. Values under one second count as one second. |
 | `scanner` | object | | The CDN edge scanner, below. |
+| `protocol_mode` | string | `"auto"` | Which tunnel protocols are tried: `auto` all of them, `direct` only those that dial a Psiphon server directly, `cdn` only those fronted through a CDN, `inproxy` only those relayed by an in-proxy (Conduit) peer. See [Protocol modes and Conduit](#protocol-modes-and-conduit). |
+| `inproxy_personal_compartment_id` | string | `""` | The compartment ID of a personal Conduit: only peers with this ID relay the tunnel. Implies `protocol_mode: "inproxy"`. |
+| `obfuscated_server_list_root_url` | string | the config's, or Psiphon's | Where the obfuscated server lists (OSL) are fetched from. Another root makes the outbound a ModPsiphon (below). |
 
 ### `scanner`
 
@@ -189,6 +192,38 @@ The `network` field is accepted but has no effect: the outbound is TCP only.
 
 For each identity and server list field, the order is: the value set in the outbound, then the
 value in `config`, then the default.
+
+### Protocol modes and Conduit
+
+`protocol_mode` keeps a part of the protocols the outbound would try (the first-hop list, the
+TCP list behind a detour, or `LimitTunnelProtocols` of `config`):
+
+- `auto` (default): all of them; nothing changes.
+- `direct`: the protocols that dial a Psiphon server (`OSSH`, `TLS-OSSH`, `QUIC-OSSH`, unfronted
+  meek, ...). The tunnel core's own CDN scan is off.
+- `cdn`: the protocols fronted through a CDN (`FRONTED-MEEK-*`, the fork's `FRONTED-MEEK-CDN-*`
+  included). The scanner finds the edges as usual.
+- `inproxy`: the `INPROXY-WEBRTC-*` variant of each protocol: the tunnel goes through a volunteer
+  Psiphon Conduit peer, paired by Psiphon's brokers, over WebRTC. Tactics stay on, since the
+  brokers come with them.
+
+In-proxy runs on UDP, and the tunnel core leaves it out while its own connections go through an
+upstream proxy. So an in-proxy outbound does not use the SOCKS bridge: the tunnel core dials by
+itself, and its sockets are bound to the physical network like sing-box's own (auto detect
+interface, the platform's protect on Android and iOS, `default_mark`, the auto redirect mark).
+It must be the first hop: a `detour` that is not direct, or an `upstream_proxy_url`, fails when
+the outbound starts or loads. The outbound's own dial fields (`bind_interface`, `routing_mark`)
+do not apply to it; the route's defaults do.
+
+`inproxy_personal_compartment_id` pairs the outbound with a personal Conduit run by someone the
+user knows: the tunnel core then uses only the peers with that ID.
+
+```json
+{ "type": "psiphon", "tag": "conduit", "inproxy_personal_compartment_id": "<id from the Conduit>" }
+```
+
+A mode that leaves no protocol (for example `cdn` with a `config` limited to `OSSH`) fails when
+the outbound loads.
 
 ### ModPsiphon: servers or keys that are not Psiphon's own
 

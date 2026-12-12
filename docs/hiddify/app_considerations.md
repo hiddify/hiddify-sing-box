@@ -278,6 +278,10 @@ do about it. Items marked **Required** break or misbehave until they are handled
     block with AmneziaWG 3.x settings and the QUIC masquerade (`ip`, `id`, `ib`).
   - MASQUE: `vhttp` (`h3`, `h2`, `auto`), `server_name`, `scanner`, `mtu`, `unique_identifier`.
   - Psiphon: `scanner` (CDN edge scanner, on by default as the first hop) with `sets`.
+  - Psiphon: `protocol_mode` (`auto`, `direct`, `cdn`, `inproxy`), `inproxy_personal_compartment_id`
+    (personal Conduit) and `obfuscated_server_list_root_url`. `inproxy` works only as the first hop
+    (the unblocker hop), not behind a detour (extra security); the app should not offer it there.
+    An OSL root that is not Psiphon's makes the outbound a ModPsiphon.
   - AmneziaWG: 3.x settings (`header_protection_key`, `content_padding_addition`, the timers,
     `random_trailers`, `disable_cookies`), `s3`/`s4` and `h1`–`h4` ranges now work.
   - Multiplex: `protocol: "rmux"`.
@@ -321,8 +325,10 @@ do about it. Items marked **Required** break or misbehave until they are handled
   turns off the scanner of a `masque` outbound with a `detour`. MTU discovery is on for every
   WireGuard and AmneziaWG tunnel; a config can turn it off with `"mtu_discovery": false`.
 - **Psiphon uses a fork of the tunnel core, and scans CDN edges as the first hop.** The tunnel
-  core is the `shirokhorshid` fork (CDN fronted protocols and its CDN fronting scan), pulled in
-  with a `replace github.com/Psiphon-Labs/psiphon-tunnel-core => github.com/CluvexStudio/psiphon-tunnel-core`
+  core is the `shirokhorshid` fork (CDN fronted protocols and its CDN fronting scan, synced with
+  upstream Psiphon) with the udpgw UDP client and CDN set selection on top, kept on the `hiddify`
+  branch of `github.com/hiddify/psiphon-tunnel-core`, pulled in with a
+  `replace github.com/Psiphon-Labs/psiphon-tunnel-core => github.com/hiddify/psiphon-tunnel-core`
   line. hiddify-core needs the same `replace` line in its own `go.mod`: replace lines only apply
   in the main module, and without it the build uses the upstream core and the CDN options fail to
   load. A `psiphon` outbound with no `detour` and no `upstream_proxy_url` (the unblocker hop) runs
