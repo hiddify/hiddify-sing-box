@@ -13,7 +13,6 @@ import (
 	connectip "github.com/Diniboy1123/connect-ip-go"
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/quic-go/http3"
-	qtls "github.com/sagernet/sing-quic"
 	"github.com/sagernet/sing/common/bufio"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -63,7 +62,7 @@ func ConnectTunnel(ctx context.Context, dialer N.Dialer, tlsConfig aTLS.Config, 
 		return nil, nil, nil, nil, err
 	}
 	udpConn = WholePacketConn(udpConn) //H: a full QUIC packet was cut off through Shadowsocks
-	conn, err := qtls.Dial(
+	conn, err := dialQUIC(             //H: a handoff dials with a transport that can add a path (h_handoff.go)
 		ctx,
 		bufio.NewBindPacketConn(udpConn, quicEndpoint),
 		tlsConfig,
@@ -72,9 +71,10 @@ func ConnectTunnel(ctx context.Context, dialer N.Dialer, tlsConfig aTLS.Config, 
 	)
 	var rejection *tls.ECHRejectionError //H: as in newHTTP2Client, once without ECH when the peer rejects it
 	if errors.As(err, &rejection) {
-		conn, err = qtls.Dial(ctx, bufio.NewBindPacketConn(udpConn, quicEndpoint), withoutECH(tlsConfig), quicConfig, nil) //H: a copy: other dials share the config
+		conn, err = dialQUIC(ctx, bufio.NewBindPacketConn(udpConn, quicEndpoint), withoutECH(tlsConfig), quicConfig, nil) //H: a copy: other dials share the config
 	}
 	if err != nil {
+		_ = udpConn.Close() //H: the caller gets no conn to close; the refused retries would leak one per try
 		return nil, nil, nil, nil, err
 	}
 	tr := &http3.Transport{

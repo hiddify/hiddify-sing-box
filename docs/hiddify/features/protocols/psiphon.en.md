@@ -49,6 +49,32 @@ server it knows is blocked and it cannot fetch a new list.
   such as Hiddify's extra security chain, or `upstream_proxy_url`) it tries the TCP protocols,
   with tactics off: that proxy already gets out, so the scanner is off too. A `config` that sets
   `LimitTunnelProtocols` keeps its own list.
+- **Protocol mode and tactics** (`protocol_mode`, see [Protocol modes and Conduit](#protocol-modes-and-conduit)):
+  `direct` and `cdn` also turn tactics off, as Aether's `--psiphon-mode` does: the tunnel core
+  applies its tactics over its config, and they could bring the other protocols back. In `cdn` mode
+  the tunnel core's own CDN scan is on, also behind a proxy (with `scanner.sets`), where the
+  scanner does not run; in `auto` mode behind a proxy the CDN fronted protocols are named but the
+  tunnel core drops them, as it has no CDN scan there. In `direct` mode the scanner still names the
+  network and rates the protocols, but probes no edge, and the tunnel core's CDN scan is off.
+  `inproxy` keeps its tactics: its brokers come with them.
+- **What the tunnel core gets:** when the outbound is created, an info log line says the
+  protocols, whether tactics are on, the tunnel core's own CDN scan, and the region, read from the
+  final config, so a `config` that changes any of them is shown as it is.
+- **Region:** `egress_region` is upper-cased; anything but a two-letter code fails at load (such a
+  value matches no server, and Psiphon used to search until it gave up). When the tunnel core lists
+  the regions of the servers it knows for the protocols it tries, and the region asked for is not
+  among them, a warning names the regions on offer: no tunnel comes up there until a server list
+  brings one. Next to other Psiphon outbounds the list may be another's and is not used.
+- **Why an attempt failed:** an attempt that ends without a tunnel is logged with the first two and
+  the last warning or error notices of the tunnel core (a server list that cannot be fetched, dials
+  that time out); errors of the start itself keep their cause. The notices are kept only while the
+  outbound is the only Psiphon one, as they do not say whose they are.
+- **Server entries file** (`server_entries_file`): a file of server entries, in the form the remote
+  server list unpacks to (one hex-encoded entry a line), imported at each start before the tunnel
+  core runs, so the first connection does not depend on downloading the server list, which a
+  censored network often blocks. A downloaded list is merged over it. A file that does not exist
+  fails at load, and one that cannot be read as server entries fails the start. The tunnel core
+  does not check these entries' signatures, so the outbound is a ModPsiphon (below).
 - **Scanner** (first hop only, unless `scanner.enabled` says otherwise): before the tunnel core
   starts, the scanner names the network (interface type, country and public address range),
   then tries the CDN edges with a TLS handshake that looks like Chrome's, with each set's server
@@ -144,7 +170,8 @@ server it knows is blocked and it cannot fetch a new list.
 |---|---|---|---|
 | `config` | string | `""` | A Psiphon config to start from. `"hiddify"` uses the config built into the Hiddify app, if this build has one; otherwise a warning is logged and the defaults are used. Any other value is the Psiphon JSON config, either a `henc://` value sealed for the app public key (anyone can make one with `HiddifyCli config encrypt --mode full`; only builds with the app private key open it) or in base64. Empty means the defaults. |
 | `data_directory` | string | `"data/psiphon"` | Where Psiphon keeps its data: each outbound in a folder named after its tag. |
-| `egress_region` | string | `""` | Two-letter country code of the exit server, for example `"US"` or `"DE"`. Empty lets Psiphon choose. |
+| `egress_region` | string | `""` | Two-letter country code of the exit server, for example `"US"` or `"DE"`, in either case. Empty lets Psiphon choose; any other value fails at load. |
+| `server_entries_file` | string | `""` | A file of Psiphon server entries imported at each start; the outbound is then a ModPsiphon. Empty imports none. |
 | `propagation_channel_id` | string | `"FFFFFFFFFFFFFFFF"` | Psiphon client identity value. |
 | `sponsor_id` | string | `"FFFFFFFFFFFFFFFF"` | Psiphon client identity value. |
 | `network_id` | string | `"test"` | Psiphon network ID. With the scanner on and this unset, the network the scanner detects. |
@@ -229,7 +256,8 @@ the outbound loads.
 
 A share link or a config can set its own server list and the key that signs it
 (`remote_server_list_url`, `remote_server_list_signature_public_key`), or its own server and
-server-entry key (in `config`). Such an outbound then trusts whatever servers that list names, not
+server-entry key (in `config`), or a file of server entries (`server_entries_file`), whose
+signatures nobody checks. Such an outbound then trusts whatever servers that list names, not
 Psiphon's. It still works, but:
 
 - its display type is **`ModPsiphon`**, not `Psiphon`, so the user does not take it for the Psiphon
@@ -249,7 +277,7 @@ Parts of this feature come from these projects. Thanks to their authors.
 
 - [Psiphon-Labs/psiphon-tunnel-core](https://github.com/Psiphon-Labs/psiphon-tunnel-core): the official Psiphon tunnel core.
 - [CluvexStudio/psiphon-tunnel-core](https://github.com/CluvexStudio/psiphon-tunnel-core) (branch `shirokhorshid`): the fork built in, with the CDN fronted protocols, the CDN fronting scan and its edge lists.
-- [CluvexStudio/Aether](https://github.com/CluvexStudio/Aether): the protocol choices as first hop and behind a proxy.
+- [CluvexStudio/Aether](https://github.com/CluvexStudio/Aether): the protocol choices as first hop and behind a proxy, the `cdn` and `direct` modes, the region check, the report of tactics from the final config, the notices of a failed start and the server entries file.
 - [patterniha/MITM-DomainFronting](https://github.com/patterniha/MITM-DomainFronting): server names in the fork's CDN edge lists.
 
 Related projects:

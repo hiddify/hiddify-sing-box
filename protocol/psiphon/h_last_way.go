@@ -79,7 +79,7 @@ func (h *Outbound) useLastWay() (restore func(), ok bool) {
 	if frontedProtocol(protocol) && way.Target.AddrPort.IsValid() {
 		config.FrontedMeekDialOverrides = frontingOverrides([]edgescan.Result{{Target: way.Target}}, 1, h.scanner.setOf)
 	}
-	config.FrontedMeekCDNScanUseBuiltInSpec = len(config.FrontedMeekDialOverrides) == 0
+	config.FrontedMeekCDNScanUseBuiltInSpec = len(config.FrontedMeekDialOverrides) == 0 && h.edgesWanted()
 	if attempt := durationToSecondsPtr(lastWayAttempt); timeout == nil || *timeout <= 0 || *attempt < *timeout {
 		config.EstablishTunnelTimeoutSeconds = attempt
 	}

@@ -75,6 +75,8 @@ type edgeScanner struct {
 	// firstNetwork and first are the network of this attempt and the protocols it tries first
 	firstNetwork string
 	first        []string
+	// noEdges: the outbound fronts through no CDN (mode direct): a scan only names the network
+	noEdges bool
 }
 
 const (
@@ -285,6 +287,9 @@ func (s *edgeScanner) Scan() (edgescan.NetworkInfo, []edgescan.Result, error) {
 	s.access.Lock()
 	s.network = network
 	s.access.Unlock()
+	if s.noEdges {
+		return network, nil, nil
+	}
 	_, deep := edgescan.SearchLimit(&s.options.EdgeSearchOptions, s.status.IsDeep())
 	s.status.Begin()
 	value, err := s.store.Do(s.ctx, s.scanKey(network.Name, deep), func(ctx context.Context) (any, error) {

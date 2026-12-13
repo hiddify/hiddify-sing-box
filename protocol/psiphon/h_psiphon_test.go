@@ -64,7 +64,7 @@ func TestH_PsiphonBuildConfigOverrides(t *testing.T) {
 	}
 	config, err := buildConfig(options, 90*time.Second, "psiphon")
 	require.NoError(t, err)
-	modDir := modDataDirectory("/tmp/psi", config)
+	modDir := modDataDirectory("/tmp/psi", config, "")
 	require.Equal(t, filepath.Join("/tmp/psi-mod", filepath.Base(modDir), "psiphon"), config.DataRootDirectory, "another server list: files of its own")
 	require.Equal(t, "DE", config.EgressRegion)
 	require.Equal(t, "PC", config.PropagationChannelId)
@@ -194,7 +194,7 @@ func TestH_PsiphonBuildConfigFromPartnerConfig(t *testing.T) {
 	require.Equal(t, "encrypted-parameters", config.AdditionalParameters)
 	// unset values still get the defaults; managed values are not taken from the config
 	require.Equal(t, defaultRemoteServerListURL, config.RemoteServerListUrl)
-	require.Equal(t, filepath.Join(modDataDirectory(defaultDataDirectory, config), "psiphon"), config.DataRootDirectory, "its own list key: a ModPsiphon")
+	require.Equal(t, filepath.Join(modDataDirectory(defaultDataDirectory, config, ""), "psiphon"), config.DataRootDirectory, "its own list key: a ModPsiphon")
 	require.Equal(t, 90, *config.EstablishTunnelTimeoutSeconds, "a 0 (forever) timeout must not hang the outbound")
 	require.True(t, config.DisableLocalHTTPProxy)
 	require.True(t, config.DisableLocalSocksProxy)

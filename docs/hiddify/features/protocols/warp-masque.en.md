@@ -24,6 +24,8 @@ settings). They are documented there.
 - It works where WireGuard is blocked: the tunnel looks like HTTPS traffic to Cloudflare.
 - With `vhttp` set to `auto`, it falls back to HTTP/2 over TCP when UDP or QUIC is blocked.
 - Like [WARP](warp.en.md), it needs no server of your own.
+- With `handshake_detour`, the exit can be in another country while the traffic goes direct, at
+  the speed of your own line. See "Exit abroad (handoff)".
 
 Choose [WARP](warp.en.md) when WireGuard works on your network. It has less overhead.
 
@@ -170,6 +172,59 @@ and the failed connect counts for the endpoint as any other. Packets of other fl
 during the check go on as usual. The queries come from the tunnel's first IPv4 address (to the
 IPv4 resolvers), else its first IPv6 one.
 
+**Exit abroad (handoff).** Cloudflare tags a WARP session with the place its handshake came
+from, and the tag stays for the life of the QUIC connection. `handshake_detour` uses that, as
+Aether's `--handshake-via`: each HTTP/3 connection makes its QUIC handshake and CONNECT-IP
+through another outbound (the detour, which has to carry UDP: a [Psiphon](psiphon.en.md)
+outbound with `egress_region`, a proxy, another tunnel), and then the same QUIC connection moves
+to the tunnel's own dialer by QUIC connection migration. The exit stays where the detour is;
+the traffic goes direct. Step by step:
+
+1. The handshake and CONNECT-IP go through the detour, within `handshake_detour_timeout` (10 s).
+   The detour is looked up by its tag at each connect: a tag no outbound has, or an outbound
+   without UDP, fails the connect with that reason.
+2. A DNS query goes through the tunnel, and the move waits for its answer for up to
+   `handoff_settle` (1.2 s); it goes on without one.
+3. A socket of the tunnel's dialer (the `opener` goes first, as on any HTTP/3 connection) is
+   probed as a new path (QUIC PATH_CHALLENGE). A socket that gets no answer in `handoff_try`
+   (1.6 s) is dropped and another one is tried, until `handoff_timeout` (10 s).
+4. Once a path answers, the connection switches to it and sends nothing more through the
+   detour, whose packet connection is closed. DNS queries, every other one padded to about a
+   full datagram (1060 to 1150 bytes), go through the tunnel every 450 ms until one is answered,
+   within the same `handoff_timeout`.
+
+A handoff that does not get there fails the connect, with the reason (no path answered: UDP may
+be blocked on this line, or the detour reaches another Cloudflare server than this line does).
+The tunnel then connects again, through the detour, after the reconnect wait; it never stays on
+the detour. As with Aether, the detour has to reach the same Cloudflare data center as your own
+line, or the connection has nowhere to move: from Iran, which lands on Frankfurt, a German exit
+does. When the server refuses connection migration, the connect fails with "server disabled
+connection migration". The move was tested with a local quic-go server; that Cloudflare's WARP
+edge accepts it is Aether's finding, not checked here.
+
+Over HTTP/2 nothing moves: TCP cannot change its address. A config with `handshake_detour` and
+`vhttp` `h2` (or `use_http2`) fails to load. With `vhttp` `auto` (the default), only the HTTP/3
+leg makes its handshake through the detour; an HTTP/2 leg that wins leaves from your own line,
+and as the handoff takes longer than `auto` waits for HTTP/3 (3 s) before it starts HTTP/2 too,
+HTTP/2 often wins. A warning says so at start. Set `vhttp` to `h3` to always hand off, as Aether
+does. `data_check` runs after the move, through your own line. The move is made from the
+tunnel's own dialer, so a `detour` of the tunnel itself is what "your own line" means.
+
+```json
+{
+  "outbounds": [
+    { "type": "psiphon", "tag": "psiphon-de", "egress_region": "DE" },
+    {
+      "type": "masque",
+      "tag": "warp-masque",
+      "vhttp": "h3",
+      "handshake_detour": "psiphon-de",
+      "device": { "private_key": "MHcCAQEEI...", "ipv4": "172.16.0.2", "endpoint_v4": "162.159.198.2:443" }
+    }
+  ]
+}
+```
+
 **Network change.** After a network change, the outbound names the new network (for the scores)
 and drops the tunnel connection. The next use connects again.
 
@@ -224,6 +279,11 @@ tunnel never connected through Shadowsocks, VLESS or Trojan.
 | `opener_wait` | duration | `600ms` | Longest wait for the answer to the QUIC v2 packet. A negative value does not wait. |
 | `opener_refresh` | duration | `15s` | The opener is sent again before a packet that follows this long without one sent. A negative value never sends it again. |
 | `data_check` | object | off | Check that packets flow on each connect. See below. |
+| `handshake_detour` | string | empty (off) | Tag of an outbound that carries UDP, through which each HTTP/3 connection makes its handshake and CONNECT-IP before it moves to this line. Not with `vhttp` `h2`. See "Exit abroad (handoff)". |
+| `handshake_detour_timeout` | duration | `10s` | Most time the QUIC handshake and CONNECT-IP through the detour take. |
+| `handoff_timeout` | duration | `10s` | Most time the move to this line takes, from the first new path to an answer through it. |
+| `handoff_try` | duration | `1.6s` | Time a new socket has to answer before another one is tried. |
+| `handoff_settle` | duration | `1.2s` | Most time the move waits first for a DNS answer through the detour. A negative value does not wait. |
 | `use_ipv6` | bool | `false` | Connect to Cloudflare over IPv6. The profile has no IPv6 HTTP/2 endpoint, so `auto` uses HTTP/2 only when the scanner finds one and otherwise stays on HTTP/3; `h2` needs the scanner. |
 | `scanner` | object | off | Endpoint scanner and failover. Same fields as in [WARP](warp.en.md#scanner). |
 | `tls` | object | | TLS settings. See below. |
@@ -293,9 +353,11 @@ every connect fails, which is why it is off by default.
 ### In the `warp` endpoint
 
 `server_names`, `server_name_labels`, `refused_retries`, `opener`, `opener_wait`,
-`opener_refresh`, `data_check` and `tls.disable_sni` go in the warp endpoint's `masque` block too,
-with the same meaning, and apply when it runs MASQUE (`mode` `masque`, or `auto` once it picks
-MASQUE).
+`opener_refresh`, `data_check`, `handshake_detour`, `handshake_detour_timeout`,
+`handoff_timeout`, `handoff_try`, `handoff_settle` and `tls.disable_sni` go in the warp
+endpoint's `masque` block too, with the same meaning, and apply when it runs MASQUE (`mode`
+`masque`, or `auto` once it picks MASQUE). `handshake_detour` cannot be the warp endpoint
+itself.
 
 Notes:
 
@@ -314,6 +376,7 @@ Parts of this feature come from these projects. Thanks to their authors.
 - [SagerNet/sing-box](https://github.com/SagerNet/sing-box): the MASQUE support this outbound runs on.
 - [Diniboy1123/connect-ip-go](https://github.com/Diniboy1123/connect-ip-go): CONNECT-IP for Cloudflare's WARP, a fork of [quic-go/connect-ip-go](https://github.com/quic-go/connect-ip-go), used through [shtorm-7/connect-ip-go](https://github.com/shtorm-7/connect-ip-go).
 - [Leadaxe/sing-box-lx](https://github.com/Leadaxe/sing-box-lx): `vhttp` auto, `server_name` and endpoint failover follow it.
+- [CluvexStudio/Aether](https://github.com/CluvexStudio/Aether): the opener, the data check, and the handoff of `handshake_detour` (its `--handshake-via`).
 
 Related projects:
 

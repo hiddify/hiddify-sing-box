@@ -86,9 +86,19 @@ func (e *Tunnel) connectLeg(ctx context.Context, http2 bool) (*connection, net.A
 	if connectURI == "" {
 		connectURI = DefaultConnectURI
 	}
-	udpConn, tr, ipConn, rsp, err := connectTunnel(ctx, e.legDialer(http2), tlsConfig,
-		DefaultQuicConfig(e.options.UDPKeepalivePeriod, e.options.UDPInitialPacketSize),
-		connectURI, endpoint, http2)
+	quicConfig := DefaultQuicConfig(e.options.UDPKeepalivePeriod, e.options.UDPInitialPacketSize)
+	var (
+		udpConn net.PacketConn
+		tr      *http3.Transport
+		ipConn  *connectip.Conn
+		rsp     *http.Response
+		err     error
+	)
+	if !http2 && e.options.Handoff.Enabled() { // the handshake abroad, then this line (h_handoff.go)
+		udpConn, tr, ipConn, rsp, err = e.connectHandoff(ctx, tlsConfig, quicConfig, connectURI, endpoint)
+	} else {
+		udpConn, tr, ipConn, rsp, err = connectTunnel(ctx, e.legDialer(http2), tlsConfig, quicConfig, connectURI, endpoint, http2)
+	}
 	conn := &connection{udpConn, tr, ipConn, http2}
 	if err != nil {
 		conn.close()

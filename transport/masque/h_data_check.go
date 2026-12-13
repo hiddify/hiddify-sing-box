@@ -180,11 +180,38 @@ var dnsProbeQuestion = []byte{10, 'c', 'l', 'o', 'u', 'd', 'f', 'l', 'a', 'r', '
 // buildDNSProbe is an IPv4 or IPv6 UDP packet from source:port to resolver:53 that asks
 // cloudflare.com A with id.
 func buildDNSProbe(source netip.Addr, resolver netip.Addr, port uint16, id uint16) []byte {
+	return buildPaddedDNSProbe(source, resolver, port, id, 0)
+}
+
+// dnsPaddingOverhead is the size of an EDNS(0) OPT record with one padding option, without the
+// padding: the record's name, type, class, TTL and length, then the option's code and length.
+const dnsPaddingOverhead = 11 + 4
+
+// buildPaddedDNSProbe is buildDNSProbe with an EDNS(0) padding option (RFC 7830) that brings the
+// IP packet to size bytes; none when size is 0 or too small for it. The handoff sends it to see
+// that a packet of about a full datagram goes through the new path, as Aether's does.
+func buildPaddedDNSProbe(source netip.Addr, resolver netip.Addr, port uint16, id uint16, size int) []byte {
 	dns := make([]byte, 12, 12+len(dnsProbeQuestion))
 	binary.BigEndian.PutUint16(dns[0:], id)
 	binary.BigEndian.PutUint16(dns[2:], 0x0100) // recursion desired
 	binary.BigEndian.PutUint16(dns[4:], 1)      // one question
 	dns = append(dns, dnsProbeQuestion...)
+	ipHeader := 40
+	if source.Is4() {
+		ipHeader = 20
+	}
+	if padding := size - ipHeader - 8 - len(dns) - dnsPaddingOverhead; size > 0 && padding >= 0 {
+		binary.BigEndian.PutUint16(dns[10:], 1) // one additional record: the OPT
+		dns = append(dns,
+			0,     // the root name
+			0, 41, // OPT
+			0x04, 0xd0, // a UDP payload of 1232 bytes
+			0, 0, 0, 0, // extended RCODE, version and flags
+			byte((4+padding)>>8), byte(4+padding),
+			0, 12, // padding
+			byte(padding>>8), byte(padding))
+		dns = append(dns, make([]byte, padding)...)
+	}
 	udp := make([]byte, 8, 8+len(dns))
 	binary.BigEndian.PutUint16(udp[0:], port)
 	binary.BigEndian.PutUint16(udp[2:], 53)

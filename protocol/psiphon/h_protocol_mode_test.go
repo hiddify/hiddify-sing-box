@@ -105,7 +105,7 @@ func TestH_PsiphonObfuscatedServerListRootURL(t *testing.T) {
 	config, err := buildConfig(options, defaultEstablishTunnelTimeout, "psiphon")
 	require.NoError(t, err)
 	require.Equal(t, "https://example.invalid/osl/", config.ObfuscatedServerListRootURL)
-	require.True(t, isModPsiphon(config), "another server source keeps its files apart")
+	require.True(t, isModPsiphon(config, ""), "another server source keeps its files apart")
 }
 
 func TestH_PsiphonInproxyNeedsTheFirstHop(t *testing.T) {

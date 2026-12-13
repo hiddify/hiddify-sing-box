@@ -502,6 +502,16 @@ do about it. Items marked **Required** break or misbehave until they are handled
   The NAT64 gateways are run by third parties, who see the tunnel's timing and volume: that is
   why `nat64` stays off unless the config asks for it. hiddify-core turns `opener`, `data_check`
   and `nat64` on only for `aether://` links, as Aether does by default.
+- **Exit abroad for MASQUE (`handshake_detour`, Aether's handoff).** The MASQUE HTTP/3 handshake
+  goes through the outbound named there (for example a Psiphon outbound with `egress_region`), then
+  the QUIC connection moves to a direct socket, so the exit follows the detour and the traffic goes
+  direct. HTTP/3 only (`vhttp: h3` is best; `auto` often ends on HTTP/2 first). If Cloudflare
+  does not accept the move, the connect fails with the reason and is tried again. An app "exit
+  country" setting can build it: a Psiphon outbound with the region, set as `handshake_detour`.
+- **Psiphon `protocol_mode` and `server_entries_file`.** `protocol_mode` `direct` and `cdn` now
+  also turn tactics off (Aether's lesson), worth offering on blocked networks; hiddify-core's chain
+  Psiphon hop reads `mode` and sets `protocol_mode`. An `egress_region` that is no two-letter code now fails at load (it never connected), and
+  a failed start reports the cause and the core's last notices, fit to show to users.
 
 - **Flatpak and AppImage apps in route rules (Linux desktop, #50).** The process lookup reports a
   Flatpak app's id as a package name and an AppImage's `.AppImage` file as a process path, see

@@ -32,7 +32,8 @@ its changes small and close to upstream so it can follow every sing-box release.
 - [WARP over MASQUE](docs/hiddify/features/protocols/warp-masque.en.md): the `masque` outbound for
   WARP over HTTP/3 or HTTP/2, with a device already enrolled (`device`, no API); the `warp`
   endpoint registers devices and takes a link's device as `masque.device`. A list of server names
-  (or none), a STUN opener ahead of HTTP/3 and a check that data flows.
+  (or none), a STUN opener ahead of HTTP/3, a check that data flows, and an exit abroad at full
+  speed: the handshake through another outbound, then the connection moved to the direct line.
 - [AmneziaWG](docs/hiddify/features/protocols/amneziawg.en.md): AmneziaWG 3.1, with the QUIC
   masquerade.
 - [WireGuard additions](docs/hiddify/features/protocols/wireguard-hiddify.en.md): noise before

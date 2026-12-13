@@ -13,6 +13,7 @@ import (
 
 	"github.com/Psiphon-Labs/psiphon-tunnel-core/psiphon"
 	"github.com/sagernet/sing-box/common/monitoring"
+	E "github.com/sagernet/sing/common/exceptions" //H
 	"github.com/sagernet/sing/common/logger"
 )
 
@@ -69,6 +70,9 @@ type Psiphon struct {
 	access          sync.Mutex
 	runDone         chan struct{}     // closed when the controller started last stops
 	onInfo          func(NoticeEvent) // H: the scanner's, for the edge the tunnel core connected over
+
+	serverEntriesFile string      //H: server_entries_file, imported at each start (see h_server_entries.go)
+	trail             noticeTrail //H: the warnings and errors of the attempt (see h_report.go)
 }
 
 // Dial opens a connection through the tunnel. The controller only dials while a tunnel is up, so
@@ -228,9 +232,9 @@ func (p *Psiphon) PreStart() error {
 		return err
 	}
 	p.dataStoreOpened = true
-	if err := psiphon.ImportEmbeddedServerEntries(p.ctx, p.config, "", ""); err != nil {
+	if err := psiphon.ImportEmbeddedServerEntries(p.ctx, p.config, p.serverEntriesFile, ""); err != nil { //H
 		p.closeDataStore()
-		return err
+		return E.Cause(err, "import psiphon server entries") //H
 	}
 	return nil
 }
@@ -306,6 +310,7 @@ func (p *Psiphon) onNotice(event NoticeEvent, connectedSignal func()) {
 	if (event.Type == "Info" || event.Type == "ActiveTunnel") && p.onInfo != nil { //H: the scanner rates the protocol of a tunnel that came up
 		p.onInfo(event)
 	}
+	p.noticeDiagnostics(event) //H: see h_report.go
 	if event.Type != "Tunnels" {
 		return
 	}
@@ -360,12 +365,13 @@ func (p *Psiphon) Start() error {
 	// config.Commit must be called before calling config.SetParameters
 	// or attempting to connect.
 	if err := p.config.Commit(true); err != nil {
-		return errors.New("config.Commit failed")
+		return E.Cause(err, "commit psiphon config") //H
 	}
 
 	// Same contract as clientlib.StartTunnel: NoticeTunnels(count>0) means connected. Notices
 	// are handled synchronously so readiness flips before Dial / urltest can observe a live
 	// tunnel while the display type still says connecting.
+	p.trail.reset() //H
 	connectedSignal := make(chan struct{})
 	var connectedOnce sync.Once
 	signal := func() { connectedOnce.Do(func() { close(connectedSignal) }) }
@@ -374,17 +380,17 @@ func (p *Psiphon) Start() error {
 	}
 	if !p.dataStoreOpened { // PreStart opened it; a restart after Close opens it again
 		if err := psiphon.OpenDataStore(p.config); err != nil {
-			return errors.New("failed to open data store")
+			return E.Cause(err, "open psiphon data store") //H
 		}
 		p.dataStoreOpened = true
 	}
-	if err := psiphon.ImportEmbeddedServerEntries(ctx, p.config, "", ""); err != nil {
-		return err
+	if err := psiphon.ImportEmbeddedServerEntries(ctx, p.config, p.serverEntriesFile, ""); err != nil { //H
+		return E.Cause(err, "import psiphon server entries") //H
 	}
 
 	controller, err := psiphon.NewController(p.config)
 	if err != nil {
-		return errors.New("psiphon.NewController failed")
+		return E.Cause(err, "start psiphon controller") //H
 	}
 	p.controller.Store(controller)
 
@@ -409,7 +415,7 @@ func (p *Psiphon) Start() error {
 		p.logger.Debug("Tunnel connection established")
 		return nil
 	case <-runDone:
-		return errors.New("the controller stopped before it connected")
+		return E.New("the controller stopped before it connected", p.trail.detail()) //H
 	}
 }
 

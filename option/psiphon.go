@@ -24,4 +24,8 @@ type PsiphonOutboundOptions struct {
 	Scanner                                 *PsiphonScannerOptions `json:"scanner,omitempty"` //H
 
 	PsiphonModeOptions //H: protocol_mode, in-proxy (Conduit), OSL, see h_psiphon_mode.go
+	// ServerEntriesFile is a file of Psiphon server entries imported at each start, so the first
+	// connection does not wait for the remote server list. Its entries are not signed: the
+	// outbound is a ModPsiphon.
+	ServerEntriesFile string `json:"server_entries_file,omitempty"` //H
 }

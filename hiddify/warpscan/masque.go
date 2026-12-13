@@ -88,6 +88,7 @@ func MASQUEProbeWithOpener(dialer N.Dialer, tlsConfig aTLS.Config, useHTTP2 bool
 				defer opened.Close()
 			}
 			packetConn = opened
+			start = time.Now() // the opener's wait for its answer is no part of the handshake time
 		}
 		conn, err := qtls.Dial(ctx, bufio.NewBindPacketConn(packetConn, destination), tlsConfig, &quic.Config{
 			// as the tunnel: Cloudflare refuses the handshake of a client without QUIC datagrams
