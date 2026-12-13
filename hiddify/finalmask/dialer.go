@@ -47,7 +47,11 @@ func (m *Masks) DialContext(ctx context.Context, network string, destination M.S
 		if !m.HasTCP() {
 			return dial(ctx, network, destination)
 		}
-		return m.finalMask(dialTCPFunc(dial), dialUDPFunc(dial, listen), nil).DialTCP(ctx, xrayDestination(xnet.Network_TCP, destination))
+		conn, err := m.finalMask(dialTCPFunc(dial), dialUDPFunc(dial, listen), nil).DialTCP(ctx, xrayDestination(xnet.Network_TCP, destination))
+		if err != nil {
+			return nil, err
+		}
+		return newTCPMaskConn(conn), nil
 	case N.NetworkUDP:
 		if !m.HasUDP() {
 			return dial(ctx, network, destination)
