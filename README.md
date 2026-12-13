@@ -23,14 +23,16 @@ its changes small and close to upstream so it can follow every sing-box release.
 
 - [WARP](docs/hiddify/features/protocols/warp.en.md): Cloudflare WARP with no account setup, over
   WireGuard, AmneziaWG or MASQUE, or `auto` (the fastest that answers); an endpoint scanner with
-  per-network scores and failover, noise presets and a noise search, a pool of registered devices
-  that is only renewed when Cloudflare refuses one.
+  per-network scores and failover, noise presets and a noise search, a stealth scan, a pool of
+  registered devices that is only renewed when Cloudflare refuses one, and the WireGuard peer
+  through a public NAT64 behind a detour.
 - [WARP scanner and noise](docs/hiddify/features/protocols/warp-scanner.en.md): how the scanner,
   the noise presets (DNS, QUIC, SIP, random), the noise search and auto mode work together. The same
   scanner finds the CDN edges [Psiphon](docs/hiddify/features/protocols/psiphon.en.md) fronts through.
 - [WARP over MASQUE](docs/hiddify/features/protocols/warp-masque.en.md): the `masque` outbound for
   WARP over HTTP/3 or HTTP/2, with a device already enrolled (`device`, no API); the `warp`
-  endpoint registers devices and takes a link's device as `masque.device`.
+  endpoint registers devices and takes a link's device as `masque.device`. A list of server names
+  (or none), a STUN opener ahead of HTTP/3 and a check that data flows.
 - [AmneziaWG](docs/hiddify/features/protocols/amneziawg.en.md): AmneziaWG 3.1, with the QUIC
   masquerade.
 - [WireGuard additions](docs/hiddify/features/protocols/wireguard-hiddify.en.md): noise before

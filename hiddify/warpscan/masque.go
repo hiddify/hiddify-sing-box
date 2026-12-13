@@ -2,6 +2,7 @@ package warpscan
 
 import (
 	"context"
+	"net"
 	"net/netip"
 	"time"
 
@@ -31,9 +32,23 @@ var (
 	}
 )
 
+// MASQUEOpener is the hook of the MASQUE opener (the packets sent before the QUIC Initial, see
+// the opener option of the masque outbound) in the HTTP/3 probe: it sends them on conn, the
+// probe's own socket, to destination, before the probe's QUIC handshake, and returns the conn
+// the handshake goes on with (conn itself, or one that wraps it, to send the opener again or
+// read its answers). The probe must send what the tunnel sends, so that an opener that gets the
+// probe through gets the tunnel through.
+type MASQUEOpener func(ctx context.Context, conn net.PacketConn, destination *net.UDPAddr) (net.PacketConn, error)
+
 // MASQUEProbe probes with the handshake the MASQUE tunnel starts with: QUIC with its TLS
-// configuration, or TLS over TCP when it uses HTTP/2.
+// configuration, or TLS over TCP when it uses HTTP/2. It sends no opener.
 func MASQUEProbe(dialer N.Dialer, tlsConfig aTLS.Config, useHTTP2 bool) Probe {
+	return MASQUEProbeWithOpener(dialer, tlsConfig, useHTTP2, nil)
+}
+
+// MASQUEProbeWithOpener is MASQUEProbe with opener before each HTTP/3 handshake; nil sends none.
+// HTTP/2 has no opener.
+func MASQUEProbeWithOpener(dialer N.Dialer, tlsConfig aTLS.Config, useHTTP2 bool, opener MASQUEOpener) Probe {
 	if useHTTP2 {
 		h2Config := tlsConfig.Clone()
 		h2Config.SetNextProtos([]string{"h2"})
@@ -62,7 +77,19 @@ func MASQUEProbe(dialer N.Dialer, tlsConfig aTLS.Config, useHTTP2 bool) Probe {
 			return 0, err
 		}
 		defer packetConn.Close()
-		conn, err := qtls.Dial(ctx, bufio.NewBindPacketConn(packetConn, M.SocksaddrFromNetIP(addrPort).UDPAddr()), tlsConfig, &quic.Config{
+		destination := M.SocksaddrFromNetIP(addrPort).UDPAddr()
+		if opener != nil {
+			// the opener hook: what goes before the QUIC Initial, on the probe's socket
+			opened, err := opener(ctx, packetConn, destination)
+			if err != nil {
+				return 0, err
+			}
+			if opened != packetConn {
+				defer opened.Close()
+			}
+			packetConn = opened
+		}
+		conn, err := qtls.Dial(ctx, bufio.NewBindPacketConn(packetConn, destination), tlsConfig, &quic.Config{
 			// as the tunnel: Cloudflare refuses the handshake of a client without QUIC datagrams
 			EnableDatagrams: true,
 		}, nil)

@@ -22,11 +22,20 @@ func createWARPWireGuardEndpoint(
 	peerPort uint16,
 	peerPublicKey string,
 ) (adapter.Endpoint, error) {
-	addresses, err := warpInterfaceAddresses(config) //H: a config without addresses crashed the process
-	if err != nil {                                  //H
+	wgOptions, err := warpWireGuardOptions(options, config, peerAddr, peerPort, peerPublicKey) //H
+	if err != nil {                                                                            //H
 		return nil, err //H
 	} //H
-	return wg.NewEndpoint(ctx, router, logger, tag, option.WireGuardEndpointOptions{
+	return wg.NewEndpoint(ctx, router, logger, tag, wgOptions) //H
+}
+
+// warpWireGuardOptions are the options of the inner WireGuard endpoint. //H
+func warpWireGuardOptions(options option.WARPEndpointOptions, config *C.WARPConfig, peerAddr string, peerPort uint16, peerPublicKey string) (option.WireGuardEndpointOptions, error) {
+	addresses, err := warpInterfaceAddresses(config) //H: a config without addresses crashed the process
+	if err != nil {                                  //H
+		return option.WireGuardEndpointOptions{}, err //H
+	} //H
+	return option.WireGuardEndpointOptions{
 		System:        options.System,
 		Name:          options.Name,
 		ListenPort:    options.ListenPort,
@@ -42,7 +51,7 @@ func createWARPWireGuardEndpoint(
 				Address:                     peerAddr,
 				Port:                        peerPort,
 				PublicKey:                   peerPublicKey,
-				PersistentKeepaliveInterval: warpKeepalive, //H: keeps the handshake fresh, so IsReady can tell a dead path
+				PersistentKeepaliveInterval: warpKeepaliveOf(options), //H: keeps the handshake fresh, so IsReady can tell a dead path
 				AllowedIPs: option.LegacyListable[netip.Prefix]{
 					netip.MustParsePrefix("0.0.0.0/0"),
 					netip.MustParsePrefix("::/0"),
@@ -52,5 +61,5 @@ func createWARPWireGuardEndpoint(
 		MTU:             options.MTU,             //H
 		FallbackAddress: options.FallbackAddress, //H
 		MTUDiscovery:    options.MTUDiscovery,    //H
-	})
+	}, nil
 }

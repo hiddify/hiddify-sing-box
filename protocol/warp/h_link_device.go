@@ -26,9 +26,14 @@ import (
 // Cloudflare refused: the SHA-256 of its key.
 const refusedLinkDeviceSuffix = "/refused-masque-device"
 
-// validateMASQUEDevice fails a config whose link device cannot work: a key that does not parse,
-// no address, no endpoint.
+// validateMASQUEDevice fails a config whose masque block cannot work: connect settings MASQUE
+// refuses, or a link device whose key does not parse, with no address, no endpoint.
 func validateMASQUEDevice(options *option.WARPEndpointOptions) error {
+	if options.MASQUE != nil { // server names, opener, data check: bad values fail at load
+		if err := masque.ValidateConnectOptions(masqueOptions(*options)); err != nil {
+			return E.Cause(err, "warp masque")
+		}
+	}
 	if options.MASQUE == nil || options.MASQUE.Device == nil {
 		return nil
 	}

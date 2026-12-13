@@ -23,8 +23,10 @@ import (
 // or a success.
 type hLegs struct {
 	access   sync.Mutex
-	behavior map[bool]string // "ok", "fail", "stall"
-	calls    []bool
+	behavior map[bool]string // "ok", "fail", "stall", "bad-request"
+	// badRequests is how many connects of the version get a 400 before behavior applies
+	badRequests map[bool]int
+	calls       []bool
 }
 
 func (l *hLegs) set(http2 bool, behavior string) {
@@ -37,8 +39,16 @@ func (l *hLegs) connect(ctx context.Context, _ N.Dialer, _ aTLS.Config, _ *quic.
 	l.access.Lock()
 	l.calls = append(l.calls, http2)
 	behavior := l.behavior[http2]
+	if l.badRequests[http2] > 0 { // a server without MASQUE answers first
+		l.badRequests[http2]--
+		behavior = "bad-request"
+	}
 	l.access.Unlock()
 	switch behavior {
+	case "open": // a success whose connection may be closed: no connect-ip state behind it
+		return nil, nil, nil, &http.Response{StatusCode: http.StatusOK}, nil
+	case "bad-request":
+		return nil, nil, nil, nil, statusFromResponse(&http.Response{StatusCode: http.StatusBadRequest}, errors.New("connect-ip: server responded with 400"))
 	case "ok":
 		return nil, nil, &connectip.Conn{}, &http.Response{StatusCode: http.StatusOK}, nil
 	case "stall":

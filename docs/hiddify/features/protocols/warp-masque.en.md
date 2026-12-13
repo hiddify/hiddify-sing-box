@@ -42,6 +42,17 @@ Limits: a filter that blocks Cloudflare's MASQUE addresses (`162.159.198.0/24` a
 that blocks that name also blocks it, unless you change `server_name` to one Cloudflare still
 accepts.
 
+More ways around a filter, all off by default:
+
+- `server_names` gives more server names to try. Cloudflare's MASQUE edge answers any name,
+  and the tunnel checks the edge's key, not the name. A name `*.example.com` is sent with a new
+  random label on each connect, so a filter that learns one name does not catch the next.
+  `tls.disable_sni` sends no server name at all.
+- `opener` sends STUN packets, as a WebRTC call starts, and/or a QUIC version 2 packet before
+  the QUIC handshake. Some filters (Iran's) cut an unknown UDP flow after 13 to 19 packets: the
+  handshake gets through and then the tunnel carries nothing. A flow that starts as STUN is let
+  through.
+
 ## How it works
 
 **Device.** The outbound needs `device`: a device Cloudflare enrolled for MASQUE (its key, its
@@ -98,6 +109,67 @@ failure takes from it. After two failed connects in a row on one HTTP version, t
 for the best other endpoint of that version and switches to it. If none answers, it keeps the
 current one.
 
+**Refused connects.** A server that answers the CONNECT-IP request with 401 or 403 refuses the
+device; the tunnel reports this as a refusal (see "Device"), over HTTP/2 and HTTP/3. Before, the
+status of such an answer was lost, so it only counted as a failed connect.
+
+**Server without MASQUE.** On one anycast address Cloudflare has several kinds of server. About
+one connection in four lands on one that has no MASQUE: it answers CONNECT-IP with 400, or shows
+another key than the MASQUE edge's. The tunnel then connects again at once, on a new connection,
+up to `refused_retries` times (3 by default; a negative value turns this off). The key is checked
+on every try. Only the last try counts for the endpoint's score and the failover, so a good
+endpoint is not dropped for two unlucky connections.
+
+**Server names.** `server_names` lists more TLS server names to try after `server_name`.
+
+- With the scanner, each name is searched and rated like the noise presets of `search_noise`
+  (see [WARP scanner](warp-scanner.en.md)), even when `search_noise` is off: on a network where
+  none is rated yet, `server_name` comes first most of the time. The name that gets through is
+  rated up on that network, used for the next connects, and kept in the last way, so it comes
+  first at the next start. A saved name that is no longer in `server_names` is not used.
+- Without the scanner (or with a fixed `server` in the warp endpoint), the tunnel starts with
+  `server_name` and moves to the next name after two failed connects in a row on one HTTP
+  version, round the list.
+- A name `*.example.com` (in `server_names` or in `server_name`) is sent as
+  `<label>-<4 hex digits>.example.com`, with a new label for each connect and each probe. The
+  labels are `server_name_labels`.
+- `tls.disable_sni` sends no server name for `server_name` (entries of `server_names` still send
+  theirs). With `tls.ech`, the outer ClientHello carries the ECH config's public name.
+- A name that is no domain (an IP address, `x.com:443`, a URL) fails the config when it loads.
+  `server_name` itself is checked only when it is a wildcard, so old configs keep loading.
+- With empty `server_names` and a `server_name` without `*.`, the tunnel connects exactly as
+  before.
+
+**Opener.** `opener` sends packets before the QUIC Initial of each HTTP/3 connection, as Aether
+does:
+
+- `stun`: two STUN binding requests shaped as WebRTC's ICE connectivity checks (USERNAME,
+  ICE-CONTROLLING, PRIORITY, MESSAGE-INTEGRITY and a valid FINGERPRINT). Cloudflare does not
+  answer them; that is harmless.
+- `quic-v2`: one 1200-byte QUIC version 2 packet. The server answers with a version
+  negotiation; the connect waits for that answer for up to `opener_wait` (600 ms by default), so
+  the flow has an answer before the real handshake starts.
+- `auto`: both, STUN first.
+- `off` or empty (the default): nothing.
+
+When the connection has sent nothing for `opener_refresh` (15 s by default), the STUN pair (or,
+with `quic-v2` alone, the QUIC v2 packet) is sent again before the next packet: filters forget an
+idle flow after about 30 s. The scanner's HTTP/3 probes and the warp endpoint's auto-mode probe
+send the same opener, so a probe that gets through means the tunnel gets through. HTTP/2 (TCP)
+never sends it. Through a `detour`, the opener goes to the proxy with the rest of the flow. A
+`finalmask` UDP noise of the dialer goes before the opener.
+
+**Data check.** CONNECT-IP can succeed while no packet flows: a filter drops the HTTP/3
+datagrams after the handshake, or a server accepts the request and forwards nothing. The tunnel
+then shows as connected and carries nothing, and in `auto` HTTP/3 wins and HTTP/2 never gets a
+chance. With `data_check.enabled`, each leg checks, once CONNECT-IP succeeds, that packets flow:
+it sends a DNS query (`cloudflare.com`, type A) from the tunnel's address through the tunnel to
+public resolvers, a new one in turn every `resend` and at once after each answer. It passes at
+`answers` answers. Without them in `timeout`, the leg fails: in `auto` the other leg takes over,
+and the failed connect counts for the endpoint as any other. Packets of other flows that arrive
+during the check go on as usual. The queries come from the tunnel's first IPv4 address (to the
+IPv4 resolvers), else its first IPv6 one.
+
 **Network change.** After a network change, the outbound names the new network (for the scores)
 and drops the tunnel connection. The next use connects again.
 
@@ -144,7 +216,14 @@ tunnel never connected through Shadowsocks, VLESS or Trojan.
 | `device` | object | required | A device already enrolled for MASQUE, used as is: no call to Cloudflare's API. See below. |
 | `vhttp` | string | `auto` | `h3`, `h2` or `auto`. Empty means `auto`, or `h2` when `use_http2` is on. |
 | `use_http2` | bool | `false` | Older way to choose HTTP/2. `vhttp` takes priority. |
-| `server_name` | string | `consumer-masque.cloudflareclient.com` | TLS server name. |
+| `server_name` | string | `consumer-masque.cloudflareclient.com` | TLS server name. `*.domain` gets a new random label on each connect. |
+| `server_names` | list of strings | empty | More server names to try after `server_name`, searched and rated with the scanner, in turn without it. `*.domain` is a wildcard. See "Server names". |
+| `server_name_labels` | list of strings | `cdn`, `edge`, `api`, `static`, `img`, `assets` | Label prefixes of a wildcard: `*.example.com` is sent as `<label>-<4 hex>.example.com`. |
+| `refused_retries` | number | `3` | Connects made again at once when the server has no MASQUE (a 400 to CONNECT-IP, or another key). `0` is the default; a negative value turns it off. |
+| `opener` | string | `off` | Sent before each HTTP/3 handshake: `stun`, `quic-v2`, `auto` (both) or `off`. See "Opener". |
+| `opener_wait` | duration | `600ms` | Longest wait for the answer to the QUIC v2 packet. A negative value does not wait. |
+| `opener_refresh` | duration | `15s` | The opener is sent again before a packet that follows this long without one sent. A negative value never sends it again. |
+| `data_check` | object | off | Check that packets flow on each connect. See below. |
 | `use_ipv6` | bool | `false` | Connect to Cloudflare over IPv6. The profile has no IPv6 HTTP/2 endpoint, so `auto` uses HTTP/2 only when the scanner finds one and otherwise stays on HTTP/3; `h2` needs the scanner. |
 | `scanner` | object | off | Endpoint scanner and failover. Same fields as in [WARP](warp.en.md#scanner). |
 | `tls` | object | | TLS settings. See below. |
@@ -196,6 +275,27 @@ The other scanner fields and their defaults are the same as in [WARP](warp.en.md
 | `fragment_fallback_delay` | duration | | As in a TLS block's `fragment_fallback_delay`. |
 | `record_fragment` | bool | `false` | Split the ClientHello into TLS records (HTTP/2). |
 | `kernel_tx`, `kernel_rx` | bool | `false` | Use kernel TLS. Linux only. |
+| `disable_sni` | bool | `false` | Send no server name for `server_name`. The key pin still checks the server. It cannot be combined with `fragment` or `record_fragment`, which split the ClientHello at its server name: such a config fails to load. |
+
+### `data_check`
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `enabled` | bool | `false` | Check, after CONNECT-IP succeeds, that DNS answers come through the tunnel. |
+| `timeout` | duration | `10s` | Time the check waits for its answers; the leg fails after it. |
+| `answers` | number | `2` | Answers that pass the check. |
+| `resend` | duration | `700ms` | Time after which the next query goes, to the next resolver, when no answer came. |
+| `resolvers` | list of IPs | `9.9.9.9`, `208.67.222.222`, `94.140.14.14`, `8.8.8.8`, `2620:fe::fe`, `2620:119:35::35`, `2a10:50c0::ad1:ff`, `2001:4860:4860::8888` | Resolvers asked in turn, those of the family of the tunnel address used. |
+
+It adds about two round trips to each connect. If every resolver is filtered at the WARP exit,
+every connect fails, which is why it is off by default.
+
+### In the `warp` endpoint
+
+`server_names`, `server_name_labels`, `refused_retries`, `opener`, `opener_wait`,
+`opener_refresh`, `data_check` and `tls.disable_sni` go in the warp endpoint's `masque` block too,
+with the same meaning, and apply when it runs MASQUE (`mode` `masque`, or `auto` once it picks
+MASQUE).
 
 Notes:
 

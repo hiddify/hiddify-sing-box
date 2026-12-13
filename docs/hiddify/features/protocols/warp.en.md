@@ -78,6 +78,13 @@ disabled, or that its account used up its quota, is the device retired: WARP sta
 the next saved device, or registers a new one. When the API cannot be reached, or it says the
 device is fine, the device stays in use. A device in the config is never retired.
 
+When Cloudflare's edge refuses a pooled MASQUE device (a TLS `unknown certificate` alert, or a
+CONNECT-IP 401 or 403), WARP does not wait the 3 minutes: with `profile.check_on_reject` (on by
+default) it asks the API about the device at once, at most once per
+`profile.reject_check_interval` (1 minute), and retires it on the same answers as above. When the
+API cannot be reached or says the device is fine, the device stays: the edge refuses some
+connects right after enrolment.
+
 **Tunnel.** `mode` picks the tunnel:
 
 - `wg`: WireGuard, the default.
@@ -110,8 +117,52 @@ behind a detour (the extra security hop, WARP in WARP) hiddify-core turns the ro
 gives an IPv6 WARP address here, so it tries only the profile's IPv4 address, which needs smaller
 packets and works through proxies without IPv6, and then that IPv6 address.
 
+**A peer outside WARP's ranges.** Cloudflare's API now hands some new devices a peer address
+outside its WARP ranges (such as `172.66.3.170`), which answers no WireGuard handshake. Dialled
+first, it cost the first start 15 seconds, until `fallback_address` was tried. With
+`peer_outside_ranges` `last` (the default), when the tunnel dials the profile's peer (without
+the scanner, or when the scan found nothing, or behind a detour), such an address is tried last:
+the tunnel starts on the first `fallback_address` of the same family that is in WARP's ranges,
+or without one on WARP's well-known address (`162.159.192.1`, or `2606:4700:d0::a29f:c001` for
+IPv6), then the other fallback addresses, then the profile's address. The race of auto mode
+measures the same address. `first` keeps the old order. `server` is always dialled as it is.
+
+**NAT64 (WireGuard in MASQUE).** WARP places the exit of a tunnel in the country of the address
+that dials it. A WireGuard or AmneziaWG warp endpoint whose `detour` is another WARP (an Aether
+`wg-over-masque` link, or the extra security hop over a MASQUE profile) is dialled from the outer
+tunnel's address, which carries your country, so it exits in your own country. With `nat64`,
+such an endpoint dials its IPv4 peer as `[prefix::a.b.c.d]:port` through a public NAT64 gateway
+abroad: Cloudflare sees the gateway's IPv4 address, and the exit is in the gateway's country.
+
+- It applies only with `detour` set, in mode `wg` or `awg` (and their legs in `auto`), without
+  `server`. A config error is given for an unknown mode, country or a prefix that is not a /96;
+  a warning when the block cannot apply (no detour, mode `masque`, `server` set).
+- The built-in gateways come in tiers, tried in order: NL `2a00:1098:2b::1:0:0/96` and GB
+  `2a00:1098:2c::5:0:0/96`; FI `2a01:4f9:c010:3f02:64::/96`; US `2602:fc59:11:64::/96` and
+  `2602:fc59:b0:64::/96`. Within a tier each device starts at another gateway (by a hash of the
+  device id), so users spread across them. `countries` keeps the gateways of those countries;
+  `prefixes` adds your own after them. The gateway the last tunnel connected through is tried
+  first.
+- Before the tunnel starts, each gateway is probed through the detour, all at once: a TCP
+  connection to `probe_address` embedded in its prefix, within `probe_timeout`. The first that
+  answered becomes the peer and the others that answered its fallback addresses (tried in turn
+  after 15 seconds with no handshake). In `auto` mode the profile's peer itself and
+  `fallback_address` follow, dialled directly. When no gateway answers (a detour without IPv6),
+  `auto` dials directly and warns that the exit is in your own country; `only` dials the gateways
+  anyway and never directly, so it fails rather than shows your country, and it does not use
+  `fallback_address`.
+- An IPv6 peer is replaced by WARP's well-known IPv4 address, as a NAT64 carries IPv4 only.
+- IPv6 costs 20 bytes more per packet, so the tunnel's MTU is capped at `nat64.mtu` (1200, which
+  with the WireGuard headers fits a 1280 MASQUE tunnel).
+- The gateways are run by third parties. They cannot read the tunnel, but they see its timing and
+  volume, and may disappear. That is why it is off unless set. The exit country is not checked
+  after the handshake.
+
 **Connected state.** The peer gets a keepalive every 25 seconds, as in the WARP apps, so the
-handshake stays fresh while the path works. WARP counts as connected (no "Connecting...") only
+handshake stays fresh while the path works. `persistent_keepalive_interval` changes it, for a
+mobile NAT that forgets a UDP flow sooner. It is at most 50 seconds: WireGuard renews the handshake
+only when it sends, 120 seconds after the last one, so a longer keepalive would let the handshake
+age past the 3 minutes of the ready check; a larger value is lowered to 50 with a warning. WARP counts as connected (no "Connecting...") only
 while the last handshake is less than 3 minutes old; through a detour that stops working, it
 shows as connecting again. Over MASQUE, it counts as connected while it has a connection to the
 server.
@@ -272,6 +323,9 @@ one. If the scan finds nothing, WARP keeps the current endpoint, and its score s
 | `mtu_discovery` | bool | `true` | [MTU discovery](wireguard-hiddify.en.md) of the WireGuard or AmneziaWG tunnel. `false` keeps `mtu`. |
 | `rotate_ports` | bool | `true` | Without the scanner and `server_port`, try the profile's next port when the one in use gets no handshake. |
 | `fallback_address` | list of IPs | none | Other WARP addresses, tried in turn on the same port when the one in use gets no handshake (WireGuard and AmneziaWG). |
+| `peer_outside_ranges` | string | `last` | Where a profile peer address outside Cloudflare's WARP ranges goes: `last` (after a WARP address) or `first` (the old order; `keep` is the same). See "A peer outside WARP's ranges". |
+| `nat64` | object | off | Dial the WireGuard or AmneziaWG peer through a public NAT64 when `detour` is set. See below. |
+| `persistent_keepalive_interval` | number (seconds) | `25` | Keepalive of the WireGuard or AmneziaWG peer, at most `50`. |
 | `system` | bool | `false` | Use a system interface, as in the `wireguard` endpoint. |
 | `name` | string | | Interface name when `system` is on. |
 | `listen_port` | number | random | Local UDP port. |
@@ -291,6 +345,23 @@ and the network name check.
 | `id`, `auth_token` | string | | An existing device. With both, the device is fetched instead of registered, and `private_key` is required: it must be the device's own key. |
 | `detour` | string | direct | Outbound or endpoint tag used first to reach Cloudflare's API for registration; the others are tried after it. |
 | `recreate` | bool | `false` | Register a new device at each start instead of taking a saved one. |
+| `check_on_reject` | bool | `true` | When the edge refuses a pooled MASQUE device, ask the API about it at once and retire it if it is gone. `false` waits for the check after 3 minutes, as before. |
+| `reject_check_interval` | duration | `1m` | Least time between two such checks. |
+
+### `nat64`
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `mode` | string | `off` | `off`; `auto`: the gateways that answer, then the peer directly; `only`: the gateways, never directly. Empty is `only` when `countries` or `prefixes` is set, otherwise `off`. |
+| `countries` | list of strings | all built-in | Built-in gateways to use, by country: `NL`, `GB`, `FI`, `US`. An unknown country is a config error. |
+| `prefixes` | list of strings | | Your own NAT64 /96 prefixes (no length means /96), tried after those of `countries`. |
+| `probe_timeout` | duration | `4s` | How long the probe of each gateway through the detour waits. |
+| `probe_address` | string | `1.1.1.1:443` | IPv4 address and TCP port the probe connects to through each gateway. |
+| `mtu` | number | `1200` | The tunnel's MTU is capped at this while a gateway is used. |
+
+```json
+{"type": "warp", "tag": "inner", "mode": "wg", "detour": "outer-masque", "nat64": {"mode": "auto"}}
+```
 
 ### `masque`
 

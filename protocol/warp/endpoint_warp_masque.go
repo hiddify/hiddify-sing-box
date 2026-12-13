@@ -42,6 +42,8 @@ func (w *WARPEndpoint) connectMASQUE(session *warpSession, profile *warpProfile)
 	}
 	if profile.inline {
 		inner.SetOnRejected(func(err error) { w.linkDeviceRefused(err) })
+	} else {
+		inner.SetOnRejected(func(err error) { w.pooledDeviceRejected(profile, err) })
 	}
 	if err = adapter.StartLate(w.scope, "outbound/masque["+w.tag+"]", inner); err != nil {
 		w.fail(E.Cause(err, "start WARP MASQUE tunnel"))
@@ -115,5 +117,6 @@ func masqueOptions(options option.WARPEndpointOptions) option.MASQUEOutboundOpti
 		Scanner:                  options.Scanner,
 		VHTTP:                    options.MASQUE.VHTTP,
 		ServerName:               options.MASQUE.ServerName,
+		MASQUEConnectOptions:     options.MASQUE.MASQUEConnectOptions, // refused_retries, server_names, opener, data_check
 	}
 }

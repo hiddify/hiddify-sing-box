@@ -3,6 +3,7 @@ package masque
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -10,10 +11,35 @@ import (
 type StatusError struct {
 	Status int
 	Text   string
+	// Err is connect-ip-go's error for the answer ("connect-ip: server responded with 403"); nil
+	// for a 2xx answer other than 200.
+	Err error
 }
 
 func (e *StatusError) Error() string {
+	if e.Err != nil {
+		return e.Err.Error() + " (" + e.Text + ")"
+	}
 	return "tunnel connection failed: " + e.Text
+}
+
+func (e *StatusError) Unwrap() error {
+	return e.Err
+}
+
+// statusFromResponse keeps the status of a CONNECT-IP answer that connect-ip-go turned into an
+// error. connect-ip-go returns the answer next to an error that has the status only in its text,
+// so a 401 or 403 was never seen as a rejection (IsRejected), nor a 400 as a server without
+// MASQUE (IsServerWithoutMASQUE). An error without an answer is returned as is.
+func statusFromResponse(rsp *http.Response, err error) error {
+	if err == nil || rsp == nil {
+		return err
+	}
+	text := rsp.Status
+	if text == "" {
+		text = strconv.Itoa(rsp.StatusCode) + " " + http.StatusText(rsp.StatusCode)
+	}
+	return &StatusError{Status: rsp.StatusCode, Text: text, Err: err}
 }
 
 // rejectedAlerts are the TLS alerts a server sends when it does not accept the client's

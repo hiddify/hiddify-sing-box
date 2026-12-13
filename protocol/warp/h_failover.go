@@ -129,6 +129,17 @@ func (w *WARPEndpoint) connect(session *warpSession, config *C.WARPConfig) {
 			}
 		}
 	}
+	var plan *peerPlan // the profile's peer, not one the scanner found
+	if !searchFound && !tookLastWay {
+		plan = w.planPeer(session.ctx, peerAddr)
+		if session.ctx.Err() != nil {
+			return
+		}
+		peerAddr = plan.peer
+	}
+	if !w.publish(done, func() { w.peerPlan = plan }) {
+		return
+	}
 	var inner adapter.Outbound
 	if !w.retry(done, "WARP", func() error { // AmneziaWG fails its start when the detour does not work yet
 		inner, err = w.newInner(config, peerAddr, peerPort)
@@ -151,6 +162,9 @@ func (w *WARPEndpoint) connect(session *warpSession, config *C.WARPConfig) {
 	}) {
 		adapter.CloseLate(w.scope, inner) // the start ended meanwhile
 		return
+	}
+	if plan != nil && len(plan.nat64) > 0 {
+		go w.watchNAT64(done, inner, plan)
 	}
 	if tookLastWay {
 		go w.searchBetter(session, failover, lastWayRTT)
@@ -198,8 +212,8 @@ func (w *WARPEndpoint) newInner(config *C.WARPConfig, peerAddr string, peerPort 
 		inner adapter.Outbound
 		err   error
 	)
-	mode := w.activeMode()          // read once: auto mode may choose another tunnel meanwhile, and the options are the tunnel's
-	options := w.innerOptions(mode) // with the noise the scanner found
+	mode := w.activeMode()                   // read once: auto mode may choose another tunnel meanwhile, and the options are the tunnel's
+	options := w.peerOptions(mode, peerAddr) // with the noise the scanner found, and the plan of the profile's peer
 	if mode == modeAWG {
 		inner, err = createWARPAwgEndpoint(w.ctx, w.router, w.logger, w.tag, options, config, peerAddr, peerPort, config.Peers[0].PublicKey)
 	} else {
