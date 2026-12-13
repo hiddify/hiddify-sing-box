@@ -37,11 +37,14 @@ func (w *WARPEndpoint) connectMASQUE(session *warpSession, profile *warpProfile)
 	}
 	tunnelOptions := masqueOptions(w.options)
 	if w.mode == modeMASQUE && (w.options.Server == "" || peer.Addr.IsValid()) { // nat64: MASQUE in MASQUE, see h_nat64.go
-		v4 := peer.Addr
+		v4, port := peer.Addr, peer.Port
 		if !v4.IsValid() {
 			v4 = masque.WARPPeerIPv4(tunnelOptions, config)
+			if port == 0 && config.EndpointPort > 0 && config.EndpointPort <= 65535 { // a fixed peer of port 0 dials 443, not the profile's port
+				port = uint16(config.EndpointPort)
+			}
 		}
-		if routed, ok := w.nat64MASQUEPeer(session.ctx, v4, peer.Port); ok {
+		if routed, ok := w.nat64MASQUEPeer(session.ctx, v4, port); ok {
 			peer = M.SocksaddrFromNetIP(routed)
 		}
 		if session.ctx.Err() != nil {

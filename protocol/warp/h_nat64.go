@@ -305,12 +305,13 @@ func nat64Server(server string) bool {
 
 // nat64MASQUEPeer is the address the MASQUE tunnel of mode masque dials for its IPv4 peer v4 at
 // port: through the first NAT64 that answers, when nat64 is on and the endpoint has a detour.
-// It reports false when the peer is dialed as it is: nat64 off, no detour, no IPv4 peer, or in
-// auto mode no NAT64 answering.
+// It reports false when the peer is dialed as it is: nat64 off, no detour, masque.use_ipv6 (as
+// checkNAT64 warns), no IPv4 peer, or in auto mode no NAT64 answering.
 func (w *WARPEndpoint) nat64MASQUEPeer(ctx context.Context, v4 netip.Addr, port uint16) (netip.AddrPort, bool) {
 	settings, err := parseNAT64(w.options.NAT64)
 	v4 = v4.Unmap()
-	if err != nil || settings.mode == nat64Off || w.options.Detour == "" || !v4.Is4() {
+	useIPv6 := w.options.MASQUE != nil && w.options.MASQUE.UseIPv6
+	if err != nil || settings.mode == nat64Off || w.options.Detour == "" || useIPv6 || !v4.Is4() {
 		return netip.AddrPort{}, false
 	}
 	candidates, err := nat64.Candidates(settings.countries, settings.prefixes, w.nat64Seed())
