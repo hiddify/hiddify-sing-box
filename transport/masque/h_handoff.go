@@ -406,6 +406,9 @@ type handoffDetourDialer struct {
 }
 
 func (d *handoffDetourDialer) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	// the detour does not see this handoff: a MASQUE tunnel as the detour would otherwise dial its
+	// own QUIC connection into this handoff's state
+	ctx = context.WithValue(ctx, handoffDialKey{}, (*handoffDial)(nil))
 	conn, err := d.Dialer.ListenPacket(ctx, destination)
 	if err != nil {
 		return nil, err
