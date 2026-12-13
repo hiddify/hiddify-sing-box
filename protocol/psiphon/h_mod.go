@@ -40,9 +40,11 @@ type serverSource struct {
 	InproxyClientBrokerSpecs                parameters.InproxyBrokerSpecsValue `json:",omitempty"`
 	InproxyPersonalPairingBrokerSpecs       parameters.InproxyBrokerSpecsValue `json:",omitempty"`
 	InproxyClientPersonalPairingBrokerSpecs parameters.InproxyBrokerSpecsValue `json:",omitempty"`
+	// ServerEntriesFile is the server_entries_file of the outbound: entries not signed by anyone
+	ServerEntriesFile string `json:",omitempty"`
 }
 
-func serverSourceOf(config *psiphon.Config) string {
+func serverSourceOf(config *psiphon.Config, serverEntriesFile string) string {
 	content, _ := json.Marshal(serverSource{
 		RemoteServerListURL:                     config.RemoteServerListUrl,
 		RemoteServerListURLs:                    config.RemoteServerListURLs,
@@ -55,6 +57,7 @@ func serverSourceOf(config *psiphon.Config) string {
 		InproxyClientBrokerSpecs:                config.InproxyClientBrokerSpecs,
 		InproxyPersonalPairingBrokerSpecs:       config.InproxyPersonalPairingBrokerSpecs,
 		InproxyClientPersonalPairingBrokerSpecs: config.InproxyClientPersonalPairingBrokerSpecs,
+		ServerEntriesFile:                       serverEntriesFile,
 	})
 	return string(content)
 }
@@ -77,7 +80,7 @@ func officialServerSources() []string {
 			continue
 		}
 		applyServerDefaults(config)
-		sources = append(sources, serverSourceOf(config))
+		sources = append(sources, serverSourceOf(config, ""))
 	}
 	return sources
 }
@@ -93,9 +96,10 @@ func applyServerDefaults(config *psiphon.Config) {
 	}
 }
 
-// isModPsiphon reports whether config trusts servers that are not Psiphon's own.
-func isModPsiphon(config *psiphon.Config) bool {
-	source := serverSourceOf(config)
+// isModPsiphon reports whether config, with the server entries of serverEntriesFile, trusts servers
+// that are not Psiphon's own.
+func isModPsiphon(config *psiphon.Config, serverEntriesFile string) bool {
+	source := serverSourceOf(config, serverEntriesFile)
 	for _, official := range officialServerSources() {
 		if source == official {
 			return false
@@ -106,8 +110,8 @@ func isModPsiphon(config *psiphon.Config) bool {
 
 // modDataDirectory is the data directory of a ModPsiphon: beside dataDir, one per server source,
 // so neither Psiphon's servers nor those of another ModPsiphon share its files.
-func modDataDirectory(dataDir string, config *psiphon.Config) string {
-	sum := sha256.Sum256([]byte(serverSourceOf(config)))
+func modDataDirectory(dataDir string, config *psiphon.Config, serverEntriesFile string) string {
+	sum := sha256.Sum256([]byte(serverSourceOf(config, serverEntriesFile)))
 	return filepath.Join(filepath.Clean(dataDir)+modDirectorySuffix, hex.EncodeToString(sum[:8]))
 }
 

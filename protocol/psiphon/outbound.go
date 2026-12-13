@@ -110,6 +110,7 @@ func NewOutbound(ctx context.Context, _ adapter.Router, logger log.ContextLogger
 		cancel()
 		return nil, err
 	}
+	psiphon.serverEntriesFile = options.ServerEntriesFile //H
 	outbound := &Outbound{
 		cancel:      cancel,
 		Adapter:     outbound.NewAdapterWithDialerOptions(C.TypePsiphon, tag, []string{N.NetworkTCP, N.NetworkUDP}, options.DialerOptions), //H: UDP over udpgw, see h_udp.go
@@ -123,7 +124,7 @@ func NewOutbound(ctx context.Context, _ adapter.Router, logger log.ContextLogger
 		// the network named by the scanner's detection, unless set (see scanEdges)
 		fixedNetworkID:   config.NetworkID != defaultNetworkID,
 		establishTimeout: timeout,
-		modded:           isModPsiphon(config), //H
+		modded:           isModPsiphon(config, options.ServerEntriesFile), //H
 	}
 	if outbound.modded { //H
 		logger.Warn("psiphon: ", tag, " uses a server list or key that is not Psiphon's own: shown as ", displayModPsiphon, ", its files kept in ", config.DataRootDirectory) //H
@@ -131,6 +132,7 @@ func NewOutbound(ctx context.Context, _ adapter.Router, logger log.ContextLogger
 	if scannerEnabled(options) {
 		outbound.useScanner()
 	}
+	logger.Info("psiphon: ", tag, ": ", describeConfig(config)) //H: see h_report.go
 	return outbound, nil
 
 }
@@ -336,9 +338,18 @@ func buildConfig(options option.PsiphonOutboundOptions, timeout time.Duration, t
 	config.RemoteServerListDownloadFilename = pick(options.RemoteServerListDownloadFilename, config.RemoteServerListDownloadFilename, defaultRemoteServerListFilename)
 	config.RemoteServerListSignaturePublicKey = pick(options.RemoteServerListSignaturePublicKey, config.RemoteServerListSignaturePublicKey, defaultSignaturePublicKey)
 	config.EgressRegion = pick(options.EgressRegion, config.EgressRegion, "")
+	if config.EgressRegion, err = egressRegion(config.EgressRegion); err != nil { //H: see h_region.go
+		return nil, err //H
+	} //H
 	config.UpstreamProxyURL = pick(options.UpstreamProxyURL, config.UpstreamProxyURL, "")
 
 	applyTunnelProtocols(config, options)
+	if err = applyMode(config, options); err != nil { //H: see h_mode.go
+		return nil, err //H
+	} //H
+	if err = checkServerEntriesFile(options.ServerEntriesFile); err != nil { //H: see h_server_entries.go
+		return nil, err //H
+	} //H
 
 	config.AllowDefaultDNSResolverWithBindToDevice = true
 	if options.AllowDefaultDNSResolverWithBindToDevice != nil {
@@ -351,8 +362,8 @@ func buildConfig(options option.PsiphonOutboundOptions, timeout time.Duration, t
 	if dataDir == "" {
 		dataDir = defaultDataDirectory
 	}
-	if isModPsiphon(config) { //H: servers or a key not Psiphon's own: files of their own (see h_mod.go)
-		dataDir = modDataDirectory(dataDir, config) //H
+	if isModPsiphon(config, options.ServerEntriesFile) { //H: servers or a key not Psiphon's own: files of their own (see h_mod.go)
+		dataDir = modDataDirectory(dataDir, config, options.ServerEntriesFile) //H
 	} //H
 	// each outbound downloads into a directory of its own: several Psiphon outbounds run at once
 	// (one per egress region), and must not write the same server list files. What was kept in

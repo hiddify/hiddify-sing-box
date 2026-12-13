@@ -22,4 +22,12 @@ type PsiphonOutboundOptions struct {
 	AllowDefaultDNSResolverWithBindToDevice *bool                  `json:"allow_default_dns_resolver_with_bind_to_device,omitempty"`
 	EstablishTunnelTimeout                  badoption.Duration     `json:"establish_tunnel_timeout,omitempty"`
 	Scanner                                 *PsiphonScannerOptions `json:"scanner,omitempty"` //H
+	// Mode is the kind of tunnel protocols tried: "auto" (or empty) for all, "cdn" for fronted
+	// meek through a CDN alone, "direct" for no domain fronting; cdn and direct turn tactics off,
+	// which could bring other protocols back.
+	Mode string `json:"mode,omitempty"` //H
+	// ServerEntriesFile is a file of Psiphon server entries imported at each start, so the first
+	// connection does not wait for the remote server list. Its entries are not signed: the
+	// outbound is a ModPsiphon.
+	ServerEntriesFile string `json:"server_entries_file,omitempty"` //H
 }

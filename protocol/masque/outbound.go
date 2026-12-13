@@ -94,6 +94,9 @@ func newWARPOutbound(ctx context.Context, logger log.ContextLogger, tag string, 
 	if err := validateConnectOptions(options); err != nil { //H: server names, opener, data check
 		return nil, err //H
 	} //H
+	if options.HandshakeDetour == tag { //H: the handoff cannot go through the tunnel itself
+		return nil, E.New("masque: handshake_detour cannot be the tunnel itself (", tag, ")") //H
+	} //H
 	if err := validateNoisePresets(options.Scanner); err != nil { //H
 		return nil, err //H
 	} //H
@@ -181,6 +184,7 @@ func (w *Outbound) startTunnel(appConfig *Config) error {
 	if err != nil {                             //H
 		return err //H
 	} //H
+	handoff := tunnelHandoff(ctx, logger, options) //H: handshake_detour
 	tlsConfig, err := warpTLS(ctx, logger, options, appConfig)
 	if err != nil {
 		return err
@@ -247,6 +251,7 @@ func (w *Outbound) startTunnel(appConfig *Config) error {
 		RefusedRetries:       options.RefusedRetries, //H
 		Opener:               opener,                 //H
 		DataCheck:            dataCheck,              //H
+		Handoff:              handoff,                //H
 	})
 	if err != nil {
 		if scanner != nil { //H

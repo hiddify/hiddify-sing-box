@@ -18,6 +18,7 @@ WARP روی MASQUE شما را با MASQUE، پروتکلی که اپ‌های �
 - جایی که WireGuard بسته است کار می‌کند: تونل شبیه ترافیک HTTPS به کلادفلر است.
 - وقتی `vhttp` روی `auto` باشد، اگر UDP یا QUIC بسته باشد به HTTP/2 روی TCP برمی‌گردد.
 - مانند [WARP](warp.fa.md)، به سرور شخصی نیازی ندارد.
+- با `handshake_detour`، خروجی می‌تواند در کشور دیگری باشد در حالی که ترافیک مستقیم و با سرعت خط خودتان می‌رود. «خروجی در خارج (handoff)» را ببینید.
 
 وقتی WireGuard روی شبکهٔ شما کار می‌کند، [WARP](warp.fa.md) را انتخاب کنید. سربار کمتری دارد.
 
@@ -85,6 +86,32 @@ WARP روی MASQUE شما را با MASQUE، پروتکلی که اپ‌های �
 
 **بررسی داده (data check).** CONNECT-IP ممکن است موفق شود در حالی که هیچ بسته‌ای جابه‌جا نمی‌شود: فیلتری datagramهای HTTP/3 را بعد از handshake دور می‌ریزد، یا سروری درخواست را می‌پذیرد و چیزی نمی‌فرستد. آن‌وقت تونل متصل نشان داده می‌شود و چیزی جابه‌جا نمی‌کند، و در `auto`، ‏HTTP/3 برنده می‌شود و HTTP/2 هرگز فرصت پیدا نمی‌کند. با `data_check.enabled`، هر مسیر (leg) پس از موفقیت CONNECT-IP بررسی می‌کند که بسته‌ها جابه‌جا شوند: یک پرس‌وجوی DNS ‏(`cloudflare.com`، نوع A) از نشانی تونل از درون تونل به resolverهای عمومی می‌فرستد، هر `resend` یک پرس‌وجوی تازه به resolver بعدی و بلافاصله پس از هر پاسخ. با `answers` پاسخ بررسی قبول می‌شود. اگر در `timeout` این پاسخ‌ها نرسند، آن مسیر شکست می‌خورد: در `auto` مسیر دیگر جای آن را می‌گیرد و اتصال ناموفق مانند هر اتصال دیگری برای endpoint حساب می‌شود. بسته‌های جریان‌های دیگر که در طول بررسی برسند مانند همیشه به مقصد می‌روند. پرس‌وجوها از اولین نشانی IPv4 تونل (به resolverهای IPv4) فرستاده می‌شوند، و در غیر این صورت از اولین نشانی IPv6.
 
+**خروجی در خارج (handoff).** کلادفلر هر نشست WARP را با جایی که handshake آن از آنجا آمده برچسب می‌زند، و این برچسب تا پایان عمر اتصال QUIC می‌ماند. `handshake_detour`، مانند `--handshake-via` در Aether، از همین استفاده می‌کند: هر اتصال HTTP/3 ‏handshake ‏QUIC و CONNECT-IP خود را از طریق outbound دیگری (detour، که باید UDP را جابه‌جا کند: یک outbound ‏[Psiphon](psiphon.fa.md) با `egress_region`، یک پروکسی، تونلی دیگر) انجام می‌دهد، و سپس همان اتصال QUIC با مهاجرت اتصال QUIC ‏(connection migration) به dialer خود تونل منتقل می‌شود. خروجی همان جایی می‌ماند که detour هست؛ ترافیک مستقیم می‌رود. گام به گام:
+
+1. handshake و CONNECT-IP از طریق detour، در `handshake_detour_timeout` ‏(10 ثانیه) انجام می‌شوند. detour در هر اتصال با tag خود پیدا می‌شود: tagی که هیچ outboundی ندارد، یا outboundی بدون UDP، اتصال را با همین دلیل ناموفق می‌کند.
+2. یک پرس‌وجوی DNS از درون تونل می‌رود، و انتقال تا `handoff_settle` ‏(1.2 ثانیه) منتظر پاسخ آن می‌ماند؛ بدون پاسخ هم ادامه می‌دهد.
+3. یک سوکت از dialer تونل (opener مانند هر اتصال HTTP/3 اول می‌رود) به‌عنوان مسیر تازه آزموده می‌شود (PATH_CHALLENGE در QUIC). سوکتی که در `handoff_try` ‏(1.6 ثانیه) پاسخی نگیرد کنار گذاشته می‌شود و سوکت دیگری امتحان می‌شود، تا `handoff_timeout` ‏(10 ثانیه).
+4. وقتی مسیری پاسخ داد، اتصال به آن می‌رود و دیگر چیزی از detour نمی‌فرستد و اتصال بسته‌ای detour بسته می‌شود. پرس‌وجوهای DNS، یکی در میان پرشده تا حدود یک datagram کامل (1060 تا 1150 بایت)، هر 450 میلی‌ثانیه از درون تونل می‌روند تا یکی پاسخ بگیرد، در همان `handoff_timeout`.
+
+انتقالی که به آنجا نرسد اتصال را با دلیلش ناموفق می‌کند (هیچ مسیری پاسخ نداد: شاید UDP روی این خط بسته باشد، یا detour به سرور کلادفلر دیگری جز سرور این خط می‌رسد). سپس تونل پس از مکث اتصال دوباره، باز از طریق detour، وصل می‌شود؛ هرگز روی detour نمی‌ماند. مانند Aether، ‏detour باید به همان دیتاسنتر کلادفلری برسد که خط خودتان می‌رسد، وگرنه اتصال جایی برای رفتن ندارد: از ایران، که به فرانکفورت می‌رسد، خروجی آلمان کار می‌کند. اگر سرور مهاجرت اتصال را نپذیرد، اتصال با «server disabled connection migration» ناموفق می‌شود. انتقال با یک سرور محلی quic-go آزموده شده است؛ اینکه لبهٔ WARP کلادفلر آن را می‌پذیرد یافتهٔ Aether است و اینجا بررسی نشده.
+
+روی HTTP/2 چیزی منتقل نمی‌شود: TCP نمی‌تواند نشانی‌اش را عوض کند. کانفیگی با `handshake_detour` و `vhttp` برابر `h2` (یا `use_http2`) بارگذاری نمی‌شود. با `vhttp` برابر `auto` (پیش‌فرض)، فقط مسیر HTTP/3 ‏handshake خود را از طریق detour انجام می‌دهد؛ مسیر HTTP/2 اگر برنده شود از خط خودتان خارج می‌شود، و چون handoff بیشتر از مدتی طول می‌کشد که `auto` پیش از شروع HTTP/2 منتظر HTTP/3 می‌ماند (3 ثانیه)، اغلب HTTP/2 برنده می‌شود. هنگام شروع، هشداری همین را می‌گوید. برای handoff همیشگی، مانند Aether، ‏`vhttp` را `h3` بگذارید. `data_check` پس از انتقال و از طریق خط خودتان اجرا می‌شود. انتقال از dialer خود تونل انجام می‌شود، پس `detour` خود تونل همان چیزی است که «خط خودتان» یعنی.
+
+```json
+{
+  "outbounds": [
+    { "type": "psiphon", "tag": "psiphon-de", "egress_region": "DE" },
+    {
+      "type": "masque",
+      "tag": "warp-masque",
+      "vhttp": "h3",
+      "handshake_detour": "psiphon-de",
+      "device": { "private_key": "MHcCAQEEI...", "ipv4": "172.16.0.2", "endpoint_v4": "162.159.198.2:443" }
+    }
+  ]
+}
+```
+
 **تغییر شبکه.** بعد از تغییر شبکه، outbound شبکهٔ تازه را (برای امتیازها) نام‌گذاری می‌کند و اتصال تونل را می‌بندد. استفادهٔ بعدی دوباره وصل می‌شود.
 
 **وضعیت اتصال.** این outbound فقط وقتی متصل حساب می‌شود (بدون «Connecting...») که اتصالی به سرور
@@ -133,6 +160,11 @@ WARP روی MASQUE شما را با MASQUE، پروتکلی که اپ‌های �
 | `opener_wait` | duration | `600ms` | بیشترین انتظار برای پاسخ بستهٔ QUIC نسخهٔ ۲. مقدار منفی منتظر نمی‌ماند. |
 | `opener_refresh` | duration | `15s` | opener پیش از بسته‌ای که پس از این مدت بی‌ارسال می‌آید دوباره فرستاده می‌شود. مقدار منفی هرگز دوباره نمی‌فرستد. |
 | `data_check` | object | خاموش | بررسی جابه‌جا شدن بسته‌ها در هر اتصال. پایین‌تر را ببینید. |
+| `handshake_detour` | string | خالی (خاموش) | tag یک outbound که UDP را جابه‌جا می‌کند و هر اتصال HTTP/3 پیش از انتقال به این خط، handshake و CONNECT-IP خود را از طریق آن انجام می‌دهد. با `vhttp` برابر `h2` کار نمی‌کند. «خروجی در خارج (handoff)» را ببینید. |
+| `handshake_detour_timeout` | duration | `10s` | بیشترین زمان handshake ‏QUIC و CONNECT-IP از طریق detour. |
+| `handoff_timeout` | duration | `10s` | بیشترین زمان انتقال به این خط، از اولین مسیر تازه تا پاسخی از طریق آن. |
+| `handoff_try` | duration | `1.6s` | زمانی که یک سوکت تازه برای پاسخ دارد، پیش از آنکه سوکت دیگری امتحان شود. |
+| `handoff_settle` | duration | `1.2s` | بیشترین زمانی که انتقال اول منتظر پاسخ DNS از طریق detour می‌ماند. مقدار منفی منتظر نمی‌ماند. |
 | `use_ipv6` | bool | `false` | اتصال به کلادفلر روی IPv6. پروفایل endpoint ‏HTTP/2 روی IPv6 ندارد، پس `auto` فقط وقتی اسکنر یکی پیدا کند از HTTP/2 استفاده می‌کند و در غیر این صورت روی HTTP/3 می‌ماند؛ `h2` به اسکنر نیاز دارد. |
 | `scanner` | object | خاموش | اسکنر endpoint و جایگزینی خودکار. همان فیلدهای [WARP](warp.fa.md#scanner). |
 | `tls` | object | | تنظیمات TLS. پایین‌تر را ببینید. |
@@ -198,7 +230,7 @@ WARP روی MASQUE شما را با MASQUE، پروتکلی که اپ‌های �
 
 ### در endpoint ‏`warp`
 
-`server_names`، `server_name_labels`، `refused_retries`، `opener`، `opener_wait`، `opener_refresh`، `data_check` و `tls.disable_sni` در بلوک `masque` در endpoint ‏warp هم قرار می‌گیرند، با همین معنا، و وقتی آن endpoint ‏MASQUE را اجرا می‌کند (`mode` برابر `masque`، یا `auto` وقتی MASQUE را برگزیند) اعمال می‌شوند.
+`server_names`، `server_name_labels`، `refused_retries`، `opener`، `opener_wait`، `opener_refresh`، `data_check`، `handshake_detour`، `handshake_detour_timeout`، `handoff_timeout`، `handoff_try`، `handoff_settle` و `tls.disable_sni` در بلوک `masque` در endpoint ‏warp هم قرار می‌گیرند، با همین معنا، و وقتی آن endpoint ‏MASQUE را اجرا می‌کند (`mode` برابر `masque`، یا `auto` وقتی MASQUE را برگزیند) اعمال می‌شوند. `handshake_detour` نمی‌تواند خود endpoint ‏warp باشد.
 
 نکته‌ها:
 
@@ -214,6 +246,7 @@ WARP روی MASQUE شما را با MASQUE، پروتکلی که اپ‌های �
 - [SagerNet/sing-box](https://github.com/SagerNet/sing-box): پشتیبانی MASQUE که این outbound روی آن کار می‌کند.
 - [Diniboy1123/connect-ip-go](https://github.com/Diniboy1123/connect-ip-go): CONNECT-IP برای WARP کلودفلر، فورکی از [quic-go/connect-ip-go](https://github.com/quic-go/connect-ip-go) که از طریق [shtorm-7/connect-ip-go](https://github.com/shtorm-7/connect-ip-go) استفاده می‌شود.
 - [Leadaxe/sing-box-lx](https://github.com/Leadaxe/sing-box-lx): `vhttp` خودکار، `server_name` و جابه‌جایی endpoint از این پروژه پیروی می‌کنند.
+- [CluvexStudio/Aether](https://github.com/CluvexStudio/Aether): opener، بررسی داده، و handoff در `handshake_detour` (همان `--handshake-via` آن).
 
 پروژه‌های مرتبط:
 

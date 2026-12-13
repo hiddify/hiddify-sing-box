@@ -78,6 +78,10 @@ var defaultClientPlatform = func() string {
 // after the ones the scanner found. Behind another proxy, which already gets out: the TCP
 // protocols, without tactics, whose requests only slow the start there.
 func applyTunnelProtocols(config *psiphon.Config, options option.PsiphonOutboundOptions) {
+	// the warnings and errors that explain an attempt that failed, and the regions on offer, are
+	// diagnostic notices (see h_report.go); the core reports the edge it connected over in one too
+	// (see edgeScanner)
+	config.EmitDiagnosticNotices = true
 	zero := 0.0
 	if config.InproxyTunnelProtocolSelectionProbability == nil {
 		config.InproxyTunnelProtocolSelectionProbability = &zero
@@ -99,8 +103,6 @@ func applyTunnelProtocols(config *psiphon.Config, options option.PsiphonOutbound
 	if options.Scanner != nil && len(options.Scanner.Sets) > 0 {
 		config.FrontedMeekCDNScanBuiltInSets = options.Scanner.Sets
 	}
-	// the core reports the edge it connected over in a diagnostic notice (see edgeScanner)
-	config.EmitDiagnosticNotices = true
 }
 
 // scanEdges runs the scanner before the tunnel core starts, and puts the edges that answered
@@ -125,7 +127,7 @@ func (h *Outbound) useScan(network edgescan.NetworkInfo, results []edgescan.Resu
 	var overrides parameters.FrontedMeekDialOverrideSpecs
 	if err != nil {
 		h.logger.Warn(scannerName, ": ", err, "; Psiphon scans the built-in edges itself")
-	} else {
+	} else if len(results) > 0 { // none in direct mode, which does not scan the edges
 		overrides = frontingOverrides(results, h.scanner.candidates(), h.scanner.setOf)
 		h.logger.Info(scannerName, ": ", len(results), " edges answered, best ", results[0].Target, " in ", results[0].RTT, ", ", len(overrides), " CDN routes for Psiphon")
 	}
@@ -135,7 +137,7 @@ func (h *Outbound) useScan(network edgescan.NetworkInfo, results []edgescan.Resu
 	// go to the scan, which pairs every edge with every server. With it off, each server of a CDN
 	// that answered cycles through that CDN's edges, and the scanner, round after round, does the
 	// searching. Without an override, the core scans by itself.
-	config.FrontedMeekCDNScanUseBuiltInSpec = len(overrides) == 0
+	config.FrontedMeekCDNScanUseBuiltInSpec = len(overrides) == 0 && h.edgesWanted()
 	// The protocols tried first are drawn from all of them by their rating on this network. The
 	// CDN routes that answered rate the protocol that dials over them, the way the scan reached
 	// them, until it is rated itself: the core uses the routes for its CDN protocols alone, and
@@ -225,6 +227,7 @@ func cdnRouteProtocols(protocols []string) []string {
 // useScanner gives the outbound its scanner: the first hop.
 func (h *Outbound) useScanner() {
 	h.scanner = newEdgeScanner(h.ctx, h.logger, h.dialer, h.options.Scanner, h.Tag(), h.options.Detour)
+	h.scanner.noEdges = !h.edgesWanted()
 	h.psiphon.onInfo = h.scanner.onNotice
 	if h.dnsRouter != nil {
 		dnsRouter := h.dnsRouter
@@ -246,6 +249,7 @@ func (h *Outbound) firstHopByDetour() error {
 	config.UpstreamProxyURL = h.psiphon.config.UpstreamProxyURL
 	h.psiphon.config = config
 	h.logger.Debug("psiphon: the detour is direct: the first hop")
+	h.logger.Info("psiphon: ", h.Tag(), ": ", describeConfig(config))
 	h.useScanner()
 	return nil
 }

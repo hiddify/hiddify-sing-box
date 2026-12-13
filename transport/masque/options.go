@@ -44,6 +44,9 @@ type TunnelOptions struct {
 	// DataCheck checks that packets flow on each leg once CONNECT-IP succeeds (see
 	// DataCheckOptions); the zero value is off. //H
 	DataCheck DataCheckOptions //H
+	// Handoff makes each HTTP/3 connection through a detour and then moves it to Dialer (see
+	// HandoffOptions); the zero value is off. //H
+	Handoff HandoffOptions //H
 	// ConnectURI is the URI template of the CONNECT-IP request; DefaultConnectURI when empty.
 	ConnectURI string
 }

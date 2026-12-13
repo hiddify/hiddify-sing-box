@@ -244,7 +244,8 @@ func (s *masqueScanner) searchKey(http2 bool, deep bool) string {
 		ServerName  string   `json:",omitempty"` // the probes' configured server name
 		ServerNames []string `json:",omitempty"` // and the others searched
 		Opener      string   `json:",omitempty"` // what goes ahead of the QUIC handshake
-	}{s.options.Scanner, s.options.UseIPv6, deep, s.options.ServerName, s.options.ServerNames, s.options.Opener})
+		DisableSNI  bool     `json:",omitempty"` // the configured server name is not sent
+	}{s.options.Scanner, s.options.UseIPv6, deep, s.options.ServerName, s.options.ServerNames, s.options.Opener, s.options.MASQUEOutboundTLSOptions.DisableSNI})
 	sum := sha256.Sum256(content)
 	return edgescan.KindWARPMASQUE + "|" + s.currentNetwork().Name + versionSuffix(http2) + "|" + hex.EncodeToString(sum[:8])
 }

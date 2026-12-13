@@ -16,7 +16,7 @@ func hModConfig(t *testing.T, options option.PsiphonOutboundOptions, tag string)
 	t.Helper()
 	config, err := buildConfig(options, defaultEstablishTunnelTimeout, tag)
 	require.NoError(t, err)
-	return config.DataRootDirectory, isModPsiphon(config)
+	return config.DataRootDirectory, isModPsiphon(config, "")
 }
 
 func TestH_PsiphonModServerList(t *testing.T) {

@@ -84,7 +84,8 @@ func (o *WARPMASQUEOptions) IsEnabled() bool {
 
 // MASQUEConnectOptions are the settings of how the tunnel connects that the masque outbound and
 // the warp endpoint's masque block share. Every one of them off or empty keeps the old
-// behaviour, except refused_retries, whose default retries a server without MASQUE. //H
+// behaviour, except refused_retries, whose default retries a server without MASQUE. The
+// handshake_detour and handoff_* settings are the handoff (Aether's --handshake-via). //H
 type MASQUEConnectOptions struct {
 	// RefusedRetries is how many times a connect is made again at once, on a new connection,
 	// when the server that answered has no MASQUE (a 400 to CONNECT-IP, or another key than the
@@ -108,6 +109,23 @@ type MASQUEConnectOptions struct {
 	OpenerRefresh badoption.Duration `json:"opener_refresh,omitempty"`
 	// DataCheck checks, after CONNECT-IP succeeds, that packets flow through the tunnel.
 	DataCheck *MASQUEDataCheckOptions `json:"data_check,omitempty"`
+	// HandshakeDetour is the tag of an outbound that carries UDP: each HTTP/3 connection makes its
+	// QUIC handshake and CONNECT-IP through it, then moves to the tunnel's own dialer by QUIC
+	// connection migration, so Cloudflare places the session (and its exit) where the detour
+	// is while the traffic goes direct. Empty is off. Not with vhttp h2; with auto, only the
+	// HTTP/3 leg moves.
+	HandshakeDetour string `json:"handshake_detour,omitempty"`
+	// HandshakeDetourTimeout is the most the QUIC handshake and CONNECT-IP through the detour
+	// take; 10s when 0.
+	HandshakeDetourTimeout badoption.Duration `json:"handshake_detour_timeout,omitempty"`
+	// HandoffTimeout is the most the move to the tunnel's dialer takes, from the first new path
+	// to an answer through it; 10s when 0.
+	HandoffTimeout badoption.Duration `json:"handoff_timeout,omitempty"`
+	// HandoffTry is how long a new socket has to answer before another one is tried; 1.6s when 0.
+	HandoffTry badoption.Duration `json:"handoff_try,omitempty"`
+	// HandoffSettle is the most the move waits first for a DNS answer through the detour; 1.2s
+	// when 0, no wait when negative.
+	HandoffSettle badoption.Duration `json:"handoff_settle,omitempty"`
 }
 
 // MASQUEDataCheckOptions: a DNS query sent through the tunnel's IP packets to public resolvers,
