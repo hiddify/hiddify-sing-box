@@ -18,6 +18,7 @@ an English and a Persian version.
 - [Sunset changes](features/sunset.en.md): an old way of connecting kept for servers a client update broke, with a date the app warns from and a date it is removed.
 - [Sensitive fields](features/sensitive-fields.en.md): the schema marks options that hold an address, credential, key or certificate with `x-sensitive`, the values hiddify-core encrypts in a field-encrypted config.
 - [Flatpak and AppImage in process rules](features/linux-app-rules.en.md): on desktop Linux, `package_name` matches a Flatpak app by its app id and `process_path` an AppImage by its `.AppImage` file.
+- [Route probe](features/route-probe.en.md): the router tells which rule and outbound a connection would get, and a DNS trace which DNS rules and servers were used, without opening it.
 
 ## Protocols
 

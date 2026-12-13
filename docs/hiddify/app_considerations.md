@@ -484,6 +484,11 @@ do about it. Items marked **Required** break or misbehave until they are handled
 
 ## Behaviour the app should know about
 
+- **Route probe (hiddify-app#2792).** `Router().(adapter.RouteProber).ProbeRoute` walks the route
+  rules for a destination without opening a connection, and `adapter.ContextWithDNSTrace` records
+  the DNS rules and servers its queries used. Sniff actions are skipped (pass the expected domain
+  in `metadata.Domain`); a `resolve` action does a real DNS query. See
+  [route probe](features/route-probe.en.md).
 - **Aether's MASQUE and WARP options (hiddify-core#232, #233).** The fork has Aether 2.5's
   additions as options, off by default unless noted, see [WARP](features/protocols/warp.en.md),
   [WARP over MASQUE](features/protocols/warp-masque.en.md) and

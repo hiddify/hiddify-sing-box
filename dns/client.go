@@ -404,6 +404,7 @@ func (c *Client) finishExchange(transport adapter.DNSTransport, operation *excha
 }
 
 func (c *Client) Exchange(ctx context.Context, transport adapter.DNSTransport, message *dns.Msg, options adapter.DNSQueryOptions, responseChecker func(response *dns.Msg) bool) (*dns.Msg, error) {
+	adapter.DNSTraceFrom(ctx).AddServer(transport) //H: explains a route (RouteProber)
 	if options.Timeout == 0 {
 		options.Timeout = c.timeout
 	}
@@ -422,6 +423,7 @@ func (c *Client) Exchange(ctx context.Context, transport adapter.DNSTransport, m
 }
 
 func (c *Client) ExchangeAsync(ctx context.Context, transport adapter.DNSTransport, message *dns.Msg, options adapter.DNSQueryOptions, responseChecker func(response *dns.Msg) bool, callback func(response *dns.Msg, err error)) {
+	adapter.DNSTraceFrom(ctx).AddServer(transport) //H: explains a route (RouteProber)
 	if options.Timeout == 0 {
 		options.Timeout = c.timeout
 	}
@@ -455,6 +457,7 @@ func (c *Client) ExchangeAsync(ctx context.Context, transport adapter.DNSTranspo
 }
 
 func (c *Client) Lookup(ctx context.Context, transport adapter.DNSTransport, domain string, options adapter.DNSQueryOptions, responseChecker func(response *dns.Msg) bool) ([]netip.Addr, error) {
+	adapter.DNSTraceFrom(ctx).AddServer(transport) //H: explains a route (RouteProber)
 	domain = FqdnToDomain(domain)
 	dnsName := dns.Fqdn(domain)
 	var strategy C.DomainStrategy

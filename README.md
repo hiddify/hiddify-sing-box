@@ -107,6 +107,8 @@ its changes small and close to upstream so it can follow every sing-box release.
 - [Flatpak and AppImage in process rules](docs/hiddify/features/linux-app-rules.en.md): on desktop
   Linux, `package_name` matches a Flatpak app by its app id and `process_path` an AppImage by its
   `.AppImage` file.
+- [Route probe](docs/hiddify/features/route-probe.en.md): the router tells which rule and
+  outbound a connection would get, and which DNS rules and servers it used, without opening it.
 
 ### Performance
 
