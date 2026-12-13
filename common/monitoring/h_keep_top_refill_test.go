@@ -197,3 +197,20 @@ func TestH_KeepTopReloadTestsTheNewOnes(t *testing.T) {
 	require.Equal(t, before, lazies[0].tests.Load(), "the kept ones that answer are not tested for it")
 }
 
+
+// With first_found the pick ends once count answer, without testing the others; a refresh still
+// looks at the ones at rest, and a faster one takes a place.
+func TestH_KeepTopFirstFound(t *testing.T) {
+	setRecheckWait(t, time.Hour)
+	m, lazies := refillMonitor(t, &option.KeepTopOptions{Count: 2, Batch: 1, FirstFound: true, Refresh: badoption.Duration(time.Hour)}, []int64{300, 200, 100, 50, 10})
+	require.Eventually(t, keptAre(m, "p0", "p1"), 20*time.Second, 5*time.Millisecond)
+	time.Sleep(200 * time.Millisecond)
+	for _, lazy := range lazies[2:] {
+		require.EqualValues(t, 0, lazy.tests.Load(), "two answered: the others are not tested")
+	}
+	m.keepTop.access.Lock()
+	m.keepTop.refreshAt = time.Now()
+	m.keepTop.access.Unlock()
+	m.keepTopEvaluate()
+	require.Eventually(t, keptAre(m, "p3", "p4"), 20*time.Second, 5*time.Millisecond, "the refresh finds the faster ones")
+}

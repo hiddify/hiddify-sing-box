@@ -12482,6 +12482,9 @@
         "quick": {
           "type": "boolean"
         },
+        "first_found": {
+          "type": "boolean"
+        },
         "pinned": {
           "anyOf": [
             {

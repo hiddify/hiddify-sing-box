@@ -330,3 +330,32 @@ func TestH_KeepTopCountries(t *testing.T) {
 	require.False(t, outsideCountries(countries, "", false), "not tested yet: it may be of one")
 	require.True(t, outsideCountries(countries, "", true), "tested, and still of no known country")
 }
+
+// with keep_top.first_found, a first pick of a large profile never tested ends once count answer,
+// instead of testing every proxy
+func TestH_KeepTopPlanFirstFound(t *testing.T) {
+	w := newWorld(100, func(i int) int32 {
+		if i%3 != 0 {
+			return timeoutPing
+		}
+		return int32(500 - i)
+	})
+	pick, stages := runPick(t, w, topPlanInput{pick: 1, count: 5, batch: 10, firstFound: true})
+	require.Equal(t, []string{"p018", "p015", "p012", "p009", "p006"}, pick, "the fastest of the ones tested")
+	require.Equal(t, 3, stages, "two stages of ten found five, then the pick")
+
+	// with quick alone, a proxy never tested holds the pick: every one is tested
+	_, stages = runPick(t, w, topPlanInput{pick: 2, count: 5, batch: 10, quick: true})
+	require.Equal(t, 11, stages)
+
+	// fewer answer than count: every proxy is tested, as without it
+	few := newWorld(30, func(i int) int32 {
+		if i == 25 {
+			return 40
+		}
+		return timeoutPing
+	})
+	pick, stages = runPick(t, few, topPlanInput{pick: 3, count: 5, batch: 10, firstFound: true})
+	require.Equal(t, []string{"p025"}, pick)
+	require.Equal(t, 4, stages)
+}
