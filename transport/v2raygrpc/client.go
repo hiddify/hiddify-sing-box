@@ -25,7 +25,8 @@ var _ adapter.V2RayClientTransport = (*Client)(nil)
 
 type Client struct {
 	ctx         context.Context
-	cancel      context.CancelFunc //H: ends a dial under way when the client closes
+	round       *clientRound //H: ends a dial under way when the client closes
+	roundAccess sync.Mutex   //H: guards round, and storing or dropping conn against Close
 	dialer      N.Dialer
 	serverAddr  string
 	serviceName string
@@ -71,10 +72,8 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 	//nolint:staticcheck
 	dialOptions = append(dialOptions, grpc.WithReturnConnectionError())
 	serviceName, streamName := grpcname.Names(options.ServiceName) //H
-	ctx, cancel := context.WithCancel(ctx)                         //H
 	return &Client{
 		ctx:         ctx,
-		cancel:      cancel, //H
 		dialer:      dialer,
 		serverAddr:  serverAddr.String(),
 		serviceName: serviceName, //H: Xray's custom paths
@@ -106,7 +105,8 @@ func (c *Client) connect(ctx context.Context) (*grpc.ClientConn, error) {
 		return nil, context.Cause(ctx)
 	}
 	// the context only matters until the dial returns: gRPC ignores it from then on
-	dialCtx, cancelDial := context.WithCancel(c.ctx)      //H
+	round := c.currentRound()                             //H: the round Close ends
+	dialCtx, cancelDial := context.WithCancel(round.ctx)  //H
 	stopPropagation := context.AfterFunc(ctx, cancelDial) //H
 	//nolint:staticcheck
 	conn, err := grpc.DialContext(dialCtx, c.serverAddr, c.dialOptions...)
@@ -115,11 +115,14 @@ func (c *Client) connect(ctx context.Context) (*grpc.ClientConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	if c.ctx.Err() != nil { //H: closed while it dialed
+	c.roundAccess.Lock()        //H
+	if round.ctx.Err() != nil { //H: closed while it dialed
+		c.roundAccess.Unlock() //H
 		conn.Close()
 		return nil, net.ErrClosed
 	}
 	c.conn.Store(conn)
+	c.roundAccess.Unlock() //H
 	return conn, nil
 }
 
@@ -146,8 +149,7 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 }
 
 func (c *Client) Close() error {
-	c.cancel() //H: a dial still under way has no connection here to close
-	conn := c.conn.Swap(nil)
+	conn := c.endRound() //H: also ends a dial under way, which has no connection here to close
 	if conn != nil {
 		conn.Close()
 	}
