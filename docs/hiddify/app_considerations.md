@@ -199,6 +199,13 @@ do about it. Items marked **Required** break or misbehave until they are handled
   (`HotReloadResult.LogLevel`): Report a problem's verbose level, its end, or a level picked on
   the logs page no longer restart the core and the VPN. The rest of `log` (output, timestamp,
   disabled) still needs a restart.
+- **Log lines with their level, at every level.** A `daemon.PlatformHandler` that also has
+  `WriteMessage(level log.Level, message string)` (`daemon.LevelMessageWriter`) gets every line
+  of the log, at every level and outside debug mode too, with its level; a handler without it
+  gets them as before, only in debug mode through `WriteDebugMessage`. The handler filters them by
+  level itself. A line logged with `log.ContextWithoutPlatformWriters(ctx)` goes to the file and
+  the console but not to the platform: for the platform's own lines, which it already shows.
+  hiddify-core sends these lines to the app as `LogType.SINGBOX` (hiddify-app#2732).
 - **The monitoring's interval, idle timeout and jitter measuring are hot reloaded.** A config
   that changes `experimental.monitoring.interval`, `idle_timeout` or `measure_jitter` hot reloads
   (`HotReloadResult.MonitoringSchedule`), set on the running monitoring

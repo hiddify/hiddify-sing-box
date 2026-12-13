@@ -161,7 +161,7 @@ func (f *defaultFactory) output(ctx context.Context, level Level, tag string, me
 		f.subscriber.Emit(Entry{level, f.formatter.FormatSimple(ctx, tag, message)})
 	}
 	platformWriters := f.loadPlatformWriters()
-	if len(platformWriters) > 0 {
+	if len(platformWriters) > 0 && !platformWritersSkipped(ctx) { //H
 		platformMessage := f.platformFormatter.Format(ctx, level, tag, message, timestamp)
 		for _, platformWriter := range platformWriters {
 			platformWriter.WriteMessage(level, platformMessage)
