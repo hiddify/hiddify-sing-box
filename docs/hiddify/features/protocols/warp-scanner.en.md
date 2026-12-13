@@ -153,6 +153,13 @@ The ways are saved with the scores in the cache file (`edge-scanner`), for 30 da
 scanner may no longer use (`search_noise` turned off, a preset left out of `noise_presets`) is
 not tried.
 
+A last way over IPv6 is not checked on a network whose default interface has IPv4 addresses and no
+IPv6 one (an IPv6 way remembered at home, on an IPv4-only mobile network): the check could not get
+an answer, so the start searches at once instead of losing up to 6 seconds. A last way over IPv4
+is always checked, since a network that shows only IPv6 may still carry IPv4 (464XLAT), and so is
+any way when the platform does not report the interface's addresses. WARP over MASQUE does not
+take a last way that `exclude_addresses` excludes either.
+
 ### Search and deep search
 
 A search goes on round after round for `search_timeout` (1 minute): the first round usually
@@ -203,6 +210,36 @@ their turn.
 long is forgotten, and so is a record, block or rating that neither succeeded nor failed in that
 time. A network keeps at most 128 endpoints and 512 blocks, and the book is saved in a compact
 form (arrays of numbers, Unix times, short keys).
+
+### Stealth scan, port order and excluded addresses
+
+Some filters notice a burst of handshakes to many Cloudflare addresses at once, or watch port 443
+more closely than the others. These fields make a scan quieter; each is off by default, so a scan
+without them runs as before. They apply to the WireGuard, AmneziaWG and MASQUE scanners alike.
+
+- **Pacing.** `probe_interval` is the least time between the starts of two probes of a scan, and
+  `probe_jitter` adds a random extra of up to that much each time, so the probes do not come at a
+  fixed rhythm. With both at 0 (the default), the probes start as fast as `concurrency` allows.
+- **Enough answers.** A round ends once `enough` endpoints answered (4 by default), or as soon as
+  one with a score of 3 or more answers. `1` connects with the first answer instead of waiting
+  for a few to choose the fastest.
+- **Port order.** By default the new endpoints of a round mix the ports at random (`random`).
+  With `given`, they are probed port by port, in the order of `ports`. With `alternate-first`,
+  in the order 4443, 8095, 8443, 443, 4500, 1701, 500 (Aether's stealth order: the alternative
+  HTTPS ports first, then 443, then the IPsec and L2TP ports), and any other port of `ports` after
+  them, in its order. The endpoints that worked before still come first: the order only applies
+  to the new ones.
+- **Stealth mode.** `"mode": "stealth"` sets, for the fields left empty, what Aether's stealth
+  scan uses: `concurrency` 3, `timeout` 5s, `probe_interval` 160ms, `probe_jitter` 80ms, `enough`
+  1 and `port_order` `alternate-first`. A field you set keeps your value. `max_rtt` still applies
+  (1s by default): set it higher too on a slow network. A deep search runs `deep_concurrency`
+  probes at once, twice the 3 by default.
+- **Excluded addresses.** `exclude_addresses` lists endpoints the scanner never probes nor uses:
+  an address (`162.159.198.1`, `2606:4700:103::1`) excludes all its ports, an address and port
+  (`162.159.198.1:443`, `[2606:4700:103::1]:443`) only that port. It adds to the endpoints the
+  scanner already leaves out by itself, such as the one that just failed. When every endpoint is
+  excluded, the scan finds nothing, and the tunnel uses the profile's endpoint as after any
+  failed scan, even when it is excluded.
 
 ### Noise search
 
@@ -305,6 +342,26 @@ Only some presets:
 "scanner": { "enabled": true, "search_noise": true, "noise_presets": ["dns-google", "sip", "quic-mimic"] }
 ```
 
+A quiet scan, with one gateway left out:
+
+```json
+"scanner": { "enabled": true, "mode": "stealth", "exclude_addresses": ["162.159.198.1"] }
+```
+
+The same by hand, on the alternative ports only:
+
+```json
+"scanner": {
+  "enabled": true,
+  "concurrency": 3,
+  "probe_interval": "200ms",
+  "probe_jitter": "100ms",
+  "enough": 1,
+  "ports": [4443, 8443, 8095],
+  "port_order": "given"
+}
+```
+
 A DNS-looking noise for plain WireGuard, written by hand:
 
 ```json
@@ -324,6 +381,12 @@ A DNS-looking noise for plain WireGuard, written by hand:
 | `scanner.enabled` | warp | Scan for an endpoint that answers, and fail over. |
 | `scanner.search_noise` | warp, masque | Also look for a noise preset that gets through (for MASQUE, a server name). |
 | `scanner.noise_presets` | warp, masque | The presets to try, in a weighted random order by their rating; all when empty. WireGuard and MASQUE presets can be mixed. An unknown name is a config error. |
+| `scanner.mode` | warp, masque | string, default `""`: `stealth` fills the fields left empty with concurrency 3, timeout 5s, probe_interval 160ms, probe_jitter 80ms, enough 1, port_order `alternate-first`. Another value is a config error. |
+| `scanner.probe_interval` | warp, masque | duration, default `0` (no pacing): the least time between the starts of two probes. |
+| `scanner.probe_jitter` | warp, masque | duration, default `0`: a random extra of up to this much on each wait. |
+| `scanner.enough` | warp, masque | integer, default `0` (4): a round ends once this many endpoints answered. |
+| `scanner.port_order` | warp, masque | string, default `""` (`random`): `random`, `given` (the order of `ports`) or `alternate-first` (4443, 8095, 8443, 443, 4500, 1701, 500, then the rest). Applies to new endpoints only. Another value is a config error. |
+| `scanner.exclude_addresses` | warp, masque | list of strings, default empty: addresses (all ports) or addresses and ports the scanner never probes nor uses. A value that is neither is a config error. |
 | `noise.fake_packet.mode` | warp, wireguard | `""`, `raw` or `quic`. |
 | `noise.fake_packet.packets` | warp, wireguard | Templates sent first, in the AmneziaWG `i1`–`i5` syntax. |
 | `mode` | warp | `wg`, `awg`, `masque` or `auto`. |

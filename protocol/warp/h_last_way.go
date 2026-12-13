@@ -33,7 +33,7 @@ const (
 // is one the scanner may try.
 func (w *WARPEndpoint) lastWay(mode string) (edgescan.LastWay, bool) {
 	way, found := w.scanStore().LastWay(wayKey(mode))
-	if !found || !way.Target.AddrPort.IsValid() || !w.noiseAllowed(way.Method(wayNoise)) {
+	if !found || !way.Target.AddrPort.IsValid() || !w.noiseAllowed(way.Method(wayNoise)) || edgescan.Excluded(w.options.Scanner, way.Target.AddrPort) {
 		return edgescan.LastWay{}, false
 	}
 	return way, true

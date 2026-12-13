@@ -41,7 +41,7 @@ func createWARPAwgEndpoint(
 				Address:                     peerAddr,
 				Port:                        peerPort,
 				PublicKey:                   peerPublicKey,
-				PersistentKeepaliveInterval: warpKeepalive, //H: keeps the handshake fresh, so IsReady can tell a dead path
+				PersistentKeepaliveInterval: warpKeepaliveOf(options), //H: keeps the handshake fresh, so IsReady can tell a dead path
 				AllowedIPs: badoption.Listable[netip.Prefix]{
 					netip.MustParsePrefix("0.0.0.0/0"),
 					netip.MustParsePrefix("::/0"),

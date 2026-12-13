@@ -91,7 +91,13 @@ func newWARPOutbound(ctx context.Context, logger log.ContextLogger, tag string, 
 	if _, err := tunnelMode(options); err != nil { // a wrong vhttp fails the config, not the start
 		return nil, err
 	}
+	if err := validateConnectOptions(options); err != nil { //H: server names, opener, data check
+		return nil, err //H
+	} //H
 	if err := validateNoisePresets(options.Scanner); err != nil { //H
+		return nil, err //H
+	} //H
+	if err := options.Scanner.Check(); err != nil { //H: a negative probe_interval, probe_jitter or enough
 		return nil, err //H
 	} //H
 	if profileKey == "" {
@@ -154,6 +160,9 @@ func warpTLS(ctx context.Context, logger logger.ContextLogger, options option.MA
 	if err != nil {
 		return nil, E.New("failed to prepare TLS config: ", err)
 	}
+	if options.MASQUEOutboundTLSOptions.DisableSNI { //H: no server name in the ClientHello; the pinned key still verifies
+		tlsConfig.SetServerName("") //H
+	} //H
 	return tlsConfig, nil
 }
 
@@ -164,6 +173,14 @@ func (w *Outbound) startTunnel(appConfig *Config) error {
 	if err != nil {
 		return err
 	}
+	opener, err := tunnelOpener(options) //H
+	if err != nil {                      //H
+		return err //H
+	} //H
+	dataCheck, err := dataCheckOptions(options) //H
+	if err != nil {                             //H
+		return err //H
+	} //H
 	tlsConfig, err := warpTLS(ctx, logger, options, appConfig)
 	if err != nil {
 		return err
@@ -197,6 +214,8 @@ func (w *Outbound) startTunnel(appConfig *Config) error {
 			logger.WarnContext(ctx, "WARP scanner: ", err)
 			scanner = nil
 		} else {
+			scanner.noises.setLabels(serverNameLabels(options)) //H: before the first scan
+			scanner.noises.setOpener(opener)                    //H: the probes send what the tunnel sends
 			scan = func(http2 bool) (net.Addr, error) { return scanner.Scan(http2, nil) }
 		}
 	}
@@ -225,6 +244,9 @@ func (w *Outbound) startTunnel(appConfig *Config) error {
 		UDPInitialPacketSize: options.UDPInitialPacketSize,
 		MTU:                  options.MTU,
 		ReconnectDelay:       options.ReconnectDelay.Build(),
+		RefusedRetries:       options.RefusedRetries, //H
+		Opener:               opener,                 //H
+		DataCheck:            dataCheck,              //H
 	})
 	if err != nil {
 		if scanner != nil { //H
@@ -238,7 +260,10 @@ func (w *Outbound) startTunnel(appConfig *Config) error {
 		w.tunnelAccess.Lock()                            //H
 		w.scanner = scanner
 		w.tunnelAccess.Unlock() //H
-	}
+	} else if rotation := newServerNameRotation(ctx, logger, newMASQUENoises(outboundDialer, tlsConfig), options); rotation.needed() { //H: server_names or a wildcard, without the scanner
+		tunnel.SetTLSConfigFor(rotation.noises.TLSConfig) //H
+		tunnel.SetFailover(nil, rotation.NextEndpoint)    //H: the next name after failed connects
+	} //H
 	if w.onRejected != nil { //H
 		tunnel.SetOnRejected(w.onRejected) //H
 	} //H

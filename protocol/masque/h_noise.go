@@ -3,6 +3,7 @@ package masque
 import (
 	"context"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/sagernet/sing-box/hiddify/rating"
 	"github.com/sagernet/sing-box/hiddify/warpscan"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing-box/transport/masque"
 	E "github.com/sagernet/sing/common/exceptions"
 	N "github.com/sagernet/sing/common/network"
 )
@@ -40,7 +42,9 @@ type masqueNoises struct {
 	access  sync.Mutex
 	configs map[string]tls.Config
 	probes  map[noiseProbeKey]warpscan.Probe
-	current map[bool]string // per HTTP/2
+	current map[bool]string       // per HTTP/2
+	labels  []string              // of the wildcard server names, see h_sni.go
+	opener  warpscan.MASQUEOpener // sent before an HTTP/3 probe; nil for none
 }
 
 type noiseProbeKey struct {
@@ -55,28 +59,67 @@ func newMASQUENoises(probeDialer N.Dialer, base tls.Config) *masqueNoises {
 		configs:     map[string]tls.Config{"": base},
 		probes:      make(map[noiseProbeKey]warpscan.Probe),
 		current:     make(map[bool]string),
+		labels:      defaultServerNameLabels,
 	}
 }
 
-// config is the TLS of noise: the configured one with the preset's server name.
+// setLabels sets the label prefixes of the wildcard server names (server_name_labels).
+func (n *masqueNoises) setLabels(labels []string) {
+	n.access.Lock()
+	defer n.access.Unlock()
+	n.labels = labels
+}
+
+// serverName is the server name of noise as configured: a wildcard is not yet rendered; "" for a
+// preset.
+func (n *masqueNoises) serverName(noise string) string {
+	if noise == "" {
+		return n.base.ServerName()
+	}
+	name, _ := serverNameOfNoise(noise)
+	return name
+}
+
+// isWildcard reports a noise whose server name is new on each connect and probe.
+func (n *masqueNoises) isWildcard(noise string) bool {
+	return isWildcard(n.serverName(noise))
+}
+
+// config is the TLS of noise: the configured one with the preset's or server_names entry's
+// server name, a wildcard rendered anew on each call.
 func (n *masqueNoises) config(noise string) tls.Config {
 	n.access.Lock()
 	defer n.access.Unlock()
+	if name := n.serverName(noise); isWildcard(name) {
+		config := n.base.Clone()
+		config.SetServerName(renderServerName(name, n.labels))
+		return config
+	}
 	if config, loaded := n.configs[noise]; loaded {
 		return config
 	}
-	preset, found := warpscan.MASQUENoisePresetByName(noise)
+	serverName, found := serverNameOfNoise(noise)
 	if !found {
-		return n.base
+		preset, isPreset := warpscan.MASQUENoisePresetByName(noise)
+		if !isPreset {
+			return n.base
+		}
+		serverName = preset.ServerName
 	}
 	config := n.base.Clone()
-	config.SetServerName(preset.ServerName)
+	config.SetServerName(serverName)
 	n.configs[noise] = config
 	return config
 }
 
-// probe is the probe of the HTTP version with noise.
+// probe is the probe of the HTTP version with noise; that of a wildcard renders its name on each
+// probe.
 func (n *masqueNoises) probe(http2 bool, noise string) warpscan.Probe {
+	if n.isWildcard(noise) {
+		return func(ctx context.Context, addrPort netip.AddrPort) (time.Duration, error) {
+			return warpscan.MASQUEProbeWithOpener(n.probeDialer, n.config(noise), http2, n.opener)(ctx, addrPort)
+		}
+	}
 	config := n.config(noise)
 	n.access.Lock()
 	defer n.access.Unlock()
@@ -84,7 +127,7 @@ func (n *masqueNoises) probe(http2 bool, noise string) warpscan.Probe {
 	if probe, loaded := n.probes[key]; loaded {
 		return probe
 	}
-	probe := warpscan.MASQUEProbe(n.probeDialer, config, http2)
+	probe := warpscan.MASQUEProbeWithOpener(n.probeDialer, config, http2, n.opener)
 	n.probes[key] = probe
 	return probe
 }
@@ -119,6 +162,9 @@ func (n *masqueNoises) use(http2 bool, noise string) bool {
 func noiseName(noise string) string {
 	if noise == "" {
 		return "the configured server name"
+	}
+	if name, found := serverNameOfNoise(noise); found {
+		return "server name " + name
 	}
 	if preset, found := warpscan.MASQUENoisePresetByName(noise); found {
 		return "server name " + preset.ServerName
@@ -157,18 +203,25 @@ func validateNoisePresets(options *masqueScannerOptions) error {
 	return nil
 }
 
-// noiseCandidates are the noises a scan tries on network (the configured server name, then the
-// presets), in a weighted random order by their score there (see warpscan.Book.OrderMethods):
+// noiseCandidates are the noises a scan tries on network (the configured server name, then those
+// of server_names, then with search_noise the presets), in a weighted random order by their score
+// there (see warpscan.Book.OrderMethods), the configured one first when none is rated yet:
 // the one that gets through most is tried first most of the time, the others now and then.
-// Without search_noise, the configured one alone.
+// Without search_noise and server_names, the configured one alone.
 func (s *masqueScanner) noiseCandidates(networkName string) []string {
 	scanner := s.options.Scanner
-	if scanner == nil || !scanner.SearchNoise {
+	searchNoise := scanner != nil && scanner.SearchNoise
+	serverNames := serverNameNoises(s.options) // listed by the user, so tried without search_noise too
+	if !searchNoise && len(serverNames) == 0 {
 		return []string{""}
 	}
 	byMethod := map[string]string{warpscan.NoiseMethod(""): ""}
 	methods := []string{warpscan.NoiseMethod("")}
-	for _, preset := range noisePresets(scanner) {
+	var presets []string
+	if searchNoise {
+		presets = noisePresets(scanner)
+	}
+	for _, preset := range append(serverNames, presets...) {
 		method := warpscan.NoiseMethod(preset)
 		if _, seen := byMethod[method]; !seen {
 			byMethod[method] = preset
@@ -245,7 +298,8 @@ func (s *masqueScanner) scanNoises(ctx context.Context, network string, scan fun
 
 // probe is the probe of the HTTP version with noise.
 func (s *masqueScanner) probe(http2 bool, noise string) warpscan.Probe {
-	if noise == "" || s.noises == nil {
+	// the scanner's own probes have neither a wildcard nor the opener
+	if s.noises == nil || noise == "" && !s.noises.isWildcard("") && !s.noises.hasOpener() {
 		return s.probes[http2]
 	}
 	return s.noises.probe(http2, noise)
@@ -261,14 +315,41 @@ func (s *masqueScanner) useNoise(http2 bool, noise string) {
 // probeLastWay checks addrPort with the noise of the last way, and puts that noise in use when it
 // answers.
 func (s *masqueScanner) probeLastWay(ctx context.Context, http2 bool, noise string, addrPort netip.AddrPort, try func(probe warpscan.Probe) (time.Duration, error)) (time.Duration, error) {
-	if noise != "" {
-		if _, found := warpscan.MASQUENoisePresetByName(noise); !found || s.options.Scanner == nil || !s.options.Scanner.SearchNoise {
-			noise = "" // a preset that is no longer offered
-		}
+	if noise != "" && !s.offersNoise(noise) {
+		noise = "" // a preset or server name that is no longer offered
 	}
 	rtt, err := try(s.probe(http2, noise))
 	if err == nil {
 		s.useNoise(http2, noise)
 	}
 	return rtt, err
+}
+
+// offersNoise reports whether noise is still one this scanner tries: a server_names entry, or a
+// preset with search_noise.
+func (s *masqueScanner) offersNoise(noise string) bool {
+	if _, found := serverNameOfNoise(noise); found {
+		return slices.Contains(serverNameNoises(s.options), noise)
+	}
+	_, found := warpscan.MASQUENoisePresetByName(noise)
+	return found && s.options.Scanner != nil && s.options.Scanner.SearchNoise
+}
+
+// setOpener sets the opener sent before each HTTP/3 probe, as the tunnel sends it (see
+// masque.Opener); before the first probe.
+func (n *masqueNoises) setOpener(opener masque.Opener) {
+	n.access.Lock()
+	defer n.access.Unlock()
+	if opener.Enabled() {
+		n.opener = opener.Open
+	} else {
+		n.opener = nil
+	}
+	n.probes = make(map[noiseProbeKey]warpscan.Probe)
+}
+
+func (n *masqueNoises) hasOpener() bool {
+	n.access.Lock()
+	defer n.access.Unlock()
+	return n.opener != nil
 }

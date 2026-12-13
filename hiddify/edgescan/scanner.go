@@ -142,10 +142,11 @@ func Scan(ctx context.Context, logger logger.ContextLogger, request Request) ([]
 	if name == "" {
 		name = "scanner"
 	}
-	options := request.Options
-	if options == nil {
-		options = &option.WARPScannerOptions{}
+	effective, err := Effective(request.Options)
+	if err != nil {
+		return nil, E.Cause(err, name)
 	}
+	options := &effective // with the defaults of its mode
 	reachable := func(cidrs []netip.Prefix) []netip.Prefix {
 		return slices.DeleteFunc(slices.Clone(cidrs), func(prefix netip.Prefix) bool {
 			return prefix.Addr().Is4() && !request.IPv4 || prefix.Addr().Is6() && !request.IPv6
@@ -198,6 +199,9 @@ func Scan(ctx context.Context, logger logger.ContextLogger, request Request) ([]
 	}
 	enough := request.Enough
 	if enough <= 0 {
+		enough = options.Enough
+	}
+	if enough <= 0 {
 		enough = enoughResults
 	}
 	probe := request.TargetProbe
@@ -218,9 +222,9 @@ func Scan(ctx context.Context, logger logger.ContextLogger, request Request) ([]
 	preferred, last := book.CandidateTargets(request.Network)
 	preferred = append(preferred, request.Seeds...)
 	setOf := map[Target]string{}
-	candidates := candidateList(preferred, last, request.Exclude, func(want int, allowed func(Target) bool) []Target {
+	candidates := candidateList(preferred, last, newExclusion(request.Exclude, options.ExcludeAddresses), func(want int, allowed func(Target) bool) []Target {
 		return book.draw(request.Network, space, want, allowed, setOf)
-	}, count, request.IPv4, request.IPv6)
+	}, count, request.IPv4, request.IPv6, portRank(options.PortOrder, ports))
 	if len(candidates) == 0 {
 		return nil, E.New(name, ": no address to scan")
 	}
@@ -320,8 +324,13 @@ func Scan(ctx context.Context, logger logger.ContextLogger, request Request) ([]
 			}
 		}()
 	}
+	// with probe_interval or probe_jitter, the probes start apart (see pace)
+	interval, jitter := time.Duration(options.ProbeInterval), time.Duration(options.ProbeJitter)
 feed:
-	for _, candidate := range candidates {
+	for i, candidate := range candidates {
+		if i > 0 && (interval > 0 || jitter > 0) && !pace(scanCtx, interval, jitter) {
+			break feed
+		}
 		select {
 		case queue <- candidate:
 		case <-scanCtx.Done():
@@ -355,16 +364,13 @@ feed:
 }
 
 // candidateList returns preferred, then new targets that draw gives, then last, without the
-// excluded addresses and up to count in total (preferred and last are always included).
-func candidateList(preferred, last []Target, exclude []netip.AddrPort, draw func(want int, allowed func(Target) bool) []Target, count int, ipv4, ipv6 bool) []Target {
-	excluded := make(map[netip.AddrPort]bool)
-	for _, addrPort := range exclude {
-		excluded[addrPort] = true
-	}
+// excluded addresses and up to count in total (preferred and last are always included). With
+// rank, the new targets are ordered by the rank of their port (see portRank).
+func candidateList(preferred, last []Target, excluded exclusion, draw func(want int, allowed func(Target) bool) []Target, count int, ipv4, ipv6 bool, rank func(port uint16) int) []Target {
 	seen := make(map[Target]bool)
 	allowed := func(target Target) bool {
 		address := target.AddrPort.Addr().Unmap()
-		return target.AddrPort.IsValid() && !excluded[target.AddrPort] && !seen[target] && (address.Is4() && ipv4 || address.Is6() && ipv6)
+		return target.AddrPort.IsValid() && !excluded.has(target.AddrPort) && !seen[target] && (address.Is4() && ipv4 || address.Is6() && ipv6)
 	}
 	var candidates []Target
 	for _, target := range preferred {
@@ -381,7 +387,13 @@ func candidateList(preferred, last []Target, exclude []netip.AddrPort, draw func
 		}
 	}
 	if want := count - len(candidates); want > 0 && draw != nil {
-		for _, target := range draw(want, allowed) {
+		drawn := draw(want, allowed)
+		if rank != nil {
+			slices.SortStableFunc(drawn, func(a, b Target) int {
+				return cmp.Compare(rank(a.AddrPort.Port()), rank(b.AddrPort.Port()))
+			})
+		}
+		for _, target := range drawn {
 			seen[target] = true
 			candidates = append(candidates, target)
 		}

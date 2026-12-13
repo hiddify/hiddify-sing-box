@@ -35,6 +35,15 @@ type TunnelOptions struct {
 	TLSConfigFor func(http2 bool) tls.Config //H
 	// OnRejected reports a connect the server refused because of the device (IsRejected). //H
 	OnRejected func(err error) //H
+	// RefusedRetries is how many times a connect is made again at once when the server that
+	// answered has no MASQUE (IsServerWithoutMASQUE); 0 is DefaultRefusedRetries, negative none. //H
+	RefusedRetries int //H
+	// Opener is sent before the QUIC Initial of each HTTP/3 connection (see Opener); the zero
+	// value sends nothing. //H
+	Opener Opener //H
+	// DataCheck checks that packets flow on each leg once CONNECT-IP succeeds (see
+	// DataCheckOptions); the zero value is off. //H
+	DataCheck DataCheckOptions //H
 	// ConnectURI is the URI template of the CONNECT-IP request; DefaultConnectURI when empty.
 	ConnectURI string
 }

@@ -580,6 +580,10 @@ func (w *WARPEndpoint) raceModes(done <-chan struct{}) tunnelRace {
 		if err != nil {
 			continue
 		}
+		if w.options.Server == "" { // the race measures the address the tunnel dials first
+			outside, _ := peerOutsideRangesMode(&w.options)
+			address, _ = orderPeer(address, w.options.FallbackAddress, outside)
+		}
 		addr, err := netip.ParseAddr(address)
 		if err != nil {
 			continue

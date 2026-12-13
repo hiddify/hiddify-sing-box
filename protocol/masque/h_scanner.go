@@ -100,6 +100,8 @@ func newMASQUEScanner(ctx context.Context, logger log.ContextLogger, key string,
 		key:         key,
 		traceDialer: traceDialer,
 		status:      status,
+		// the HTTP/3 probe sends no opener yet: the opener of the tunnel goes in through
+		// warpscan.MASQUEProbeWithOpener (here, in newMASQUENoises and in h_warp.go)
 		probes: map[bool]warpscan.Probe{
 			false: warpscan.MASQUEProbe(probeDialer, tlsConfig, false),
 			true:  warpscan.MASQUEProbe(probeDialer, tlsConfig, true),
@@ -236,11 +238,13 @@ func (s *masqueScanner) search(http2 bool, exclude []netip.AddrPort, deepAsked b
 // searchKey names a search for sharing: the network, the HTTP version and the scanner's options.
 func (s *masqueScanner) searchKey(http2 bool, deep bool) string {
 	content, _ := json.Marshal(struct {
-		Scanner    any
-		IPv6       bool
-		Deep       bool
-		ServerName string `json:",omitempty"` // the probes' configured server name
-	}{s.options.Scanner, s.options.UseIPv6, deep, s.options.ServerName})
+		Scanner     any
+		IPv6        bool
+		Deep        bool
+		ServerName  string   `json:",omitempty"` // the probes' configured server name
+		ServerNames []string `json:",omitempty"` // and the others searched
+		Opener      string   `json:",omitempty"` // what goes ahead of the QUIC handshake
+	}{s.options.Scanner, s.options.UseIPv6, deep, s.options.ServerName, s.options.ServerNames, s.options.Opener})
 	sum := sha256.Sum256(content)
 	return edgescan.KindWARPMASQUE + "|" + s.currentNetwork().Name + versionSuffix(http2) + "|" + hex.EncodeToString(sum[:8])
 }
@@ -311,6 +315,10 @@ func (s *masqueScanner) tryLastWay(http2 bool, exclude []netip.AddrPort) net.Add
 	}
 	way, found := s.store.LastWay(wayKey(http2))
 	if !found || !way.Target.AddrPort.IsValid() || slices.Contains(exclude, way.Target.AddrPort) {
+		return nil
+	}
+	if edgescan.Excluded(s.options.Scanner, way.Target.AddrPort) {
+		s.logger.InfoContext(s.ctx, "WARP scanner: the last way, ", way.Target.AddrPort, versionSuffix(http2), ", is in exclude_addresses; searching")
 		return nil
 	}
 	if s.options.UseIPv6 && !way.Target.AddrPort.Addr().Is6() {

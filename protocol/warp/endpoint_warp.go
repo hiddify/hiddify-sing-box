@@ -77,6 +77,13 @@ type WARPEndpoint struct {
 	linkRefused   atomic.Bool   // H: Cloudflare refused masque.device, see h_link_device.go
 	starting      atomic.Bool   // H: a start is on its way to the tunnel, see Status
 	registerWith  hRegister     // H: tests: instead of the WARP API
+
+	peerPlan  *peerPlan                                         // H: how the profile's peer is reached, see h_peer_plan.go; guarded by mtx
+	nat64Last atomic.Pointer[netip.Prefix]                      // H: the NAT64 the last tunnel connected through, see h_nat64.go
+	nat64Dial func(ctx context.Context, a netip.AddrPort) error // H: tests: instead of the NAT64 probe through the detour
+
+	rejectCheckAt    atomic.Int64                              // H: unix nanoseconds of the last check of a refused device, see h_device_rejected.go
+	checkProfileWith func(profile *warpProfile) (string, bool) // H: tests: instead of profileProblem
 }
 
 func NewWARPEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.WARPEndpointOptions) (adapter.Endpoint, error) {
@@ -100,6 +107,9 @@ func NewWARPEndpoint(ctx context.Context, router adapter.Router, logger log.Cont
 	} //H
 	if err := options.Noise.FakePacket.Validate(); err != nil { //H: a bad template fails the config, not the handshake
 		return nil, E.Cause(err, "warp") //H
+	} //H
+	if err := checkPeerOptions(ctx, logger, mode, &options); err != nil { //H: peer_outside_ranges, nat64, persistent_keepalive_interval
+		return nil, err //H
 	} //H
 	if options.Scanner != nil { //H
 		for _, name := range options.Scanner.NoisePresets { //H

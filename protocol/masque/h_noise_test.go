@@ -106,9 +106,9 @@ func TestH_MASQUENoiseCandidates(t *testing.T) {
 // only a preset gets through.
 func TestH_MASQUEProbeServerNames(t *testing.T) {
 	base := hMASQUETLS(t)
-	require.Len(t, probeTLSConfigs(base, nil), 1)
-	require.Len(t, probeTLSConfigs(base, &option.WARPScannerOptions{Enabled: true}), 1)
-	configs := probeTLSConfigs(base, &option.WARPScannerOptions{Enabled: true, SearchNoise: true})
+	require.Len(t, probeTLSConfigs(base, option.MASQUEOutboundOptions{}), 1)
+	require.Len(t, probeTLSConfigs(base, option.MASQUEOutboundOptions{Scanner: &option.WARPScannerOptions{Enabled: true}}), 1)
+	configs := probeTLSConfigs(base, option.MASQUEOutboundOptions{Scanner: &option.WARPScannerOptions{Enabled: true, SearchNoise: true}})
 	var names []string
 	for _, config := range configs {
 		names = append(names, config.ServerName())

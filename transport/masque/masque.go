@@ -45,6 +45,7 @@ func ConnectTunnel(ctx context.Context, dialer N.Dialer, tlsConfig aTLS.Config, 
 			return nil, nil, nil, nil, fmt.Errorf("failed to create HTTP/2 client: %w", err)
 		}
 		ipConn, rsp, err := connectip.DialH2(ctx, h2Client, template, h2Headers)
+		err = statusFromResponse(rsp, err) //H: the answer's status, for IsRejected and the retries
 		if err != nil {
 			if strings.Contains(err.Error(), "tls: access denied") {
 				return nil, nil, nil, nil, errors.New("login failed! Please double-check if your tls key and cert is enrolled in the Cloudflare Access service")
@@ -89,6 +90,7 @@ func ConnectTunnel(ctx context.Context, dialer N.Dialer, tlsConfig aTLS.Config, 
 	}
 	hconn := tr.NewClientConn(conn)
 	ipConn, rsp, err := connectip.Dial(ctx, hconn, template, "cf-connect-ip", additionalHeaders, true)
+	err = statusFromResponse(rsp, err) //H: the answer's status, for IsRejected and the retries
 	if err != nil {
 		_ = tr.Close()
 		_ = conn.CloseWithError(0, "connect-ip dial failed")

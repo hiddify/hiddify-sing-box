@@ -1,6 +1,7 @@
 package option
 
 import (
+	"net/netip"
 	"reflect"
 
 	"github.com/sagernet/sing/common/json/badoption"
@@ -24,6 +25,10 @@ type MASQUEOutboundTLSOptions struct { //H
 	// no ECH config of its own and rejects the public one, so a rejected config falls back to a
 	// plain handshake; the pinned peer key still verifies the endpoint. //H
 	ECH *OutboundECHOptions `json:"ech,omitempty"`
+	// DisableSNI sends no server name for server_name (server_names entries still send theirs).
+	// It cannot be combined with fragment or record_fragment, which split the ClientHello at the
+	// server name. //H
+	DisableSNI bool `json:"disable_sni,omitempty"`
 }
 
 type MASQUEOutboundOptions struct { //H
@@ -48,6 +53,7 @@ type MASQUEOutboundOptions struct { //H
 	VHTTP string `json:"vhttp,omitempty"`
 	// ServerName is the TLS server name; consumer-masque.cloudflareclient.com when empty.
 	ServerName string `json:"server_name,omitempty"`
+	MASQUEConnectOptions
 }
 
 // WARPMASQUEOptions makes a warp endpoint use MASQUE instead of WireGuard: the endpoint
@@ -64,6 +70,7 @@ type WARPMASQUEOptions struct {
 	VHTTP string `json:"vhttp,omitempty"`
 	// ServerName is the TLS server name; consumer-masque.cloudflareclient.com when empty.
 	ServerName string `json:"server_name,omitempty"`
+	MASQUEConnectOptions
 	// Device is a device enrolled elsewhere (a masque:// link's), used before the saved devices
 	// and registering. When Cloudflare refuses it, the endpoint takes a saved device or
 	// registers one, and does not try this one again.
@@ -73,4 +80,48 @@ type WARPMASQUEOptions struct {
 // IsEnabled reports whether the warp endpoint uses MASQUE. //H
 func (o *WARPMASQUEOptions) IsEnabled() bool {
 	return o != nil && (o.Enabled || !reflect.ValueOf(*o).IsZero())
+}
+
+// MASQUEConnectOptions are the settings of how the tunnel connects that the masque outbound and
+// the warp endpoint's masque block share. Every one of them off or empty keeps the old
+// behaviour, except refused_retries, whose default retries a server without MASQUE. //H
+type MASQUEConnectOptions struct {
+	// RefusedRetries is how many times a connect is made again at once, on a new connection,
+	// when the server that answered has no MASQUE (a 400 to CONNECT-IP, or another key than the
+	// edge's): 0 is 3, negative turns it off.
+	RefusedRetries int `json:"refused_retries,omitempty"`
+	// ServerNames are more TLS server names to try after server_name, searched and rated as the
+	// MASQUE noise presets are. "*.example.com" (here or in server_name) gets a new random label
+	// for each connect and probe.
+	ServerNames badoption.Listable[string] `json:"server_names,omitempty"`
+	// ServerNameLabels are the label prefixes of a "*.domain" server name, which is sent as
+	// <label>-<4 hex digits>.domain; cdn, edge, api, static, img, assets when empty.
+	ServerNameLabels badoption.Listable[string] `json:"server_name_labels,omitempty"`
+	// Opener is sent before the QUIC Initial of each HTTP/3 connection: "stun" (two STUN binding
+	// requests, as ICE connectivity checks), "quic-v2" (a QUIC version 2 packet, answered with a
+	// version negotiation), "auto" (both) or "off"/"" (nothing, the default).
+	Opener string `json:"opener,omitempty"`
+	// OpenerWait is how long the connect waits for an answer to the QUIC v2 packet; 600ms when 0.
+	OpenerWait badoption.Duration `json:"opener_wait,omitempty"`
+	// OpenerRefresh sends the opener again before a packet that follows this long without one
+	// sent; 15s when 0, never when negative.
+	OpenerRefresh badoption.Duration `json:"opener_refresh,omitempty"`
+	// DataCheck checks, after CONNECT-IP succeeds, that packets flow through the tunnel.
+	DataCheck *MASQUEDataCheckOptions `json:"data_check,omitempty"`
+}
+
+// MASQUEDataCheckOptions: a DNS query sent through the tunnel's IP packets to public resolvers,
+// after CONNECT-IP succeeds; a connection without answers fails, so auto moves to HTTP/2. //H
+type MASQUEDataCheckOptions struct {
+	Enabled bool `json:"enabled,omitempty"`
+	// Timeout is how long the check waits for its answers; 10s when 0.
+	Timeout badoption.Duration `json:"timeout,omitempty"`
+	// Answers is how many answers pass the check; 2 when 0.
+	Answers int `json:"answers,omitempty"`
+	// Resend is the time after which a query without an answer is sent again, to the next
+	// resolver; 700ms when 0.
+	Resend badoption.Duration `json:"resend,omitempty"`
+	// Resolvers are asked in turn, those of the tunnel address's family; when empty, 9.9.9.9,
+	// 208.67.222.222, 94.140.14.14, 8.8.8.8 and their IPv6 ones.
+	Resolvers badoption.Listable[netip.Addr] `json:"resolvers,omitempty"`
 }

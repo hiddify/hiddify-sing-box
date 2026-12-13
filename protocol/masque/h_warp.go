@@ -91,6 +91,14 @@ func ProbeWARP(ctx context.Context, logger log.ContextLogger, options option.MAS
 	if err != nil {
 		return 0, err
 	}
+	opener, err := tunnelOpener(options)
+	if err != nil {
+		return 0, err
+	}
+	var probeOpener warpscan.MASQUEOpener // the probe sends what the tunnel will send
+	if opener.Enabled() {
+		probeOpener = opener.Open
+	}
 	probeDialer, err := dialer.NewWithOptions(dialer.Options{Context: ctx, Options: options.DialerOptions, ResolverOnDetour: true})
 	if err != nil {
 		return 0, err
@@ -107,8 +115,8 @@ func ProbeWARP(ctx context.Context, logger log.ContextLogger, options option.MAS
 			return 0, err
 		}
 		addrPort, _ := addrPortOf(endpoint)
-		return probeServerNames(ctx, probeTLSConfigs(tlsConfig, options.Scanner), func(ctx context.Context, tlsConfig tls.Config) (time.Duration, error) {
-			return warpscan.MASQUEProbe(probeDialer, tlsConfig, http2)(ctx, addrPort)
+		return probeServerNames(ctx, probeTLSConfigs(tlsConfig, options), func(ctx context.Context, tlsConfig tls.Config) (time.Duration, error) {
+			return warpscan.MASQUEProbeWithOpener(probeDialer, tlsConfig, http2, probeOpener)(ctx, addrPort)
 		})
 	}
 	if mode != masque.ModeAuto {
@@ -118,21 +126,24 @@ func ProbeWARP(ctx context.Context, logger log.ContextLogger, options option.MAS
 }
 
 // probeTLSConfigs are the TLS configurations auto mode probes with: the configured server name,
-// and with search_noise those of the MASQUE noise presets (see h_noise.go), so that MASQUE answers
-// where a filter blocks the configured name but lets a preset through, as the scanner will find.
-func probeTLSConfigs(base tls.Config, scanner *masqueScannerOptions) []tls.Config {
-	configs := []tls.Config{base}
-	if scanner == nil || !scanner.SearchNoise {
-		return configs
-	}
-	for _, name := range noisePresets(scanner) {
-		preset, _ := warpscan.MASQUENoisePresetByName(name)
-		if preset.ServerName == base.ServerName() {
-			continue
+// those of server_names, and with search_noise those of the MASQUE noise presets (see
+// h_noise.go), so that MASQUE answers where a filter blocks the configured name but lets another
+// through, as the scanner will find. A wildcard gets a new name.
+func probeTLSConfigs(base tls.Config, options option.MASQUEOutboundOptions) []tls.Config {
+	noises := newMASQUENoises(nil, base)
+	noises.setLabels(serverNameLabels(options))
+	configs := []tls.Config{noises.config("")}
+	others := serverNameNoises(options)
+	if scanner := options.Scanner; scanner != nil && scanner.SearchNoise {
+		for _, name := range noisePresets(scanner) {
+			preset, _ := warpscan.MASQUENoisePresetByName(name)
+			if preset.ServerName != base.ServerName() {
+				others = append(others, name)
+			}
 		}
-		config := base.Clone()
-		config.SetServerName(preset.ServerName)
-		configs = append(configs, config)
+	}
+	for _, noise := range others {
+		configs = append(configs, noises.config(noise))
 	}
 	return configs
 }

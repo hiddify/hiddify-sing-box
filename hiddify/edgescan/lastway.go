@@ -68,8 +68,12 @@ func (s *Store) ForgetWay(key string) {
 	delete(s.lastWays, key)
 }
 
-// TryLastWay checks target with probe (see LastWayAttempts) and returns the handshake time.
+// TryLastWay checks target with probe (see LastWayAttempts) and returns the handshake time. An
+// IPv6 target on a network without IPv6 fails without a probe (see familyUsable).
 func TryLastWay(ctx context.Context, probe Probe, target netip.AddrPort) (time.Duration, error) {
+	if err := familyUsable(ctx, target); err != nil {
+		return 0, err
+	}
 	var err error
 	for range LastWayAttempts {
 		attemptCtx, cancel := context.WithTimeout(ctx, LastWayTimeout)

@@ -103,7 +103,7 @@ func (w *WARPEndpoint) switchInner(done <-chan struct{}, reason string) {
 // newCandidate is a WARP endpoint for switchInner: the same options, devices and scope, closed
 // with this one; it runs one start, without following the detour or its health.
 func (w *WARPEndpoint) newCandidate() *WARPEndpoint {
-	return &WARPEndpoint{
+	candidate := &WARPEndpoint{
 		Adapter:   w.Adapter,
 		scope:     w.scope,
 		ctx:       w.ctx,
@@ -117,6 +117,9 @@ func (w *WARPEndpoint) newCandidate() *WARPEndpoint {
 		profiles:  w.profiles,
 		candidate: true,
 	}
+	candidate.nat64Last.Store(w.nat64Last.Load()) // it tries the NAT64 that worked last first
+	candidate.nat64Dial = w.nat64Dial
+	return candidate
 }
 
 // discard ends the start of a candidate and closes its tunnel.
@@ -143,6 +146,7 @@ func (w *WARPEndpoint) adopt(candidate *WARPEndpoint) error {
 	candidate.mtx.Lock()
 	inner, peerAddr, peerPort := candidate.endpoint, candidate.peerAddr, candidate.peerPort
 	failover, profile, scanStatusOf := candidate.failover, candidate.profile, candidate.scanStatusOf
+	plan := candidate.peerPlan
 	candidate.endpoint = nil
 	candidate.mtx.Unlock()
 	if inner == nil {
@@ -158,12 +162,16 @@ func (w *WARPEndpoint) adopt(candidate *WARPEndpoint) error {
 		w.endpoint = inner
 		w.peerAddr, w.peerPort = peerAddr, peerPort
 		w.failover, w.profile, w.scanStatusOf = failover, profile, scanStatusOf
+		w.peerPlan = plan // the port rotation makes its endpoints with it
 		session.failover = failover
 	})
 	w.replaceAccess.Unlock()
 	if !adopted { // closed meanwhile
 		adapter.CloseLate(w.scope, inner)
 		return nil
+	}
+	if plan != nil && len(plan.nat64) > 0 { // the candidate's watch ended with its session
+		go w.watchNAT64(done, inner, plan)
 	}
 	if mode := candidate.activeMode(); w.mode == modeAuto {
 		w.active.Store(mode)

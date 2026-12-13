@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	connectip "github.com/Diniboy1123/connect-ip-go"
@@ -85,7 +86,7 @@ func (e *Tunnel) connectLeg(ctx context.Context, http2 bool) (*connection, net.A
 	if connectURI == "" {
 		connectURI = DefaultConnectURI
 	}
-	udpConn, tr, ipConn, rsp, err := connectTunnel(ctx, e.options.Dialer, tlsConfig,
+	udpConn, tr, ipConn, rsp, err := connectTunnel(ctx, e.legDialer(http2), tlsConfig,
 		DefaultQuicConfig(e.options.UDPKeepalivePeriod, e.options.UDPInitialPacketSize),
 		connectURI, endpoint, http2)
 	conn := &connection{udpConn, tr, ipConn, http2}
@@ -96,6 +97,14 @@ func (e *Tunnel) connectLeg(ctx context.Context, http2 bool) (*connection, net.A
 	if rsp.StatusCode != http.StatusOK {
 		conn.close()
 		return nil, endpoint, &StatusError{Status: rsp.StatusCode, Text: rsp.Status}
+	}
+	if e.options.DataCheck.Enabled { // packets must flow, not only CONNECT-IP succeed (h_data_check.go)
+		var closeOnce sync.Once
+		closeConn := func() { closeOnce.Do(conn.close) }
+		if err = checkData(e, ctx, conn.ipConn, closeConn); err != nil {
+			closeConn()
+			return nil, endpoint, err
+		}
 	}
 	return conn, endpoint, nil
 }
@@ -113,9 +122,8 @@ func (e *Tunnel) connect() (*connection, error) {
 }
 
 func (e *Tunnel) connectReported(http2 bool) (*connection, error) {
-	start := time.Now()
-	conn, endpoint, err := e.connectLeg(e.ctx, http2)
-	e.report(endpoint, http2, time.Since(start), err)
+	conn, endpoint, elapsed, err := e.connectLegRetrying(e.ctx, http2) // a server without MASQUE is tried again at once
+	e.report(endpoint, http2, elapsed, err)
 	return conn, err
 }
 
@@ -146,9 +154,8 @@ func (e *Tunnel) connectAuto() (*connection, error) {
 	results := make(chan legResult, 2)
 	startLeg := func(http2 bool) {
 		go func() {
-			start := time.Now()
-			conn, endpoint, err := e.connectLeg(ctx, http2)
-			results <- legResult{http2, conn, endpoint, time.Since(start), err}
+			conn, endpoint, elapsed, err := e.connectLegRetrying(ctx, http2)
+			results <- legResult{http2, conn, endpoint, elapsed, err}
 		}()
 	}
 	startLeg(false)

@@ -478,6 +478,25 @@ do about it. Items marked **Required** break or misbehave until they are handled
 
 ## Behaviour the app should know about
 
+- **Aether's MASQUE and WARP options (hiddify-core#232, #233).** The fork has Aether 2.5's
+  additions as options, off by default unless noted, see [WARP](features/protocols/warp.en.md),
+  [WARP over MASQUE](features/protocols/warp-masque.en.md) and
+  [the scanner](features/protocols/warp-scanner.en.md):
+  - MASQUE (outbound and the warp endpoint's `masque`): `server_names` (more server names,
+    searched like the noise presets; `*.domain` gets a random label), `tls.disable_sni`, `opener`
+    (STUN and QUIC v2 packets ahead of HTTP/3), `data_check` (a DNS query through the tunnel
+    before it counts as connected) and `refused_retries`, which is **on by default** (3): a
+    server that answers CONNECT-IP with 400 is tried again at once on a new connection.
+  - warp endpoint: `nat64` (dial the WireGuard peer through a public NAT64 behind a detour, so
+    the exit is abroad), `persistent_keepalive_interval`, `peer_outside_ranges` (`last` by
+    default, a behaviour change: an API peer outside WARP's ranges is dialed last) and
+    `profile.check_on_reject` (on by default).
+  - scanner: `mode: stealth`, `probe_interval`, `probe_jitter`, `enough`, `port_order`,
+    `exclude_addresses`.
+  The NAT64 gateways are run by third parties, who see the tunnel's timing and volume: that is
+  why `nat64` stays off unless the config asks for it. hiddify-core turns `opener`, `data_check`
+  and `nat64` on only for `aether://` links, as Aether does by default.
+
 - **Flatpak and AppImage apps in route rules (Linux desktop, #50).** The process lookup reports a
   Flatpak app's id as a package name and an AppImage's `.AppImage` file as a process path, see
   [Flatpak and AppImage in process rules](features/linux-app-rules.en.md). An app rule editor on
