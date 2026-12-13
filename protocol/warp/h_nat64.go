@@ -31,6 +31,11 @@ import (
 // says that the exit is in the user's country), and only mode dials the gateways anyway, so it
 // fails rather than leaks the country. The gateway that worked last is tried first next time.
 // IPv6 costs 20 bytes more per packet, so the tunnel's MTU is capped at nat64.mtu.
+//
+// In mode masque (MASQUE in MASQUE, Aether's --mim with --nat64) the MASQUE peer goes the same
+// way: the first gateway that answered carries it, as [prefix::a.b.c.d]:port. MASQUE has no
+// fallback addresses, so auto mode dials directly only when none answers. MASQUE keeps its own
+// MTU (at least 1280); nat64.mtu does not apply to it.
 
 const (
 	nat64Off  = "off"
@@ -120,12 +125,12 @@ func checkNAT64(ctx context.Context, logger log.ContextLogger, mode string, opti
 		return nil
 	}
 	switch {
-	case mode == modeMASQUE:
-		logger.WarnContext(ctx, "WARP: nat64 is not used in mode masque, only for the WireGuard and AmneziaWG peer")
 	case options.Detour == "":
 		logger.WarnContext(ctx, "WARP: nat64 is not used without detour")
 	case options.Server != "" && !nat64Server(options.Server):
 		logger.WarnContext(ctx, "WARP: nat64 is not used with a server that is not an IP address")
+	case mode == modeMASQUE && options.MASQUE != nil && options.MASQUE.UseIPv6:
+		logger.WarnContext(ctx, "WARP: nat64 is not used with masque.use_ipv6: a NAT64 carries IPv4 only")
 	}
 	return nil
 }
@@ -296,4 +301,40 @@ func peerEndpoint(inner adapter.Outbound) netip.AddrPort {
 func nat64Server(server string) bool {
 	_, err := netip.ParseAddr(server)
 	return err == nil
+}
+
+// nat64MASQUEPeer is the address the MASQUE tunnel of mode masque dials for its IPv4 peer v4 at
+// port: through the first NAT64 that answers, when nat64 is on and the endpoint has a detour.
+// It reports false when the peer is dialed as it is: nat64 off, no detour, no IPv4 peer, or in
+// auto mode no NAT64 answering.
+func (w *WARPEndpoint) nat64MASQUEPeer(ctx context.Context, v4 netip.Addr, port uint16) (netip.AddrPort, bool) {
+	settings, err := parseNAT64(w.options.NAT64)
+	v4 = v4.Unmap()
+	if err != nil || settings.mode == nat64Off || w.options.Detour == "" || !v4.Is4() {
+		return netip.AddrPort{}, false
+	}
+	candidates, err := nat64.Candidates(settings.countries, settings.prefixes, w.nat64Seed())
+	if err != nil || len(candidates) == 0 {
+		return netip.AddrPort{}, false // checked when the endpoint was made
+	}
+	if last := w.nat64Last.Load(); last != nil {
+		candidates = nat64.Promote(candidates, *last)
+	}
+	answered := w.nat64Answering(ctx, settings, candidates)
+	if ctx.Err() != nil {
+		return netip.AddrPort{}, false
+	}
+	if len(answered) == 0 {
+		if settings.mode == nat64Auto {
+			w.logger.WarnContext(w.ctx, "WARP: no NAT64 answers through the detour, dialing the MASQUE peer ", v4, " directly: the exit is in your own country")
+			return netip.AddrPort{}, false
+		}
+		w.logger.WarnContext(w.ctx, "WARP: no NAT64 answers through the detour, trying the first anyway (nat64 mode only)")
+		answered = candidates
+	}
+	gateway := answered[0]
+	net := gateway.Net
+	w.nat64Last.Store(&net) // MASQUE dials only this one: it is the one to try first next time
+	w.logger.InfoContext(w.ctx, "WARP: dialing the MASQUE peer ", v4, " through the NAT64 ", gateway)
+	return netip.AddrPortFrom(gateway.Embed(v4), port), true
 }

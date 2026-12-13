@@ -3,7 +3,8 @@ package option
 import "github.com/sagernet/sing/common/json/badoption"
 
 // WARPNAT64Options route the WARP peer of an endpoint behind a detour through a public NAT64, so
-// Cloudflare sees the NAT64's IPv4 address and not the detour's (WireGuard in MASQUE).
+// Cloudflare sees the NAT64's IPv4 address and not the detour's (WireGuard in MASQUE, and in mode
+// masque MASQUE in MASQUE).
 type WARPNAT64Options struct {
 	// Mode is "off", "auto" (the NAT64s that answer, then the peer directly) or "only" (never
 	// directly). Empty is "only" when countries or prefixes are set, "off" otherwise.

@@ -212,3 +212,21 @@ func firstProbe(ctx context.Context, probe func(ctx context.Context, http2 bool)
 	}
 	return 0, E.Errors(errs[0], errs[1])
 }
+
+// WARPPeerIPv4 is the IPv4 address of config that a tunnel with options dials when no peer is
+// set: the HTTP/2 endpoint for vhttp h2, the HTTP/3 one otherwise. It is invalid over IPv6 or
+// when the device has none.
+func WARPPeerIPv4(options option.MASQUEOutboundOptions, config *Config) netip.Addr {
+	if config == nil || options.UseIPv6 {
+		return netip.Addr{}
+	}
+	endpoint := config.EndpointV4
+	if mode, _ := tunnelMode(options); mode == masque.ModeHTTP2 {
+		endpoint = config.EndpointH2V4
+	}
+	address, err := netip.ParseAddr(endpoint)
+	if err != nil || !address.Unmap().Is4() {
+		return netip.Addr{}
+	}
+	return address.Unmap()
+}

@@ -136,7 +136,13 @@ abroad: Cloudflare sees the gateway's IPv4 address, and the exit is in the gatew
 
 - It applies only with `detour` set, in mode `wg` or `awg` (and their legs in `auto`), without
   `server`. A config error is given for an unknown mode, country or a prefix that is not a /96;
-  a warning when the block cannot apply (no detour, mode `masque`, `server` set).
+  a warning when the block cannot apply (no detour, `server` set).
+- In mode `masque` behind a `detour` (MASQUE in MASQUE, an Aether `mim` link with `nat64`) the
+  MASQUE peer goes through a NAT64 the same way, so the inner tunnel exits in the gateway's
+  country. Its peer is the device's IPv4 MASQUE endpoint (HTTP/2's for `vhttp` `h2`) or an IP
+  `server`. MASQUE has no fallback addresses: it dials the first gateway that answered (and
+  `auto` dials directly when none does). `nat64.mtu` does not apply, and `masque.use_ipv6`
+  turns it off with a warning.
 - The built-in gateways come in tiers, tried in order: NL `2a00:1098:2b::1:0:0/96` and GB
   `2a00:1098:2c::5:0:0/96`; FI `2a01:4f9:c010:3f02:64::/96`; US `2602:fc59:11:64::/96` and
   `2602:fc59:b0:64::/96`. Within a tier each device starts at another gateway (by a hash of the
@@ -324,7 +330,7 @@ one. If the scan finds nothing, WARP keeps the current endpoint, and its score s
 | `rotate_ports` | bool | `true` | Without the scanner and `server_port`, try the profile's next port when the one in use gets no handshake. |
 | `fallback_address` | list of IPs | none | Other WARP addresses, tried in turn on the same port when the one in use gets no handshake (WireGuard and AmneziaWG). |
 | `peer_outside_ranges` | string | `last` | Where a profile peer address outside Cloudflare's WARP ranges goes: `last` (after a WARP address) or `first` (the old order; `keep` is the same). See "A peer outside WARP's ranges". |
-| `nat64` | object | off | Dial the WireGuard or AmneziaWG peer through a public NAT64 when `detour` is set. See below. |
+| `nat64` | object | off | Dial the WireGuard or AmneziaWG peer, or in mode `masque` the MASQUE peer, through a public NAT64 when `detour` is set. See below. |
 | `persistent_keepalive_interval` | number (seconds) | `25` | Keepalive of the WireGuard or AmneziaWG peer, at most `50`. |
 | `system` | bool | `false` | Use a system interface, as in the `wireguard` endpoint. |
 | `name` | string | | Interface name when `system` is on. |

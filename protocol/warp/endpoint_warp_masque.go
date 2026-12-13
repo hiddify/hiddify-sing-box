@@ -35,7 +35,20 @@ func (w *WARPEndpoint) connectMASQUE(session *warpSession, profile *warpProfile)
 	if w.mode == modeMASQUE && (w.options.Server != "" || w.options.ServerPort != 0) { // in auto mode, server is the WireGuard peer
 		peer = M.ParseSocksaddrHostPort(w.options.Server, w.options.ServerPort)
 	}
-	inner, err := masque.NewWARPOutbound(w.ctx, w.logger, w.tag, masqueOptions(w.options), config, peer, key)
+	tunnelOptions := masqueOptions(w.options)
+	if w.mode == modeMASQUE && (w.options.Server == "" || peer.Addr.IsValid()) { // nat64: MASQUE in MASQUE, see h_nat64.go
+		v4 := peer.Addr
+		if !v4.IsValid() {
+			v4 = masque.WARPPeerIPv4(tunnelOptions, config)
+		}
+		if routed, ok := w.nat64MASQUEPeer(session.ctx, v4, peer.Port); ok {
+			peer = M.SocksaddrFromNetIP(routed)
+		}
+		if session.ctx.Err() != nil {
+			return
+		}
+	}
+	inner, err := masque.NewWARPOutbound(w.ctx, w.logger, w.tag, tunnelOptions, config, peer, key)
 	if err != nil {
 		w.fail(err)
 		return
