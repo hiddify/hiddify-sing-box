@@ -62,7 +62,7 @@ func TestH_DNSTunnelTestWaitsLonger(t *testing.T) {
 
 	waited := func(tag string) time.Duration {
 		start := time.Now()
-		_, err := m.tester(context.Background(), tag, nil, false, false)
+		_, err := m.tester(context.Background(), tag, nil, false, false, false)
 		require.Error(t, err)
 		return time.Since(start)
 	}

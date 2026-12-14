@@ -70,7 +70,7 @@ func TestH_MonitoringIpLookupApartFromTheTest(t *testing.T) {
 	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
 
 	start := time.Now()
-	his, err := m.tester(context.Background(), "node", nil, false, false)
+	his, err := m.tester(context.Background(), "node", nil, false, false, false)
 	require.NoError(t, err)
 	require.Less(t, time.Since(start), 2*time.Second, "the test waited for the IP lookup")
 	require.Less(t, his.Delay, TimeoutDelay)
@@ -80,7 +80,7 @@ func TestH_MonitoringIpLookupApartFromTheTest(t *testing.T) {
 
 	// tests that answer while it runs start no second lookup
 	for i := 0; i < 2; i++ {
-		_, err = m.tester(context.Background(), "node", nil, false, false)
+		_, err = m.tester(context.Background(), "node", nil, false, false, false)
 		require.NoError(t, err)
 	}
 	require.Eventually(t, func() bool { return lookups.Load() >= 1 }, 2*time.Second, 5*time.Millisecond)
@@ -100,7 +100,7 @@ func TestH_MonitoringIpLookupApartFromTheTest(t *testing.T) {
 	require.NotNil(t, stored.IpInfo, "the history storage has the IP too")
 
 	// known in this run: not looked up again
-	_, err = m.tester(context.Background(), "node", nil, false, false)
+	_, err = m.tester(context.Background(), "node", nil, false, false, false)
 	require.NoError(t, err)
 	time.Sleep(100 * time.Millisecond)
 	require.EqualValues(t, 1, lookups.Load(), "a proxy whose IP is known was looked up again")
@@ -118,7 +118,7 @@ func TestH_MonitoringFailedTestStartsNoIpLookup(t *testing.T) {
 	}}
 	m := newTestMonitor(t, nil, exitOptions(server), out)
 	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
-	his, err := m.tester(context.Background(), "node", nil, false, false)
+	his, err := m.tester(context.Background(), "node", nil, false, false, false)
 	require.Error(t, err)
 	require.Equal(t, TimeoutDelay, his.Delay)
 	time.Sleep(100 * time.Millisecond)

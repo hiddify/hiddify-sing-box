@@ -114,3 +114,12 @@ func TestH_HotReloadCheckMonitoringSchedule(t *testing.T) {
 	withWorkers := hParseOptions(t, ctx, `{"experimental": {"monitoring": {"urls": ["http://a"], "interval": "1m", "workers": 3}}}`)
 	require.EqualError(t, box.CheckHotReload(ctx, oldOptions, withWorkers), "hot reload cannot change: experimental.monitoring.workers")
 }
+
+// the failure check is reloadable: the app sends it on every build, and a core whose config
+// gains it hot reloads instead of restarting
+func TestH_HotReloadCheckMonitoringFailureCheck(t *testing.T) {
+	ctx := include.Context(context.Background())
+	oldOptions := hParseOptions(t, ctx, `{"experimental": {"monitoring": {"urls": ["http://a"]}}}`)
+	newOptions := hParseOptions(t, ctx, `{"experimental": {"monitoring": {"urls": ["http://a"], "failure_check": {"failures": 3, "window": "20s"}}}}`)
+	require.NoError(t, box.CheckHotReload(ctx, oldOptions, newOptions))
+}

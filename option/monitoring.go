@@ -40,6 +40,26 @@ type MonitoringOptions struct {
 	// when unset, without endpoints, or with neither an upload nor a download. See
 	// TransferCheckOptions.
 	TransferCheck *TransferCheckOptions `json:"transfer_check,omitempty"` //H
+	// H: an outbound whose last test answered, but whose connections to several sites now fail
+	// within a short time, is tested again at once, with the URL test only, instead of at the
+	// next cycle: the groups move off a dead server in seconds, not minutes. Off when unset. See
+	// FailureCheckOptions.
+	FailureCheck *FailureCheckOptions `json:"failure_check,omitempty"` //H
+}
+
+// FailureCheckOptions are the options of the failure check (common/monitoring/h_failure_check.go).
+// The connections the router opens through an outbound tell that it went down long before its
+// next periodic test. //H
+type FailureCheckOptions struct {
+	// Failures is how many different destinations (hosts) must fail to open through an
+	// outbound, within window and with no connection through it opened meanwhile, for it to be
+	// tested again; 5 when 0.
+	Failures int `json:"failures,omitempty"`
+	// Window is how long the failures are counted for, from the first; 30s when 0.
+	Window badoption.Duration `json:"window,omitempty"`
+	// MinInterval is how long after its last test an outbound may be tested again for its
+	// failures; 30s when 0.
+	MinInterval badoption.Duration `json:"min_interval,omitempty"`
 }
 
 // TransferCheckOptions are the options of the transfer check (common/monitoring/h_transfer.go). A

@@ -92,6 +92,7 @@ func (m *ConnectionManager) hNewIPv6Connection(ctx context.Context, dialer N.Dia
 		if supported, known := capability.OutboundIPv6(metadata.RouteOutbound); known && !supported && fallback.IsValid() {
 			m.logger.DebugContext(ctx, "IPv6 destination ", destination, " through an outbound without IPv6, carried over ", fallback)
 			remote, err := dialer.DialContext(ctx, N.NetworkTCP, fallback)
+			m.hObserveDial(dialer, &metadata, err)
 			if err != nil {
 				m.hFailBeforeCopy(ctx, conn, nil, onClose, E.Cause(err, "open connection to ", fallback, hDialerString(dialer, &metadata)))
 				return
@@ -105,11 +106,13 @@ func (m *ConnectionManager) hNewIPv6Connection(ctx context.Context, dialer N.Dia
 		// the outbound itself could not open it: a proxy that reports its connects (SOCKS, HTTP,
 		// Hysteria2, WireGuard) said so, or direct has no route
 		if !fallback.IsValid() {
+			m.hObserveDial(dialer, &metadata, err)
 			m.hFailBeforeCopy(ctx, conn, nil, onClose, E.Cause(err, "open connection to ", destination, hDialerString(dialer, &metadata)))
 			return
 		}
 		m.logger.InfoContext(ctx, "IPv6 destination ", destination, " could not be opened (", err, "), carrying it over ", fallback)
 		remote, err = dialer.DialContext(ctx, N.NetworkTCP, fallback)
+		m.hObserveDial(dialer, &metadata, err)
 		if err != nil {
 			m.hFailBeforeCopy(ctx, conn, nil, onClose, E.Cause(err, "open connection to ", fallback, hDialerString(dialer, &metadata)))
 			return
@@ -118,6 +121,7 @@ func (m *ConnectionManager) hNewIPv6Connection(ctx context.Context, dialer N.Dia
 		m.hCopyBothWays(ctx, conn, remote, onClose)
 		return
 	}
+	m.hObserveDial(dialer, &metadata, nil)
 	if !fallback.IsValid() {
 		// nothing to carry it over with: the connection goes on as it would have
 		m.hCopyBothWays(ctx, conn, remote, onClose)

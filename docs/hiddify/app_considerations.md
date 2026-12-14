@@ -217,6 +217,12 @@ do about it. Items marked **Required** break or misbehave until they are handled
   direction, both 0 is off); a balancer then ranks a member that failed behind the others, once
   one member passed. It costs data on every cycle, so an app should offer it as the user's
   choice. The result is in `URLTestHistory.Transfer` (not saved, not in the clash API).
+- **The failure check is a monitoring option, off unless sent.** `experimental.monitoring.
+  failure_check` (`failures`, `window`, `min_interval`; 5, 30s, 30s when 0) makes the router
+  report every connection it opens through an outbound to the monitoring (`adapter.DialObserver`):
+  an outbound whose last test answered and whose connections to that many different hosts fail
+  within the window is pinged again at once (the URL test only), so the groups leave a dead server
+  in seconds. hiddify-core sends it on every build. Hot reloaded like `transfer_check`.
 - **IPv6 for the apps is off by default, and verified per proxy when on.** hiddify-core answers
   the apps with `ipv4_only` DNS rules and rejects every IPv6 destination before the sniff rule
   (so before the handshake) unless the IPv6 mode turns IPv6 on; the app's routing page says why

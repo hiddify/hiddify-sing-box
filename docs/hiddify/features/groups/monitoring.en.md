@@ -81,6 +81,15 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
   and the one that ended last wrote the result, so a late failure replaced a fresh answer. A
   group's new selection is not tested again when it was measured in the last 15 s: under load,
   that second ping read 2549 ms for a 59 ms member and the group moved on.
+- With `failure_check`, the connections the router opens tell when an outbound goes down,
+  long before its next cycle. When connections to `failures` different sites (hosts) fail to
+  open through an outbound within `window`, with none opening through it meanwhile, it is tested
+  again at once: the URL test only, no IP lookup, IPv6 verification or jitter. Only an outbound
+  whose last result in this run answered is tested; one that failed, was never tested, or has
+  only a cached result waits for its cycle. Nor is one tested again sooner than `min_interval`
+  after its last test. Many failed connections to one site count once: a site that is down, or
+  blocked at the exit, does not make the proxy look dead. Connections closed or canceled by the
+  app do not count. See [failure check](#failure-check).
 - The log says why every test runs and what every lowest-delay group decides: lines prefixed
   `MONITORING` (test, result, cycle, the stages of a staged test) and `LOWEST` (the member kept
   or taken, with the fastest one and the reason), at the info level.
@@ -207,6 +216,7 @@ through the outbound itself. The answer is `URLTestHistory.ServerIpInfo`, beside
 | `ipv6_declared` | object, tag to bool | | Outbounds whose IPv6 the link declared (`ipv6=1`, `ipv6=0`); known from the start. |
 | `measure_jitter` | bool | `false` | After each outbound's URL test answers, one more connection through it carries six HEAD requests to the same URL one after another; the mean difference between consecutive round trips, the first left out for its handshake, is the outbound's jitter (saved with its results), for a [balancer](balancer.en.md) with `jitter_weight`. When it cannot be measured (the server closes the connection), the last jitter stays. Off by default: a connection and a few requests more per test. |
 | `transfer_check` | object | | After each cycle in which an outbound answered, the fastest few working members of every group, and the one its selection leads to, must carry an upload, a download or both, of the sizes set, through an endpoint (a real speed test); see [transfer check](#transfer-check). Off when unset, without endpoints, or with both sizes `0`. |
+| `failure_check` | object | | Test an outbound again at once, with the URL test only, when its connections to several sites fail; see [failure check](#failure-check). Off when unset. |
 | `ipv6_probe` | | | Retired, no effect. |
 | `workers` | int | `10` | Tests that run at once. |
 | `url_test_timeout` | duration | `5s` | Longest time for one test of the cycle, and for one IP information request. |
@@ -267,8 +277,46 @@ saved across runs; an outbound replaced by a hot reload is unchecked.
 It costs data: about `upload_bytes + download_bytes` per candidate per cycle, the candidates of
 all groups counted once. The endpoint sees a request from the exit IP address of each candidate.
 
-A hot reload changes `interval`, `idle_timeout`, `measure_jitter` and `transfer_check` on the
-running monitoring, with `keep_top`; the other fields need a restart. The transfer check, turned
+### Failure check
+
+An outbound is tested every `interval`, minutes apart, but when its server goes down the sites
+the user opens through it fail at once. With `failure_check` the router tells the monitoring how
+every connection through an outbound opened (`adapter.DialObserver`): the outbound that opened
+it (a balancer's or fallback's member, not the group) and the destination's host. When
+`failures` different hosts fail within `window` of the first, and no connection through the
+outbound opened meanwhile, the outbound is tested again at once, if its last result in this run
+answered and is at least `min_interval` old. The test is one URL test, like a tap's but without
+its stages, and nothing after it: its IP information, IPv6 and jitter stay as they were. A miss
+is a failed result: the groups move off the outbound at once, as after any failed test. An
+answer keeps the outbound in use, and its failures count again from zero.
+
+```json
+{
+  "experimental": {
+    "monitoring": {
+      "failure_check": {
+        "failures": 5,
+        "window": "30s",
+        "min_interval": "30s"
+      }
+    }
+  }
+}
+```
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `failures` | int | `5` | How many different hosts must fail to open through an outbound. |
+| `window` | duration | `30s` | How long the failures are counted for, from the first. |
+| `min_interval` | duration | `30s` | How long after its last test an outbound may be tested again for its failures. |
+
+Only failures to open a connection count, as the router sees them: an outbound that opens every
+connection and then carries nothing (many proxies answer the open themselves, before the server
+is reached) is found at its next test. The log says `MONITORING test <tag>: N sites failed
+through it in Ns, last: <error>`.
+
+A hot reload changes `interval`, `idle_timeout`, `measure_jitter`, `transfer_check` and
+`failure_check` on the running monitoring, with `keep_top`; the other fields need a restart. The transfer check, turned
 on, runs after the next cycle; turned off, its results are forgotten. A new interval starts from the reload: the next
 cycle comes one new interval later. Turning `measure_jitter` on tests every outbound again at
 once, so a balancer with `jitter_weight` has a jitter to rank by; turning it off keeps the

@@ -36,7 +36,8 @@ func scheduleOf(options option.MonitoringOptions) (interval, idle time.Duration)
 
 // storeSchedule sets the schedule of options and what is measured beyond the URL test (see
 // quality), and reports whether the interval changed and whether jitter measuring was turned on.
-// The transfer check needs no retest: it runs after the next cycle.
+// The transfer check needs no retest: it runs after the next cycle. Nor does the failure check (see
+// h_failure_check.go): it counts from the next failed connection.
 func (m *OutboundMonitoring) storeSchedule(options option.MonitoringOptions) (intervalChanged, jitterOn bool) {
 	interval, idle := scheduleOf(options)
 	intervalChanged = time.Duration(m.mainInterval.Swap(int64(interval))) != interval
@@ -44,6 +45,9 @@ func (m *OutboundMonitoring) storeSchedule(options option.MonitoringOptions) (in
 	measured := qualityOf(options)
 	previous := m.quality.Swap(measured)
 	jitterOn = measured.jitter && (previous == nil || !previous.jitter)
+	if m.failureCheck.Swap(failureCheckOf(options)) != nil && options.FailureCheck == nil {
+		m.dialFailures.Clear() // off: nothing reads them again
+	}
 	return intervalChanged, jitterOn
 }
 
@@ -65,7 +69,7 @@ func (m *OutboundMonitoring) SetSchedule(options option.MonitoringOptions) {
 	}
 	running := m.started && !m.closed
 	m.access.Unlock()
-	m.logger.Info("MONITORING schedule: every ", m.interval(), ", idle after ", m.idle(), ", jitter ", options.MeasureJitter, ", transfer check ", m.measures().transfer != nil)
+	m.logger.Info("MONITORING schedule: every ", m.interval(), ", idle after ", m.idle(), ", jitter ", options.MeasureJitter, ", transfer check ", m.measures().transfer != nil, ", failure check ", m.failureCheck.Load() != nil)
 	if transferChecked && m.measures().transfer == nil {
 		m.forgetTransfers(nil)
 	}

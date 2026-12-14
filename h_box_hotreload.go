@@ -604,7 +604,7 @@ func keepTopOptions(options option.Options) *option.KeepTopOptions {
 }
 
 // monitoringSchedule is what of the monitoring options SetSchedule applies: the interval, the
-// idle timeout, jitter measuring and the transfer check.
+// idle timeout, jitter measuring, the transfer check and the failure check.
 func monitoringSchedule(options option.Options) option.MonitoringOptions {
 	if options.Experimental == nil || options.Experimental.Monitoring == nil {
 		return option.MonitoringOptions{}
@@ -615,6 +615,7 @@ func monitoringSchedule(options option.Options) option.MonitoringOptions {
 		IdleTimeout:   monitoringOptions.IdleTimeout,
 		MeasureJitter: monitoringOptions.MeasureJitter,
 		TransferCheck: monitoringOptions.TransferCheck,
+		FailureCheck:  monitoringOptions.FailureCheck,
 	}
 }
 
@@ -629,6 +630,7 @@ func withoutReloadableMonitoring(experimental *option.ExperimentalOptions) *opti
 	monitoringRest.KeepTop = nil
 	monitoringRest.Interval, monitoringRest.IdleTimeout, monitoringRest.MeasureJitter = 0, 0, false
 	monitoringRest.TransferCheck = nil
+	monitoringRest.FailureCheck = nil
 	rest.Monitoring = &monitoringRest
 	return &rest
 }

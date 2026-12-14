@@ -41,8 +41,9 @@ type ConnectionManager struct {
 	urlTestHistory *urltest.HistoryStorage
 	access         sync.Mutex
 	connections    list.List[io.Closer]
-	ctx            context.Context //H: for the IPv6 capability, see h_ipv6_fallback.go
-	hIPv6Fallback  bool            //H: route option ipv6_fallback, set by the router
+	ctx            context.Context      //H: for the IPv6 capability, see h_ipv6_fallback.go
+	hIPv6Fallback  bool                 //H: route option ipv6_fallback, set by the router
+	hDial          adapter.DialObserver //H: see h_dial_observer.go
 }
 
 func NewConnectionManager(ctx context.Context, logger logger.ContextLogger) *ConnectionManager {
@@ -61,6 +62,7 @@ func (m *ConnectionManager) Start(stage adapter.StartStage, scope *adapter.Scope
 		m.CloseAll()
 		return nil
 	})
+	m.hStartDialObserver() //H
 	return nil
 }
 
@@ -144,10 +146,12 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
 		}
 		err = E.Cause(err, "open connection to ", remoteString, dialerString)
 		m.deleteURLTestHistory(metadata.OutboundChain, err)
+		m.hObserveDial(this, &metadata, err) //H
 		N.CloseOnHandshakeFailure(conn, onClose, err)
 		m.logger.ErrorContext(ctx, err)
 		return
 	}
+	m.hObserveDial(this, &metadata, nil) //H
 	err = N.ReportConnHandshakeSuccess(conn, remoteConn)
 	if err != nil {
 		err = E.Cause(err, "report handshake success")
@@ -232,6 +236,7 @@ func (m *ConnectionManager) NewPacketConnection(ctx context.Context, this N.Dial
 			}
 			err = E.Cause(err, "open packet connection to ", remoteString, dialerString)
 			m.deleteURLTestHistory(metadata.OutboundChain, err)
+			m.hObserveDial(this, &metadata, err) //H
 			N.CloseOnHandshakeFailure(conn, onClose, err)
 			m.logger.ErrorContext(ctx, err)
 			return
@@ -261,6 +266,7 @@ func (m *ConnectionManager) NewPacketConnection(ctx context.Context, this N.Dial
 			}
 			err = E.Cause(err, "listen packet connection", dialerString)
 			m.deleteURLTestHistory(metadata.OutboundChain, err)
+			m.hObserveDial(this, &metadata, err) //H
 			N.CloseOnHandshakeFailure(conn, onClose, err)
 			m.logger.ErrorContext(ctx, err)
 			return
