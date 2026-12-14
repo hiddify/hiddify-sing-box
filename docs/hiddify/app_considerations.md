@@ -477,6 +477,17 @@ do about it. Items marked **Required** break or misbehave until they are handled
   file. Keep `experimental.cache_file` enabled, with `store_warp_config` and `store_masque_config`
   where wanted; without the cache file, every start registers a new WARP/MASQUE device and scans
   from scratch.
+- **Linux sleep and wake.** On desktop Linux the core now pauses and resets the network around a
+  sleep by itself, from systemd-logind's `PrepareForSleep` on the system D-Bus, as it does on
+  Windows. The app need not restart the core after a wake; a core that cannot reach the system bus
+  (a sandbox without D-Bus access) only logs it at debug level and does without.
+- **Wi-Fi rules and hot reload.** A `wifi_ssid` or `wifi_bssid` rule (route or DNS) that a hot
+  reload adds now starts the Wi-Fi monitor and reads the SSID at once, so hiddify-core can add or
+  toggle such a rule (for example, LAN sharing only on a trusted Wi-Fi) while connected.
+  `NeedWIFIState()` turns true after such a reload: an Android app that asks for the location
+  permission only when `NeedWIFIState()` is true at start should check it again after a hot reload,
+  or the platform reads an empty SSID.
+  See [Sleep, wake and Wi-Fi rules](features/sleep-wake-wifi.en.md).
 
 ## Reports
 

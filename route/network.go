@@ -71,6 +71,7 @@ type NetworkManager struct {
 	resetRunAccess          sync.Mutex
 	powerUpdateAccess       sync.Mutex
 	powerUpdateCancel       context.CancelFunc
+	hNetwork                hNetworkState //H
 }
 
 func NewNetworkManager(ctx context.Context, logger logger.ContextLogger, options option.RouteOptions, dnsOptions option.DNSOptions) (*NetworkManager, error) {
@@ -260,6 +261,7 @@ func (r *NetworkManager) Start(stage adapter.StartStage, scope *adapter.Scope) e
 			}
 			scope.Add(r.powerListener.Close)
 		}
+		r.hPostStart(scope) //H
 	}
 	return nil
 }

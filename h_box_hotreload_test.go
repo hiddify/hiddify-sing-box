@@ -435,3 +435,26 @@ func TestH_HotReloadLogLevel(t *testing.T) {
 	// options with only a level are as none
 	require.NoError(t, box.CheckHotReload(ctx, withLog(`{"level": "info"}`), hParseOptions(t, ctx, `{"outbounds": [{"type": "direct", "tag": "direct"}]}`)))
 }
+
+// A hot reload that adds a wifi_ssid route rule has the network manager follow the Wi-Fi state,
+// which it did not at the start (no rule needed it then): without it, the SSID stayed empty and
+// the rule never matched.
+func TestH_HotReloadAddsWIFIRule(t *testing.T) {
+	instance, ctx, _ := hStartReloadBox(t)
+	require.False(t, instance.Network().NeedWIFIState())
+	newOptions := hParseOptions(t, ctx, `{
+		"log": {"disabled": true},
+		"outbounds": [
+			{"type": "selector", "tag": "select", "outbounds": ["a", "b"], "default": "a"},
+			{"type": "direct", "tag": "a"},
+			{"type": "direct", "tag": "b"},
+			{"type": "direct", "tag": "keep"},
+			{"type": "direct", "tag": "gone"}
+		],
+		"route": {"final": "select", "rules": [{"wifi_ssid": ["home"], "action": "reject"}]}
+	}`)
+	result, err := instance.HotReloadWithResult(context.Background(), &newOptions)
+	require.NoError(t, err)
+	require.True(t, result.RouteRules)
+	require.True(t, instance.Network().NeedWIFIState(), "the new rule needs the Wi-Fi state")
+}

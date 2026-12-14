@@ -700,6 +700,11 @@ func (s *Box) applyHotReload(ctx context.Context, plan *hotReloadPlan) error {
 			return err
 		}
 	}
+	if plan.result.RouteRules || plan.result.DNSRules {
+		// a new wifi_ssid or wifi_bssid rule needs the Wi-Fi monitor, which only started if the
+		// rules at the start needed it
+		s.network.HReloadWIFIRules(ctx, newRoute.Rules, newDNS.Rules)
+	}
 	if plan.result.RouteFinal {
 		if err := s.outbound.SetDefaultTag(newRoute.Final); err != nil {
 			return err
