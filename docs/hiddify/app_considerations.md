@@ -52,9 +52,14 @@ do about it. Items marked **Required** break or misbehave until they are handled
 - **Xray-core v26.11.9.** finalmask, KCP and XDRIVE now use Xray v26.11.9 (`676eaf66f8f0`).
   hiddify-core must move `github.com/xtls/libxray` to a release built on the same Xray commit, or
   `./v2/...` stops compiling.
-- **Tailscale.** The core Makefile no longer lists `with_tailscale` (`573719dd5`), so `tailscale`
-  configs fail to load in the default build; keep the app from generating them, or build with the
-  tag.
+- **Tailscale.** hiddify-core builds with `with_tailscale` again, with upstream's `ts_omit_*`
+  tags (hiddify-app#2839), after `573719dd5` had left it out. The `tailscale` endpoint compiles
+  against the wireguard-go fork again: `looksLikeInitiationMsg` in the tailscale fork compares the
+  default initiation type, since the fork's `MessageInitiationType` is a `uint32` global that an
+  AWG device with magic headers changes. That global is shared by every WireGuard device of the
+  process, Tailscale's included: an AWG endpoint with `h1`..`h4` beside a WireGuard or Tailscale
+  one changes their message types too (not fixed here). hiddify-core routes the tailnet to the
+  endpoint instead of offering it as a proxy, unless it has an `exit_node`.
 
 - **sing-box v1.15.0-beta.1.** The fork is now on upstream v1.15.0-beta.1, merged (not rebased)
   with alpha.16 as the merge base, since upstream rewrote its history after alpha.16. `sing`,
