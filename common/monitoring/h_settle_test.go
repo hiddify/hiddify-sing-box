@@ -114,7 +114,16 @@ func TestH_MonitoringPublishesTheDelayBeforeTheIPLookup(t *testing.T) {
 		return state.history.Delay > 0 && state.history.Delay < TimeoutDelay
 	}, time.Second, 5*time.Millisecond, "the delay shows before the IP lookup is done")
 	require.Less(t, time.Since(start), time.Second)
-	require.True(t, m.reg().outbounds["slow-ip"].testing, "the IP lookup still runs")
+	// the test is over while the lookup still runs apart from it: its worker is free
+	require.Eventually(t, func() bool {
+		state := m.reg().outbounds["slow-ip"]
+		state.mu.Lock()
+		defer state.mu.Unlock()
+		return !state.testing
+	}, time.Second, 5*time.Millisecond, "the test waited for the IP lookup")
+	_, looking := m.ipLookingUp.Load(slowIP)
+	require.True(t, looking, "the IP lookup still runs")
+	require.Less(t, time.Since(start), time.Second)
 }
 
 // A test asked for runs in stages: "testing" at the first mark, unavailable for now at the second,

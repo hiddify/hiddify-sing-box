@@ -29,8 +29,8 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
   result among its members.
 - After a successful test, monitoring asks an IP information service, through the same outbound,
   for the exit IP address, country, region, city and network. It does this when the outbound
-  has no IP information yet, or only information loaded from the cache. If that request is
-  faster than the URL test, its time becomes the delay.
+  has no IP information yet, or only information loaded from the cache. The lookup runs apart
+  from the test: the test ends when the URL test answers, and its delay is the URL test's.
 - An outbound that dials through a detour is tested, for its delay and its IP, only once the
   outbound the detour leads to (for a group, its selected member) has a result of this run and
   is not being tested again. Before that, its test would fail or measure a path that is about to
@@ -90,8 +90,11 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
   second mark (3 s, then the 10 s deadline).
   Groups never see the miss, only the last confirmed result, so a balancer does not take a slow
   member for dead, move away from it and cut its connections, on a miss its next attempt answers.
-- A test's delay is published as soon as the URL test answers. The IP lookup that follows it,
-  which can take as long again, brings the IP information when it is done.
+- A test's delay is published, and the test ends, as soon as the URL test answers. The IP lookup
+  that follows it, which can take as long again, runs apart from the test, so neither the test's
+  worker nor the groups wait for it, and brings the IP information when it is done. At most 4
+  lookups run at once, and one per outbound: a test that answers while its lookup runs starts no
+  other. A failed lookup leaves the IP information as it was, and the next working test asks again.
 - When the network changes, every outbound is tested again 2 seconds after the last change.
   A test broken by the network reset runs again.
 - A test that has not returned after three times `url_test_timeout` plus 2 seconds (an outbound

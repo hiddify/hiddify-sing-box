@@ -1,0 +1,142 @@
+package monitoring
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/adapter/htest"
+	"github.com/sagernet/sing-box/hiddify/ipinfo"
+	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common/json/badoption"
+	M "github.com/sagernet/sing/common/metadata"
+
+	"github.com/stretchr/testify/require"
+)
+
+// exitServer answers the URL test at once and the exit's IP lookup (/ip) when release is closed;
+// every other IP service it is asked as is unknown to it. lookups counts the /ip requests.
+func exitServer(t *testing.T, release <-chan struct{}, lookups *atomic.Int32) (*httptest.Server, func(context.Context, string, M.Socksaddr) (net.Conn, error)) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(3 * time.Millisecond) // a 0 ms delay would read as "not measured"
+		switch r.URL.Path {
+		case "/ip":
+			lookups.Add(1)
+			select {
+			case <-release:
+				w.Write([]byte(`{"ip":"203.0.113.7","country_code":"DE"}`))
+			case <-r.Context().Done():
+			}
+		case "/generate_204":
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+	var dialer net.Dialer
+	return server, func(ctx context.Context, network string, _ M.Socksaddr) (net.Conn, error) {
+		return dialer.DialContext(ctx, network, server.Listener.Addr().String())
+	}
+}
+
+func exitOptions(server *httptest.Server) option.MonitoringOptions {
+	return option.MonitoringOptions{
+		Interval:       badoption.Duration(time.Hour),
+		Workers:        1,
+		URLs:           []string{server.URL + "/generate_204"},
+		IpInfoURL:      server.URL + "/ip",
+		URLTestTimeout: badoption.Duration(5 * time.Second),
+	}
+}
+
+// TestH_MonitoringIpLookupApartFromTheTest: the test of a proxy ends when its URL test answers;
+// the lookup of its exit's IP goes on apart from it, and its answer reaches the proxy's result
+// later. The lookup ran inside the test, so the test's worker and its result waited up to the
+// URL test's timeout again for it (hiddify-core #202).
+func TestH_MonitoringIpLookupApartFromTheTest(t *testing.T) {
+	release := make(chan struct{})
+	var lookups atomic.Int32
+	server, dial := exitServer(t, release, &lookups)
+	cache := &fakeCache{data: map[string]*adapter.SavedBinary{}}
+	out := &fakeLazy{fakeOutbound: fakeOutbound{tag: "node", dial: dial}}
+	m := newTestMonitor(t, cache, exitOptions(server), out)
+	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
+
+	start := time.Now()
+	his, err := m.tester(context.Background(), "node", nil, false, false)
+	require.NoError(t, err)
+	require.Less(t, time.Since(start), 2*time.Second, "the test waited for the IP lookup")
+	require.Less(t, his.Delay, TimeoutDelay)
+	require.Nil(t, his.IpInfo, "the result does not wait for the lookup")
+	require.EqualValues(t, 1, out.held.Load(), "the lookup holds the lazy outbound in the test's place")
+	require.EqualValues(t, 1, out.peak.Load(), "one hold, handed over from the test to the lookup")
+
+	// tests that answer while it runs start no second lookup
+	for i := 0; i < 2; i++ {
+		_, err = m.tester(context.Background(), "node", nil, false, false)
+		require.NoError(t, err)
+	}
+	require.Eventually(t, func() bool { return lookups.Load() >= 1 }, 2*time.Second, 5*time.Millisecond)
+
+	close(release)
+	require.Eventually(t, func() bool {
+		his := m.getUrlTest("node")
+		return his.IpInfo != nil && his.IpInfo.CountryCode == "DE" && !his.IpInfoFromCache
+	}, 5*time.Second, 10*time.Millisecond, "the IP never reached the proxy's result")
+	require.Eventually(t, func() bool { return out.held.Load() == 0 }, 2*time.Second, 5*time.Millisecond, "the lookup let it go")
+	require.EqualValues(t, 1, lookups.Load(), "one lookup per proxy at a time")
+	require.Eventually(t, func() bool {
+		return cache.LoadBinary("outbound_monitoring_history") != nil
+	}, 2*time.Second, 5*time.Millisecond, "the IP learned after the test is saved to the cache")
+	stored := m.history.LoadURLTestHistory("node")
+	require.NotNil(t, stored)
+	require.NotNil(t, stored.IpInfo, "the history storage has the IP too")
+
+	// known in this run: not looked up again
+	_, err = m.tester(context.Background(), "node", nil, false, false)
+	require.NoError(t, err)
+	time.Sleep(100 * time.Millisecond)
+	require.EqualValues(t, 1, lookups.Load(), "a proxy whose IP is known was looked up again")
+	require.EqualValues(t, 0, out.held.Load(), "the test let it go: no lookup took its hold")
+}
+
+// TestH_MonitoringFailedTestStartsNoIpLookup: only a proxy that answered is looked up.
+func TestH_MonitoringFailedTestStartsNoIpLookup(t *testing.T) {
+	release := make(chan struct{})
+	close(release)
+	var lookups atomic.Int32
+	server, _ := exitServer(t, release, &lookups)
+	out := &fakeOutbound{tag: "node", dial: func(context.Context, string, M.Socksaddr) (net.Conn, error) {
+		return nil, context.DeadlineExceeded
+	}}
+	m := newTestMonitor(t, nil, exitOptions(server), out)
+	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
+	his, err := m.tester(context.Background(), "node", nil, false, false)
+	require.Error(t, err)
+	require.Equal(t, TimeoutDelay, his.Delay)
+	time.Sleep(100 * time.Millisecond)
+	require.Zero(t, lookups.Load())
+	_, looking := m.ipLookingUp.Load(out)
+	require.False(t, looking)
+}
+
+// TestH_MonitoringLateIpOfAReplacedOutboundDropped: a lookup that answers after a hot reload
+// replaced its outbound tells of the old one's exit, and is not written to the new one.
+func TestH_MonitoringLateIpOfAReplacedOutboundDropped(t *testing.T) {
+	old := &fakeOutbound{tag: "node"}
+	m := newTestMonitor(t, nil, option.MonitoringOptions{Interval: badoption.Duration(time.Hour)}, old)
+	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
+	previous := &outboundState{outbound: &fakeOutbound{tag: "node"}}
+	m.recordExitIpInfo("node", previous, &ipinfo.IpInfo{IP: "198.51.100.9", CountryCode: "FR"})
+	require.Nil(t, m.getUrlTest("node").IpInfo, "the answer of a replaced outbound was written to the new one")
+
+	m.recordExitIpInfo("node", m.reg().outbounds["node"], &ipinfo.IpInfo{IP: "203.0.113.7", CountryCode: "DE"})
+	require.Equal(t, "DE", m.getUrlTest("node").IpInfo.CountryCode)
+}

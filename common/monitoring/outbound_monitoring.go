@@ -86,6 +86,8 @@ type OutboundMonitoring struct {
 	quality          atomic.Pointer[quality]   // H: what is measured beyond the URL test (jitter, transfer check); a hot reload sets it, see h_schedule.go
 	ipv6Declared     map[string]bool           // H: option.MonitoringOptions.IPv6Declared
 	serverIPs        serverIpInfos             // H: the IP info of the servers looked up in this run, see h_server_ipinfo.go
+	ipLookups        chan struct{}             // H: a slot per running exit IP lookup, see h_exit_ipinfo.go
+	ipLookingUp      sync.Map                  // H: the outbounds (adapter.Outbound) whose exit IP lookup runs, see h_exit_ipinfo.go
 	currentLinkIndex atomic.Uint32
 	access           sync.Mutex
 	idleTimeout      atomic.Int64 // H: a time.Duration, see idle(); a hot reload sets it
@@ -349,6 +351,7 @@ func NewOutboundMonitoring(ctx context.Context, logger log.ContextLogger, option
 		onDemand:       onDemand, //H
 
 		normalQueue: make(chan *testTask, 10000),
+		ipLookups:   make(chan struct{}, ipLookupSlots), //H: see h_exit_ipinfo.go
 	}
 	m.registry.Store(newMonitoringRegistry())
 	m.storeSchedule(options)                                     //H: interval, idle timeout, jitter
@@ -730,9 +733,10 @@ func (m *OutboundMonitoring) executeTask(task *testTask) {
 
 }
 
-// tester runs the URL test and, when it answers, the IP lookup. The delay goes to interim as
-// soon as the URL test answers, before the lookup, which can take as long again. worked says
-// whether the outbound has a working result of this run, see stagedURLTest. //H
+// tester runs the URL test. The delay goes to interim as soon as the URL test answers. The IP
+// lookup of an outbound that answered runs apart from the test (learnIpInfo): neither the result
+// nor the test's worker waits for it. worked says whether the outbound has a working result of
+// this run, see stagedURLTest. //H
 func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim func(adapter.URLTestHistory, bool), staged bool, worked bool) (adapter.URLTestHistory, error) {
 	out, ok := m.reg().outbounds[tag]
 	if !ok {
@@ -740,7 +744,7 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim 
 	}
 
 	release := adapter.AcquireOutbound(out.outbound) //H: a lazy outbound stays over the test's connections
-	defer release()                                  //H
+	defer func() { release() }()                     //H: unless handed to the IP lookup, see learnIpInfo
 	idx := m.currentLinkIndex.Load()
 	factor := m.timeoutFactor(out.outbound) //H
 	if m.testsByConnection(out) {           //H: only a detour, to a fixed target; see testsByConnection
@@ -783,29 +787,14 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim 
 	if m.verifyIPv6 && m.ipv6Due(tag, known) { //H: once per run, again once a "no IPv6" is forgotten
 		his.IPv6 = m.verifyIPv6Of(parent, out, m.urls[idx]) //H
 	} //H
-	if known.IpInfo == nil || known.IpInfoFromCache { //H: until looked up in this run
-
-		ctx, cancel2 := context.WithTimeout(parent, factor*m.urlTestTimeout) //H
-		defer cancel2()
-
-		newip, t, err := ipinfo.GetIpInfo(m.logger, ctx, out.outbound, m.ipInfoURL)
-		if err == nil {
-			his.IpInfo = mergeIpInfo(known.IpInfo, newip)
-			if t < his.Delay {
-				his.Delay = t
-			}
-		}
-	}
-	m.learnServerIpInfo(tag, out, his.IpInfo) //H: the entry, after the test, see h_server_ipinfo.go
-	if m.measures().jitter {                  //H
+	if m.measures().jitter { //H
 		his.Jitter = m.measureJitterOf(parent, out, m.urls[idx], known.Jitter) //H
 		m.logger.Info("MONITORING jitter ", tag, ": ", his.Jitter, " ms")      //H
 	} //H
-	if his.IpInfo != nil {
-		m.logger.Info("MONITORING result ", tag, ": ", his.Delay, " ms, IP ", fmt.Sprint(his.IpInfo)) //H
-	} else {
-		m.logger.Info("MONITORING result ", tag, ": ", his.Delay, " ms, IP unknown") //H
-	}
+	// H: the lookup goes on apart from the test, holding the outbound in the test's place; see h_exit_ipinfo.go
+	m.learnIpInfo(tag, out, known.IpInfo == nil || known.IpInfoFromCache, release) //H
+	release = func() {}                                                            //H
+	m.logger.Info("MONITORING result ", tag, ": ", his.Delay, " ms")               //H
 	return his, nil
 }
 
