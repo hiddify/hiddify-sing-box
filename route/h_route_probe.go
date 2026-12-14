@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/sagernet/sing-box/adapter"
+	C "github.com/sagernet/sing-box/constant"
 	R "github.com/sagernet/sing-box/route/rule"
 	"github.com/sagernet/sing/common/buf"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -54,7 +55,13 @@ func (r *Router) ProbeRoute(ctx context.Context, metadata adapter.InboundContext
 				return probe
 			}
 		case *R.RuleActionReject:
-			probe.Err = action.Error(ctx)
+			// not action.Error: it counts toward the flood limit that makes the rule drop real
+			// connections, and gives nil for reply, which still rejects (TCP cannot take it)
+			cause := R.ErrReset
+			if action.Method == C.RuleActionRejectMethodDrop {
+				cause = R.ErrDrop
+			}
+			probe.Err = &R.RejectedError{Cause: cause}
 			return probe
 		case *R.RuleActionHijackDNS:
 			return probe
