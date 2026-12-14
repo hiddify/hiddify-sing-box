@@ -2209,9 +2209,7 @@ func (s *StartedService) WriteMessage(level log.Level, message string) {
 	s.logLines.push(item)
 	s.logAccess.Unlock()
 	s.logSubscriber.Emit(item)
-	if s.debug {
-		s.handler.WriteDebugMessage(message)
-	}
+	s.writeToHandler(level, message) //H: every level, with its level, when the handler takes it
 }
 
 func (s *StartedService) SavedLog() []*log.Entry {

@@ -222,7 +222,13 @@ func hVerifyIPv6WithoutTestHostIPv6(t *testing.T, dns *hFakeDNS) {
 	if err != nil {
 		t.Skip("no IPv6 loopback: ", err)
 	}
+	// the URL test needs a 2xx; the IPv6 fallback (1.1.1.1 over IPv6) answers a redirect, which
+	// the IPv6 check accepts as an answer
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/generate_204" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		w.WriteHeader(http.StatusMovedPermanently)
 	}))
 	server.Listener = listener

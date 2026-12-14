@@ -204,6 +204,13 @@ do about it. Items marked **Required** break or misbehave until they are handled
   (`HotReloadResult.LogLevel`): Report a problem's verbose level, its end, or a level picked on
   the logs page no longer restart the core and the VPN. The rest of `log` (output, timestamp,
   disabled) still needs a restart.
+- **Log lines with their level, at every level.** A `daemon.PlatformHandler` that also has
+  `WriteMessage(level log.Level, message string)` (`daemon.LevelMessageWriter`) gets every line
+  of the log, at every level and outside debug mode too, with its level; a handler without it
+  gets them as before, only in debug mode through `WriteDebugMessage`. The handler filters them by
+  level itself. A line logged with `log.ContextWithoutPlatformWriters(ctx)` goes to the file and
+  the console but not to the platform: for the platform's own lines, which it already shows.
+  hiddify-core sends these lines to the app as `LogType.SINGBOX` (hiddify-app#2732).
 - **The monitoring's interval, idle timeout and jitter measuring are hot reloaded.** A config
   that changes `experimental.monitoring.interval`, `idle_timeout` or `measure_jitter` hot reloads
   (`HotReloadResult.MonitoringSchedule`), set on the running monitoring
@@ -581,7 +588,8 @@ do about it. Items marked **Required** break or misbehave until they are handled
   cheap (VLESS, VMess, Trojan, Shadowsocks, SOCKS, HTTP, Hysteria, Hysteria2, TUIC, AnyTLS,
   ShadowTLS, SSH, Naive, Mieru, Snell, TrustTunnel, Sudoku); endpoints (WireGuard, AmneziaWG,
   WARP), Psiphon, Tor and the DNS tunnels run for the whole run, whatever `keep-top` says. The
-  app does not send `keep-top-batch` yet; the core's default is 10. Changing `keep-top`,
+  app does not send `keep-top-batch` yet; the core's default is 10. `keep-top-first-found` (the
+  user's switch) sets `keep_top.first_found`. Changing `keep-top`,
   `keep-top-batch`, `keep-top-quick` or `keep-top-countries` while connected needs only the hot
   reload the app already asks for after a settings change: it changes no outbound, so the core
   is not restarted and no connection is cut. Fewer to keep takes effect at once, by the pings
@@ -665,6 +673,22 @@ do about it. Items marked **Required** break or misbehave until they are handled
   serves a client that uses the data channel past the router. See "Known limitations" in the
   [call tunnel page](features/protocols/call.en.md).
 - Not tested end to end in Hiddify.
+
+## Real Delay in hiddify-app
+
+- **Behaviour change — URL tests accept only a 2xx answer.** URL tests (Real Delay, monitoring,
+  urltest and balancer groups) now send HTTP GET instead of HEAD and count a proxy as working only
+  when the test URL answers with a 2xx status. A redirect (it is not followed), 4xx or 5xx now
+  fails the test, where upstream sing-box accepts any HTTP answer. The default URLs
+  (`generate_204`, `cp.cloudflare.com`) answer 204 and are not affected. A user's custom test URL
+  that answers with a redirect, such as `http://1.1.1.1` (301), now shows every server as failed:
+  the app should use a URL that answers 2xx (best a `generate_204`-style 204), and may say so where
+  the user enters the test URL. No gRPC or Flutter change is needed.
+- In Unified Delay both requests are checked. The warm-up body is read up to 64 KiB so the measured
+  request reuses the connection; with a larger body the connection cannot be reused, so the first
+  request's delay is reported and no second request is sent.
+- A successful probe under 1 ms is reported as 1 ms; 0 still means pending or failed.
+- The IPv6 check of `verify_ipv6` is not changed: it still accepts any HTTP answer.
 
 ## Deferred, needs the app
 

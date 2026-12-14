@@ -81,7 +81,10 @@ It does not. It only decides which outbounds exist and which are used.
   at some time come first. The pings of the last run are in the cache file, so the next run
   starts with the fastest of this one.
 - With `quick`, the pick ends once the outbounds still to test were slower at their last test
-  (in the last 24 hours) than the ones found. Otherwise it ends when all were tested.
+  (in the last 24 hours) than the ones found. With `first_found`, it ends as soon as `count`
+  answer, without testing the others: for a large profile of which few work, at the cost of
+  not keeping the fastest at first; `refresh` then looks at the others and a faster one takes a
+  place. Otherwise it ends when all were tested.
 - The outbound selected in a selector, and the ones listed in `pinned`, are always used,
   whatever their ping, beside the `count` fastest. Selecting or pinning one that
   rests takes it out of rest and tests it.
@@ -165,6 +168,7 @@ Outbound field:
 | `countries` | list of strings | | Keep only outbounds whose exit is in one of these countries (two-letter codes), by the IP lookup of the test, or by the flag in the tag before it. |
 | `batch` | int | `10` | How many outbounds are tested at a time, beside the best so far. Below `0`: all at once. |
 | `quick` | bool | `false` | End the pick once the outbounds still to test were slower at their last test than the ones found. |
+| `first_found` | bool | `false` | End the pick as soon as `count` of the outbounds tested in it answer, without testing the others. A `refresh` pick is not ended by it. No effect with `answering` or `count` `0`. |
 | `pinned` | list of strings | | Tags of lazy outbounds that are always in use beside the `count` fastest, whatever their ping, like the one selected in a selector. |
 | `groups` | list of objects | | Groups that each keep their fastest in use too: `outbounds`, the tags of the group, and `count`, how many of its lazy ones to keep (`1` when `0`). |
 | `refresh` | duration | `1h` | With every place taken, how often a pick looks at the ones at rest again, and with `quick` how old an answer may be before it is tested again. Below `0`: never. |

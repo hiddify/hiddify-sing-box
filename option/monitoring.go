@@ -98,6 +98,11 @@ type KeepTopOptions struct {
 	// Quick ends the pick once the outbounds still to test were slower at their last test than
 	// the ones found, instead of testing all of them.
 	Quick bool `json:"quick,omitempty"`
+	// FirstFound ends a pick once count of the outbounds tested in it answer, without testing
+	// the others; they are tested in the same order, the fastest of the last pings first. For a
+	// large profile of which few work. A refresh pick still looks at the ones at rest, and a
+	// faster one takes the place of the slowest kept. No effect with answering, nor count 0.
+	FirstFound bool `json:"first_found,omitempty"`
 	// Pinned are the tags of lazy outbounds that are always in use, whatever their ping, as the
 	// one a selector has selected is, beside the count fastest.
 	Pinned badoption.Listable[string] `json:"pinned,omitempty"`

@@ -121,6 +121,8 @@ type topPlanInput struct {
 	fill      bool                // the pick ends once count answer (h_keep_top_refill.go)
 	retry     time.Duration       // a refresh pick: a result older than this, of one that answered, is tested again (topPing.hint)
 	now       time.Time
+	// firstFound: the pick ends once count answer, as with fill (keep_top.first_found)
+	firstFound bool
 }
 
 // topPlan is a stage of a pick, or its end.
@@ -138,7 +140,8 @@ type topPlan struct {
 
 // planKeepTop decides what to use next in a pick: the count fastest of the outbounds tested in
 // it, and the next batch of the others in testOrder. It is final once no other is left, or, with
-// quick, once the ones left were slower the last time (pickTopEarly).
+// quick, once the ones left were slower the last time (pickTopEarly), or, with fill or
+// firstFound, once count answered.
 func planKeepTop(in topPlanInput) topPlan {
 	known := make(map[string]*topPing, len(in.tags))
 	var best, left []string
@@ -183,7 +186,7 @@ func planKeepTop(in topPlanInput) topPlan {
 		return plan
 	case len(left) == 0:
 		plan.final = true
-	case in.fill && len(best) >= in.count && in.count > 0:
+	case (in.fill || in.firstFound) && len(best) >= in.count && in.count > 0:
 		plan.final, plan.early = true, true
 	case in.quick && len(best) >= in.count && in.count > 0:
 		delays := make(map[string]int32, len(best)+len(left))
