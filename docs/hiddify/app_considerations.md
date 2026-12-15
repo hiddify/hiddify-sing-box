@@ -589,7 +589,8 @@ do about it. Items marked **Required** break or misbehave until they are handled
   ShadowTLS, SSH, Naive, Mieru, Snell, TrustTunnel, Sudoku); endpoints (WireGuard, AmneziaWG,
   WARP), Psiphon, Tor and the DNS tunnels run for the whole run, whatever `keep-top` says. The
   app does not send `keep-top-batch` yet; the core's default is 10. `keep-top-first-found` (the
-  user's switch) sets `keep_top.first_found`. Changing `keep-top`,
+  user's switch) sets `keep_top.first_found`, and hiddify-core sets `first_found_count` to
+  max(2 × count, min(20, 4 × count)) so the pick keeps the fastest of more than count working. Changing `keep-top`,
   `keep-top-batch`, `keep-top-quick` or `keep-top-countries` while connected needs only the hot
   reload the app already asks for after a settings change: it changes no outbound, so the core
   is not restarted and no connection is cut. Fewer to keep takes effect at once, by the pings

@@ -791,7 +791,7 @@ func (m *OutboundMonitoring) keepTopStepLocked(order topOrder) {
 		tags: tags, pings: k.pings, pick: k.pick, count: count, batch: options.Batch, countries: countries,
 		quick: options.Quick, pinned: pinned, loading: loading, now: now, fill: k.fill,
 		// not a refresh: it looks for ones faster than the kept, which answer already
-		firstFound: options.FirstFound && !k.refreshing,
+		firstFound: options.FirstFound && !k.refreshing, firstFoundCount: options.FirstFoundCount,
 	}
 	if k.refreshing {
 		input.retry = keepTopRefresh(options)
@@ -860,7 +860,7 @@ func (m *OutboundMonitoring) keepTopStepLocked(order topOrder) {
 		case plan.early && k.fill:
 			how = "the free places are filled: keeping "
 		case plan.early && input.firstFound:
-			how = "enough of them answered (first_found): keeping "
+			how = fmt.Sprint(input.firstFoundTarget(), " of them answered (first_found), the fastest kept: keeping ")
 		case plan.early:
 			how = "the rest were slower by their last pings: keeping "
 		}

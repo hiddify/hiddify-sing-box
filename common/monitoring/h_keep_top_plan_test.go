@@ -359,3 +359,28 @@ func TestH_KeepTopPlanFirstFound(t *testing.T) {
 	require.Equal(t, []string{"p025"}, pick)
 	require.Equal(t, 4, stages)
 }
+
+// with keep_top.first_found_count, the pick waits for that many to answer and keeps the count
+// fastest of them, not the first count that answered
+func TestH_KeepTopPlanFirstFoundCount(t *testing.T) {
+	// every third answers, and a later one is faster: p000 500 ms ... p099 401 ms
+	w := newWorld(100, func(i int) int32 {
+		if i%3 != 0 {
+			return timeoutPing
+		}
+		return int32(500 - i)
+	})
+	pick, stages := runPick(t, w, topPlanInput{pick: 1, count: 5, batch: 10, firstFound: true, firstFoundCount: 20})
+	// twenty answer within p000..p057: six stages of ten, then the pick
+	require.Equal(t, []string{"p057", "p054", "p051", "p048", "p045"}, pick, "the fastest five of the twenty")
+	require.Equal(t, 7, stages)
+
+	// below count it is count, as without it
+	pick, stages = runPick(t, w, topPlanInput{pick: 2, count: 5, batch: 10, firstFound: true, firstFoundCount: 2})
+	require.Equal(t, []string{"p018", "p015", "p012", "p009", "p006"}, pick)
+	require.Equal(t, 3, stages)
+
+	// fewer than first_found_count answer: every proxy is tested, and the count fastest kept
+	pick, _ = runPick(t, w, topPlanInput{pick: 3, count: 5, batch: 10, firstFound: true, firstFoundCount: 50})
+	require.Equal(t, []string{"p099", "p096", "p093", "p090", "p087"}, pick)
+}

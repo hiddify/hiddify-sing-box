@@ -103,6 +103,10 @@ type KeepTopOptions struct {
 	// large profile of which few work. A refresh pick still looks at the ones at rest, and a
 	// faster one takes the place of the slowest kept. No effect with answering, nor count 0.
 	FirstFound bool `json:"first_found,omitempty"`
+	// FirstFoundCount is how many must answer before first_found ends a pick; the count fastest
+	// of them are kept. More than count gives the pick a choice among those that work, instead of
+	// keeping the first count that answer, fast or not. count when below it (or 0).
+	FirstFoundCount int `json:"first_found_count,omitempty"`
 	// Pinned are the tags of lazy outbounds that are always in use, whatever their ping, as the
 	// one a selector has selected is, beside the count fastest.
 	Pinned badoption.Listable[string] `json:"pinned,omitempty"`

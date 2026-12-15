@@ -12485,6 +12485,9 @@
         "first_found": {
           "type": "boolean"
         },
+        "first_found_count": {
+          "type": "integer"
+        },
         "pinned": {
           "anyOf": [
             {

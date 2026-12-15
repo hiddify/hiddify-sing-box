@@ -121,8 +121,16 @@ type topPlanInput struct {
 	fill      bool                // the pick ends once count answer (h_keep_top_refill.go)
 	retry     time.Duration       // a refresh pick: a result older than this, of one that answered, is tested again (topPing.hint)
 	now       time.Time
-	// firstFound: the pick ends once count answer, as with fill (keep_top.first_found)
+	// firstFound: the pick ends once firstFoundCount answer, at least count (keep_top.first_found)
 	firstFound bool
+	// firstFoundCount: keep_top.first_found_count; count when below it
+	firstFoundCount int
+}
+
+// firstFoundTarget is how many must answer before firstFound ends the pick: firstFoundCount, but
+// never fewer than count.
+func (in topPlanInput) firstFoundTarget() int {
+	return max(in.count, in.firstFoundCount)
 }
 
 // topPlan is a stage of a pick, or its end.
@@ -140,8 +148,8 @@ type topPlan struct {
 
 // planKeepTop decides what to use next in a pick: the count fastest of the outbounds tested in
 // it, and the next batch of the others in testOrder. It is final once no other is left, or, with
-// quick, once the ones left were slower the last time (pickTopEarly), or, with fill or
-// firstFound, once count answered.
+// quick, once the ones left were slower the last time (pickTopEarly), or, with fill, once count
+// answered, or, with firstFound, once firstFoundTarget answered.
 func planKeepTop(in topPlanInput) topPlan {
 	known := make(map[string]*topPing, len(in.tags))
 	var best, left []string
@@ -169,6 +177,9 @@ func planKeepTop(in topPlanInput) topPlan {
 	sort.SliceStable(best, func(i, j int) bool {
 		return known[best[i]].Delay < known[best[j]].Delay
 	})
+	// how many answered in this pick, before only the count fastest are kept: first_found may wait
+	// for more than count
+	answered := len(best)
 	if in.count > 0 && len(best) > in.count {
 		best = best[:in.count]
 	}
@@ -186,7 +197,9 @@ func planKeepTop(in topPlanInput) topPlan {
 		return plan
 	case len(left) == 0:
 		plan.final = true
-	case (in.fill || in.firstFound) && len(best) >= in.count && in.count > 0:
+	case in.fill && len(best) >= in.count && in.count > 0:
+		plan.final, plan.early = true, true
+	case in.firstFound && answered >= in.firstFoundTarget() && in.count > 0:
 		plan.final, plan.early = true, true
 	case in.quick && len(best) >= in.count && in.count > 0:
 		delays := make(map[string]int32, len(best)+len(left))
