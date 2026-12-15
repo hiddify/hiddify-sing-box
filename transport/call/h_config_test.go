@@ -11,10 +11,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// an unknown wbstream mode is refused instead of never connecting
-func TestH_ConnectWBStreamMode(t *testing.T) {
-	_, err := Connect(context.Background(), Config{Platform: "wbstream", Mode: "audio", Role: RoleJoiner, JoinLink: "x"})
-	require.ErrorContains(t, err, "unknown wbstream mode")
+// an unknown wbstream/soroush/bale mode is refused instead of never connecting
+func TestH_ConnectModeValidation(t *testing.T) {
+	for _, platform := range []string{"wbstream", "soroush", "bale"} {
+		_, err := Connect(context.Background(), Config{Platform: platform, Mode: "audio", Role: RoleJoiner, JoinLink: "x"})
+		require.ErrorContains(t, err, "unknown "+platform+" mode")
+	}
+}
+
+// Bale joins meet links as a guest with no session at all; soroush still needs one.
+func TestH_ConnectMissingSession(t *testing.T) {
+	_, err := Connect(context.Background(), Config{Platform: "soroush", Role: RoleJoiner, JoinLink: "room123"})
+	require.ErrorContains(t, err, "missing session")
 }
 
 // A creator is not connected without both handlers: its bridges refuse what they have no

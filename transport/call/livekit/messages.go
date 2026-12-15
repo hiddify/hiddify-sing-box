@@ -63,8 +63,9 @@ const (
 	pingFieldTimestamp = 1
 	pingFieldRTT       = 2
 
-	dataPacketFieldKind = 1
-	dataPacketFieldUser = 2
+	dataPacketFieldKind                = 1
+	dataPacketFieldUser                = 2
+	dataPacketFieldParticipantIdentity = 4 // Hiddify: the web SDK stamps the sender's identity
 
 	userPacketFieldPayload = 2
 
@@ -221,9 +222,18 @@ func DecodeLeaveRequest(data []byte) LeaveInfo {
 }
 
 func EncodeDataPacketUser(payload []byte, kind int) []byte {
+	return EncodeDataPacketUserFrom(payload, kind, "")
+}
+
+// EncodeDataPacketUserFrom also stamps the sender's identity, like the LiveKit
+// web SDK does; the Bale SFU drops user packets without it. (Hiddify)
+func EncodeDataPacketUserFrom(payload []byte, kind int, identity string) []byte {
 	w := pbWriter{}
 	if kind != 0 {
 		w.int32(dataPacketFieldKind, int32(kind))
+	}
+	if identity != "" {
+		w.string(dataPacketFieldParticipantIdentity, identity)
 	}
 	w.message(dataPacketFieldUser, encUserPacket(payload))
 	return w.buf
