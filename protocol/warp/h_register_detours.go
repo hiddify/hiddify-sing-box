@@ -13,6 +13,7 @@ import (
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/common/monitoring"
 	tf "github.com/sagernet/sing-box/common/tlsfragment"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
@@ -62,7 +63,12 @@ func (d sniFragmentDialer) DialContext(ctx context.Context, network string, dest
 	if err != nil || N.NetworkName(network) != N.NetworkTCP {
 		return conn, err
 	}
-	return tf.NewConn(conn, d.ctx, true, true, sniFragmentFallbackDelay), nil
+	fragmentConn, err := tf.NewConn(conn, d.ctx, C.TLSFragmentRecord, sniFragmentFallbackDelay) //H: records, the method that keeps the old record cut (upstream has one method now)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return fragmentConn, nil
 }
 
 // withWARPAPI calls register with each way to the WARP API until one works: first

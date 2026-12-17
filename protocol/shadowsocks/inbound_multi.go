@@ -140,7 +140,7 @@ func (h *MultiInbound) UpdateUsers(users []string, uPSKs []string) error {
 //nolint:staticcheck
 func (h *MultiInbound) NewConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
 	h.obfs.serve(ctx, conn, metadata, onClose, h, h.router, h.logger, func(ctx context.Context, conn net.Conn) error {
-		return h.service.NewConnection(ctx, conn, adapter.UpstreamMetadata(metadata))
+		return h.service.NewConnection(adapter.WithContext(ctx, &metadata), conn, adapter.UpstreamMetadata(metadata))
 	})
 }
 
@@ -154,6 +154,7 @@ func (h *MultiInbound) NewPacket(buffer *buf.Buffer, source M.Socksaddr) {
 
 func (h *MultiInbound) newConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext) error {
 	markAuthenticated(ctx) //H
+	metadata.User = adapter.ContextFrom(ctx).User
 	user, loaded := auth.UserFromContext[multiUser](ctx)
 	if !loaded {
 		return os.ErrInvalid

@@ -52,7 +52,7 @@ func hIPv6FallbackApplies(metadata *adapter.InboundContext) bool {
 	return metadata.Network == N.NetworkTCP &&
 		metadata.Destination.IsIPv6() &&
 		len(metadata.DestinationAddresses) == 0 &&
-		!metadata.TLSFragment && !metadata.TLSRecordFragment && metadata.TLSSpoof == ""
+		metadata.TLSFragment == "" && metadata.TLSSpoof == ""
 }
 
 // hSetIPv6Fallback turns the carry-over on in the connection manager, where every connection

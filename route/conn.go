@@ -152,6 +152,17 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
 		return
 	}
 	m.hObserveDial(this, &metadata, nil) //H
+	if metadata.TLSFragment != "" {
+		fragmentConn, fragmentErr := tf.NewConn(remoteConn, ctx, metadata.TLSFragment, metadata.TLSFragmentFallbackDelay)
+		if fragmentErr != nil {
+			fragmentErr = E.Cause(fragmentErr, "tls_fragment setup")
+			remoteConn.Close()
+			N.CloseOnHandshakeFailure(conn, onClose, fragmentErr)
+			m.logger.ErrorContext(ctx, fragmentErr)
+			return
+		}
+		remoteConn = fragmentConn
+	}
 	err = N.ReportConnHandshakeSuccess(conn, remoteConn)
 	if err != nil {
 		err = E.Cause(err, "report handshake success")
@@ -160,7 +171,7 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
 		m.logger.ErrorContext(ctx, err)
 		return
 	}
-	if !metadata.TLSFragment && !metadata.TLSRecordFragment && metadata.TLSSpoof == "" {
+	if metadata.TLSFragment == "" && metadata.TLSSpoof == "" {
 		var spliced bool
 		spliced, err = m.spliceConnection(ctx, conn, remoteConn, onClose)
 		if err != nil {
@@ -172,9 +183,6 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
 		if spliced {
 			return
 		}
-	}
-	if metadata.TLSFragment || metadata.TLSRecordFragment {
-		remoteConn = tf.NewConn(remoteConn, ctx, metadata.TLSFragment, metadata.TLSRecordFragment, metadata.TLSFragmentFallbackDelay)
 	}
 	if metadata.TLSSpoof != "" {
 		spoofConn, spoofErr := tlsspoof.NewConn(remoteConn, metadata.TLSSpoofMethod, metadata.TLSSpoof)

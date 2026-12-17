@@ -2,11 +2,8 @@ package libbox
 
 import (
 	"archive/zip"
-	"bufio"
 	"bytes"
-	"compress/gzip"
 	"context"
-	"encoding/binary"
 	"io"
 	"os"
 	"path/filepath"
@@ -19,117 +16,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
-
-func TestH_ErrorMessageRoundTrip(t *testing.T) {
-	t.Parallel()
-	for _, text := range []string{"", "boom", strings.Repeat("x", 300), "unicode: مثال"} {
-		encoded := (&ErrorMessage{Message: text}).Encode()
-		require.Equal(t, byte(MessageTypeError), encoded[0])
-		decoded, err := DecodeErrorMessage(encoded)
-		require.NoError(t, err)
-		require.Equal(t, text, decoded.Message)
-
-		legacy, err := readString(bytes.NewReader(encoded[1:]))
-		require.NoError(t, err)
-		require.Equal(t, text, legacy)
-		var legacyBuffer bytes.Buffer
-		legacyBuffer.WriteByte(MessageTypeError)
-		writeString(&legacyBuffer, text)
-		require.Equal(t, legacyBuffer.Bytes(), encoded)
-	}
-	_, err := DecodeErrorMessage(nil)
-	require.Error(t, err)
-	_, err = DecodeErrorMessage([]byte{MessageTypeProfileList, 0})
-	require.ErrorContains(t, err, "invalid message")
-	_, err = DecodeErrorMessage([]byte{MessageTypeError, 10, 'a'})
-	require.Error(t, err)
-}
-
-func TestH_ProfileListRoundTrip(t *testing.T) {
-	t.Parallel()
-	encoder := &ProfileEncoder{}
-	profiles := []ProfilePreview{
-		{ProfileID: 1, Name: "local", Type: ProfileTypeLocal},
-		{ProfileID: -7, Name: "", Type: ProfileTypeiCloud},
-		{ProfileID: 1 << 40, Name: strings.Repeat("r", 200), Type: ProfileTypeRemote},
-	}
-	for i := range profiles {
-		encoder.Append(&profiles[i])
-	}
-	encoded := encoder.Encode()
-	var decoder ProfileDecoder
-	require.NoError(t, decoder.Decode(encoded))
-	iterator := decoder.Iterator()
-	var decoded []ProfilePreview
-	for iterator.HasNext() {
-		decoded = append(decoded, *iterator.Next())
-	}
-	require.Equal(t, profiles, decoded)
-
-	require.Error(t, (&ProfileDecoder{}).Decode([]byte{MessageTypeError}))
-	require.Error(t, (&ProfileDecoder{}).Decode(encoded[:len(encoded)-2]))
-	require.NoError(t, (&ProfileDecoder{}).Decode((&ProfileEncoder{}).Encode()))
-}
-
-func TestH_ProfileContentRoundTrip(t *testing.T) {
-	t.Parallel()
-	cases := []ProfileContent{
-		{Name: "local", Type: ProfileTypeLocal, Config: `{"log":{}}`},
-		{Name: "cloud", Type: ProfileTypeiCloud, Config: "{}", RemotePath: "/icloud/p.json"},
-		{Name: "remote", Type: ProfileTypeRemote, Config: "{}", RemotePath: "https://example.com/sub", AutoUpdate: true, AutoUpdateInterval: 60, LastUpdated: 1700000000},
-	}
-	for _, content := range cases {
-		decoded, err := DecodeProfileContent(content.Encode())
-		require.NoError(t, err)
-		require.Equal(t, content, *decoded)
-	}
-	_, err := DecodeProfileContent([]byte{MessageTypeError})
-	require.ErrorContains(t, err, "invalid message")
-	_, err = DecodeProfileContent([]byte{MessageTypeProfileContent, 1, 'n', 'o', 't', 'g', 'z'})
-	require.Error(t, err)
-}
-
-func TestH_ProfileContentLegacyVersion0(t *testing.T) {
-	t.Parallel()
-	buffer := new(bytes.Buffer)
-	buffer.WriteByte(MessageTypeProfileContent)
-	buffer.WriteByte(0)
-	gWriter := gzip.NewWriter(buffer)
-	writer := bufio.NewWriter(gWriter)
-	writeStringBuffered(writer, "old")
-	_ = binary.Write(writer, binary.BigEndian, ProfileTypeiCloud)
-	writeStringBuffered(writer, "{}")
-	writeStringBuffered(writer, "/path")
-	_ = binary.Write(writer, binary.BigEndian, true)
-	_ = binary.Write(writer, binary.BigEndian, int64(42))
-	require.NoError(t, writer.Flush())
-	require.NoError(t, gWriter.Close())
-	decoded, err := DecodeProfileContent(buffer.Bytes())
-	require.NoError(t, err)
-	require.Equal(t, ProfileContent{Name: "old", Type: ProfileTypeiCloud, Config: "{}", RemotePath: "/path", AutoUpdate: true, LastUpdated: 42}, *decoded)
-}
-
-func TestH_ProfileContentRequestAndChunk(t *testing.T) {
-	t.Parallel()
-	request, err := DecodeProfileContentRequest((&ProfileContentRequest{ProfileID: 99}).Encode())
-	require.NoError(t, err)
-	require.Equal(t, int64(99), request.ProfileID)
-	_, err = DecodeProfileContentRequest([]byte{MessageTypeError})
-	require.Error(t, err)
-
-	chunk := EncodeChunkedMessage([]byte("hello"))
-	require.Equal(t, int32(5), DecodeLengthChunk(chunk[:2]))
-	require.Equal(t, "hello", string(chunk[2:]))
-}
-
-func hWriteTree(t *testing.T, root string, files map[string]string) {
-	t.Helper()
-	for name, content := range files {
-		path := filepath.Join(root, filepath.FromSlash(name))
-		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-		require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
-	}
-}
 
 func TestH_CreateZipArchive(t *testing.T) {
 	t.Parallel()
@@ -254,9 +140,15 @@ type hCertPlatform struct {
 	certificates []string
 }
 
-func (p *hCertPlatform) SystemCertificates() StringIterator {
-	if p.certificates == nil {
-		return nil
+func (p *hCertPlatform) SystemCertificates() []string {
+	return p.certificates
+}
+
+func hWriteTree(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
 	}
-	return newIterator(p.certificates)
 }

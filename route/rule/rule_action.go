@@ -38,7 +38,6 @@ func newRuleActionRouteOptions(options option.RawRouteOptionsActionOptions) (Rul
 		UDPTimeout:                time.Duration(options.UDPTimeout),
 		TLSFragment:               options.TLSFragment,
 		TLSFragmentFallbackDelay:  time.Duration(options.TLSFragmentFallbackDelay),
-		TLSRecordFragment:         options.TLSRecordFragment,
 		TLSSpoof:                  spoof,
 		TLSSpoofMethod:            spoofMethod,
 	}, nil
@@ -212,9 +211,8 @@ type RuleActionRouteOptions struct {
 	UDPDisableDomainUnmapping bool
 	UDPConnect                bool
 	UDPTimeout                time.Duration
-	TLSFragment               bool
+	TLSFragment               option.TLSFragment
 	TLSFragmentFallbackDelay  time.Duration
-	TLSRecordFragment         bool
 	TLSSpoof                  string
 	TLSSpoofMethod            tlsspoof.Method
 }
@@ -253,14 +251,11 @@ func (r *RuleActionRouteOptions) Descriptions() []string {
 	if r.UDPTimeout > 0 {
 		descriptions = append(descriptions, "udp-timeout")
 	}
-	if r.TLSFragment {
-		descriptions = append(descriptions, "tls-fragment")
+	if r.TLSFragment != "" {
+		descriptions = append(descriptions, "tls-fragment="+string(r.TLSFragment))
 	}
-	if r.TLSFragmentFallbackDelay > 0 {
+	if r.TLSFragment == C.TLSFragmentSegment && r.TLSFragmentFallbackDelay > 0 {
 		descriptions = append(descriptions, F.ToString("tls-fragment-fallback-delay=", r.TLSFragmentFallbackDelay.String()))
-	}
-	if r.TLSRecordFragment {
-		descriptions = append(descriptions, "tls-record-fragment")
 	}
 	if r.TLSSpoof != "" {
 		descriptions = append(descriptions, F.ToString("tls-spoof=", r.TLSSpoof))

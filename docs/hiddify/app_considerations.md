@@ -20,8 +20,8 @@ do about it. Items marked **Required** break or misbehave until they are handled
   `github.com/hiddify/sing-openvpn`, branch `main`) tells the `openvpn-server` endpoint which user
   owns each tunnel address, for per-user stats and `auth_user` rules. **Required:** hiddify-core's
   `go.mod` needs `replace github.com/sagernet/sing-openvpn => ./hiddify-sing-box/replace/sing-openvpn`,
-  like the other forks. An OpenVPN server's client is counted as its auth-user-pass user name, or
-  else its certificate's common name; a panel that gives users one shared client certificate sets
+  like the other forks. An OpenVPN server's client is counted as its auth-user-pass user name (upstream's `AuthenticatedUsername`;
+  the certificate common name fallback of earlier Hiddify builds is gone); a panel that gives users one shared client certificate sets
   `duplicate_cn`, or each new client replaces another's session.
 - **OpenVPN client status and untrusted certificates.** An `openvpn-client` endpoint whose client
   gave up (refused credentials with `auth-retry none`, an untrusted server certificate) now has the
@@ -695,6 +695,24 @@ do about it. Items marked **Required** break or misbehave until they are handled
 
 - **Android auto-redirect rework** (from reF1nd 74f12fb8) is not ported: it changes the gomobile
   `PlatformInterface`, so it needs matching changes in hiddify-app's Android code.
+
+## Upstream sync (sing-box 4047513)
+
+The fork now follows upstream `testing` at `4047513ce96b` (after beta.1). Upstream wins where both
+changed the same code; Hiddify fixes were kept on top. For hiddify-core and the app:
+
+- **SSTP.** New `sstp-client` / `sstp-server` endpoints; tag `with_sstp` is in `TAGS`. hiddify-core
+  needs it in `PROTOCOL_TAGS`. See [SSTP](features/protocols/sstp.en.md).
+- **TLS fragment is a string.** `tls_fragment` (route action and outbound TLS) is `segment`,
+  `disorder` or `record`, not a bool; `tls_record_fragment` is gone. A bool `true` in an old profile
+  has to become `"segment"`.
+- **libbox API.** `ConnectionOwner`, `WIFIState`, `PlatformUser`, `SetupOptions` and others are
+  value types; `StringIterator`, `Connections` and `ErrorMessage.Encode` are gone. The Hiddify
+  `PlatformInterface.SystemCertificates()` now returns `[]string`. Reports are not encrypted any more.
+- **Removed.** The OpenVPN certificate common name fallback for the peer user, and the `ccm` and
+  `ocm` services. The OpenVPN and OpenConnect adapters are one generic VPN adapter.
+- **Forks.** `sing`, `sing-vmess`, `sing-openvpn`, `wireguard-go` and `sing-tun` were merged with the
+  upstream versions pinned by `go.mod`. Push each fork branch before the submodule pointers.
 
 ## Repositories
 

@@ -106,7 +106,7 @@ func (h *RelayInbound) Start(stage adapter.StartStage, scope *adapter.Scope) err
 //nolint:staticcheck
 func (h *RelayInbound) NewConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
 	h.obfs.serve(ctx, conn, metadata, onClose, h, h.router, h.logger, func(ctx context.Context, conn net.Conn) error {
-		return h.service.NewConnection(ctx, conn, adapter.UpstreamMetadata(metadata))
+		return h.service.NewConnection(adapter.WithContext(ctx, &metadata), conn, adapter.UpstreamMetadata(metadata))
 	})
 }
 
@@ -120,6 +120,7 @@ func (h *RelayInbound) NewPacket(buffer *buf.Buffer, source M.Socksaddr) {
 
 func (h *RelayInbound) newConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext) error {
 	markAuthenticated(ctx)
+	metadata.User = adapter.ContextFrom(ctx).User
 	destinationIndex, loaded := auth.UserFromContext[int](ctx)
 	if !loaded {
 		return os.ErrInvalid

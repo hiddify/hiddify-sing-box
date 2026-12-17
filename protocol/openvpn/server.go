@@ -89,7 +89,6 @@ func NewServerEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		dnsRouter:      service.FromContext[adapter.DNSRouter](ctx),
 		localAddresses: options.Address,
 	}
-	serverEndpoint.peerUser = serverEndpoint.serverPeerUser //H
 	serverOptions, err := buildServerOptions(options)
 	if err != nil {
 		cancelLoop()
@@ -559,6 +558,10 @@ func buildServerTLSOptions(options option.OpenVPNInboundTLSOptions) (ovpn.Server
 }
 
 func applyServerPushOptions(serverOptions *ovpn.ServerOptions, options option.OpenVPNServerEndpointOptions) error {
+	userAddressPools, err := option.BuildVPNAddressPools(options.Users, options.Address)
+	if err != nil {
+		return err
+	}
 	topology := options.Topology
 	if topology == "" {
 		topology = "subnet"
@@ -575,9 +578,10 @@ func applyServerPushOptions(serverOptions *ovpn.ServerOptions, options option.Op
 		}
 	}
 	serverOptions.Tunnel = ovpn.ServerTunnelOptions{
-		AddressPools: slices.Clone(options.Address),
-		Topology:     topology,
-		LocalAddress: localAddresses,
+		AddressPools:     slices.Clone(options.Address),
+		UserAddressPools: userAddressPools,
+		Topology:         topology,
+		LocalAddress:     localAddresses,
 	}
 	if options.Push == nil {
 		return nil
@@ -673,11 +677,11 @@ func (s *ServerEndpoint) DetachReturn(returnPath tun.Return) error {
 }
 
 func (s *ServerEndpoint) JudgeFlow(network uint8, source netip.AddrPort, destination netip.AddrPort, firstPacket []byte) tun.FlowVerdict {
-	return s.judgeFlow(s.ctx, s, s.lookupPeerUser(source.Addr()), s.localAddresses, network, source, destination, firstPacket) //H: user
+	return s.judgeFlow(s.ctx, s.server.AuthenticatedUsername(source.Addr()), s.localAddresses, network, source, destination, firstPacket)
 }
 
 func (s *ServerEndpoint) NewDNSPacket(payload []byte, source M.Socksaddr, destination M.Socksaddr, writer N.PacketWriter) {
-	s.newDNSPacket(log.ContextWithNewID(s.ctx), s, payload, source, destination, writer)
+	s.newDNSPacket(log.ContextWithNewID(s.ctx), s.server.AuthenticatedUsername(source.Addr), payload, source, destination, writer)
 }
 
 func (s *ServerEndpoint) WritePackets(packets [][]byte) error {
@@ -728,11 +732,11 @@ func (s *ServerEndpoint) writeRouteMisses(routeMisses []*ovpn.RouteMissError) {
 }
 
 func (s *ServerEndpoint) NewConnectionEx(ctx context.Context, conn net.Conn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
-	s.newConnection(ctx, s, s.localAddresses, conn, source, destination, onClose)
+	s.newConnection(ctx, s.server.AuthenticatedUsername(source.Addr), s.localAddresses, conn, source, destination, onClose)
 }
 
 func (s *ServerEndpoint) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
-	s.newPacketConnection(ctx, s, s.localAddresses, conn, source, destination, onClose)
+	s.newPacketConnection(ctx, s.server.AuthenticatedUsername(source.Addr), s.localAddresses, conn, source, destination, onClose)
 }
 
 func (s *ServerEndpoint) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {

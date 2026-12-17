@@ -15,9 +15,9 @@ import (
 // back (37.5 MB of an iOS extension's 50, against the OOM killer's 45).
 func TestH_SetMemoryLimitKeepsTheOOMKillersLimit(t *testing.T) {
 	defer debug.SetMemoryLimit(debug.SetMemoryLimit(-1))
-	defer ReloadSetupOptions(&SetupOptions{})
+	defer ReloadSetupOptions(SetupOptions{})
 
-	ReloadSetupOptions(&SetupOptions{OomKillerEnabled: true, OomMemoryLimit: 50 << 20})
+	ReloadSetupOptions(SetupOptions{OomKillerEnabled: true, OomMemoryLimit: 50 << 20})
 	want := int64(oomkiller.RuntimeMemoryLimit(50 << 20))
 	require.Equal(t, want, debug.SetMemoryLimit(-1), "Setup")
 	SetMemoryLimit(true)
@@ -29,7 +29,7 @@ func TestH_SetMemoryLimitKeepsTheOOMKillersLimit(t *testing.T) {
 	require.Equal(t, uint64(50<<20), limit)
 
 	// without the OOM killer, as before
-	ReloadSetupOptions(&SetupOptions{OomMemoryLimit: 40 << 20})
+	ReloadSetupOptions(SetupOptions{OomMemoryLimit: 40 << 20})
 	SetMemoryLimit(true)
 	require.Equal(t, int64(30<<20), debug.SetMemoryLimit(-1))
 }

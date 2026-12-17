@@ -131,6 +131,9 @@ func (g *generator) Describe(valueType reflect.Type) (*Node, error) {
 		return g.typedMapNode(valueType)
 	}
 	pointerType := reflect.PointerTo(valueType)
+	if valueType.Kind() == reflect.String && valueType.PkgPath() == "github.com/sagernet/sing-box/option" && strings.HasPrefix(valueType.Name(), "WARPScan") { //H: validated string enums
+		return StringNode(), nil //H
+	} //H
 	if pointerType.Implements(jsonUnmarshalerType) || pointerType.Implements(contextUnmarshalerType) {
 		return nil, E.New("unmapped custom JSON type ", valueType.String(), " at ", strings.Join(g.path, "."))
 	}

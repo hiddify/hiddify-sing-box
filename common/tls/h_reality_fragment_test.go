@@ -27,8 +27,7 @@ func hRealityHelloRecords(t *testing.T, fragment bool, recordFragment bool) int 
 	config, err := NewRealityClient(context.Background(), log.NewNOPFactory().Logger(), "www.example.com", option.OutboundTLSOptions{
 		Enabled:        true,
 		ServerName:     "www.example.com",
-		Fragment:       fragment,
-		RecordFragment: recordFragment,
+		Fragment:       hFragmentMethod(fragment, recordFragment),
 		UTLS:           &option.OutboundUTLSOptions{Enabled: true, Fingerprint: "chrome"},
 		Reality:        &option.OutboundRealityOptions{Enabled: true, PublicKey: base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes())},
 	})
@@ -65,4 +64,15 @@ func hRealityHelloRecords(t *testing.T, fragment bool, recordFragment bool) int 
 func TestH_RealityFragment(t *testing.T) {
 	require.Equal(t, 1, hRealityHelloRecords(t, false, false))
 	require.Greater(t, hRealityHelloRecords(t, false, true), 1, "record_fragment splits the ClientHello into records")
+}
+
+// hFragmentMethod maps the old fragment and record_fragment pair to the method.
+func hFragmentMethod(fragment bool, recordFragment bool) option.TLSFragment {
+	switch {
+	case recordFragment:
+		return "record"
+	case fragment:
+		return "segment"
+	}
+	return ""
 }

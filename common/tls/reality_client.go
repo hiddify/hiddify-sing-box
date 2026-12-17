@@ -27,7 +27,6 @@ import (
 	"time"
 	"unsafe"
 
-	tf "github.com/sagernet/sing-box/common/tlsfragment" //H
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/hiddify/sunset" //H
 	"github.com/sagernet/sing-box/option"
@@ -167,6 +166,10 @@ func (e *RealityClientConfig) ClientHandshake(ctx context.Context, conn net.Conn
 } //H
 
 func (e *RealityClientConfig) clientHandshake(ctx context.Context, conn net.Conn, classical bool) (aTLS.Conn, error) { //H
+	conn, err := e.uClient.clientHello.wrapConn(ctx, conn) //H: fragment and spoof, also for REALITY
+	if err != nil {                                        //H
+		return nil, err //H
+	} //H
 	uConfig := e.uClient.config.Clone()
 	var nowTime time.Time
 	if uConfig.Time != nil {
@@ -189,9 +192,6 @@ func (e *RealityClientConfig) clientHandshake(ctx context.Context, conn net.Conn
 	if err != nil {
 		return nil, err
 	}
-	if e.uClient.fragment || e.uClient.recordFragment { //H: fragment and record_fragment were skipped for REALITY
-		conn = tf.NewConn(conn, e.uClient.ctx, e.uClient.fragment, e.uClient.recordFragment, e.uClient.fragmentFallbackDelay) //H
-	} //H
 	uConn := utls.UClient(conn, uConfig, utls.HelloCustom)
 	verifier.UConn = uConn
 	err = uConn.ApplyPreset(spec)

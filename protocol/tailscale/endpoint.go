@@ -3,6 +3,7 @@
 package tailscale
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"fmt"
@@ -29,9 +30,11 @@ import (
 	"github.com/sagernet/sing-box/protocol/tailscale/tailssh"
 	R "github.com/sagernet/sing-box/route/rule"
 	"github.com/sagernet/sing-box/service/oomkiller"
+	"github.com/sagernet/sing-box/transport/device"
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/bufio"
+	"github.com/sagernet/sing/common/canceler"
 	E "github.com/sagernet/sing/common/exceptions"
 	F "github.com/sagernet/sing/common/format"
 	"github.com/sagernet/sing/common/logger"
@@ -108,6 +111,7 @@ type Endpoint struct {
 	advertiseTags              []string
 	relayServerPort            *uint16
 	relayServerStaticEndpoints []netip.AddrPort
+	udpTimeout                 time.Duration
 
 	sshServerInstance *tailssh.Server
 	sshServerOptions  *option.TailscaleSSHServerOptions
@@ -231,6 +235,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		advertiseTags:              options.AdvertiseTags,
 		relayServerPort:            options.RelayServerPort,
 		relayServerStaticEndpoints: options.RelayServerStaticEndpoints,
+		udpTimeout:                 cmp.Or(time.Duration(options.UDPTimeout), C.UDPTimeout),
 		sshServerOptions:           options.SSHServer,
 		taildrop:                   newTaildropManager(ctx, logger, tag, taildropDirectory, platformInterface),
 		systemInterface:            options.SystemInterface,
@@ -288,12 +293,8 @@ func (t *Endpoint) start(scope *adapter.Scope) error {
 			mtu = uint32(tsTUN.DefaultTUNMTU())
 		}
 		t.systemInterfaceMTU = mtu
-		tunName := t.systemInterfaceName
-		if tunName == "" {
-			tunName = tun.CalculateInterfaceName("tailscale")
-		}
 		tunOptions := tun.Options{
-			Name:                      tunName,
+			Name:                      t.systemInterfaceName,
 			MTU:                       mtu,
 			GSO:                       true,
 			InterfaceScope:            true,
@@ -302,7 +303,7 @@ func (t *Endpoint) start(scope *adapter.Scope) error {
 			Logger:                    t.logger,
 			EXP_ExternalConfiguration: true,
 		}
-		systemTun, err := tun.New(tunOptions)
+		systemTun, err := device.OpenTun(&tunOptions, "tailscale", "")
 		if err != nil {
 			return err
 		}
@@ -317,7 +318,7 @@ func (t *Endpoint) start(scope *adapter.Scope) error {
 		}
 		systemDialer, err := dialer.NewDefault(t.ctx, option.DialerOptions{
 			AbstractDialerOptions: option.AbstractDialerOptions{
-				BindInterface: tunName,
+				BindInterface: tunOptions.Name,
 			},
 		})
 		if err != nil {
@@ -927,6 +928,7 @@ func (t *Endpoint) NewPacketConnectionEx(_ context.Context, conn N.PacketConn, s
 	metadata.Destination = destination
 	t.logger.InfoContext(ctx, "inbound packet connection from ", source)
 	t.logger.InfoContext(ctx, "inbound packet connection to ", metadata.Destination)
+	ctx, conn = canceler.NewPacketConn(ctx, conn, t.udpTimeout)
 	t.router.RoutePacketConnectionEx(ctx, conn, metadata, onClose)
 }
 

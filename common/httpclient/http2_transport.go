@@ -49,9 +49,6 @@ func newHTTP2Transport(rawDialer N.Dialer, baseTLSConfig tls.Config, options opt
 }
 
 func (t *http2Transport) isH2Fallback(authority string) bool {
-	if authority == "" {
-		return false
-	}
 	t.fallbackAccess.RLock()
 	_, found := t.fallbackAuthority[authority]
 	t.fallbackAccess.RUnlock()
@@ -59,9 +56,6 @@ func (t *http2Transport) isH2Fallback(authority string) bool {
 }
 
 func (t *http2Transport) markH2Fallback(authority string) {
-	if authority == "" {
-		return
-	}
 	t.fallbackAccess.Lock()
 	t.fallbackAuthority[authority] = struct{}{}
 	t.fallbackAccess.Unlock()

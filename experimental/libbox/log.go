@@ -55,8 +55,10 @@ func archiveCrashReport(path string, crashReportsDir string) {
 	pruneReports(crashReportsDir) //H
 }
 
+const configSnapshotFileName = "configuration.json"
+
 func configSnapshotPath() string {
-	return filepath.Join(sBasePath, "configuration.json")
+	return filepath.Join(sBasePath, configSnapshotFileName)
 }
 
 // H: the configuration holds the servers' addresses, keys and passwords, and reports are made to
@@ -118,22 +120,31 @@ func CreateZipArchive(sourcePath string, destinationPath string, encrypt bool) e
 		_ = destinationFile.Close()
 	}()
 
-	zipWriter := zip.NewWriter(destinationFile)
+	return writeZipArchive(os.DirFS(sourcePath), filepath.Base(sourcePath), destinationFile, encrypt, nil)
+}
 
-	rootName := filepath.Base(sourcePath)
-	err = filepath.WalkDir(sourcePath, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
+func writeZipArchive(source fs.FS, rootName string, output io.Writer, encrypt bool, include func(string) bool) error {
+	// H: reports are not encrypted to the upstream key (encrypt is ignored), see h_report_sanitize.go
+	archiveWriter := output
 
-		relativePath, err := filepath.Rel(sourcePath, path)
+	zipWriter := zip.NewWriter(archiveWriter)
+
+	err := fs.WalkDir(source, ".", func(relativePath string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if relativePath == "." {
 			return nil
 		}
-
+		if include != nil && !include(relativePath) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.IsDir() && !d.Type().IsRegular() {
+			return os.ErrInvalid
+		}
 		archivePath := filepath.ToSlash(filepath.Join(rootName, relativePath))
 		if d.IsDir() {
 			_, err = zipWriter.Create(archivePath + "/")
@@ -160,14 +171,14 @@ func CreateZipArchive(sourcePath string, destinationPath string, encrypt bool) e
 		}
 
 		if textReportFile(d.Name()) { //H
-			content, err := os.ReadFile(path) //H
-			if err != nil {                   //H
+			content, err := fs.ReadFile(source, relativePath) //H
+			if err != nil {                                   //H
 				return err //H
 			} //H
 			_, err = writer.Write(sanitizeReportText(content)) //H
 			return err                                         //H
 		} //H
-		sourceFile, err := os.Open(path)
+		sourceFile, err := source.Open(relativePath)
 		if err != nil {
 			return err
 		}

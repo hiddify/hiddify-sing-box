@@ -29,7 +29,7 @@ func TestH_TLSRecordFragmentAlwaysCutsTheName(t *testing.T) {
 	const name = "api.cloudflareclient.com"
 	for range 200 {
 		conn := &hRecordConn{}
-		tls.Client(tf.NewConn(conn, context.Background(), false, true, 0), &tls.Config{ServerName: name}).Handshake()
+		tls.Client(hNewRecordConn(conn), &tls.Config{ServerName: name}).Handshake()
 		records := conn.written.Bytes()
 		var count int
 		for len(records) >= 5 {
@@ -41,4 +41,12 @@ func TestH_TLSRecordFragmentAlwaysCutsTheName(t *testing.T) {
 		}
 		require.Greater(t, count, 1)
 	}
+}
+
+func hNewRecordConn(conn net.Conn) net.Conn {
+	fragmentConn, err := tf.NewConn(conn, context.Background(), "record", 0)
+	if err != nil {
+		panic(err)
+	}
+	return fragmentConn
 }

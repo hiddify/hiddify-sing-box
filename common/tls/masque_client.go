@@ -73,13 +73,18 @@ func NewMASQUEClient(ctx context.Context, logger logger.ContextLogger, serverNam
 	tlsConfig.EncryptedClientHelloRejectionVerify = func(state tls.ConnectionState) error {
 		return nil
 	}
+	var fragment option.TLSFragment
+	if options.RecordFragment {
+		fragment = C.TLSFragmentRecord
+	} else if options.Fragment {
+		fragment = C.TLSFragmentSegment
+	}
+	clientHello := clientHelloOptions{fragment: fragment, fragmentFallbackDelay: time.Duration(options.FragmentFallbackDelay)}
 	var config Config = &STDClientConfig{
-		ctx:                   ctx,
-		config:                &tlsConfig,
-		serverName:            serverName,
-		fragment:              options.Fragment,
-		fragmentFallbackDelay: time.Duration(options.FragmentFallbackDelay),
-		recordFragment:        options.RecordFragment,
+		ctx:         ctx,
+		config:      &tlsConfig,
+		serverName:  serverName,
+		clientHello: clientHello,
 	}
 	if options.ECH != nil && options.ECH.Enabled { //H
 		// ECH is applied to the underlying client; the tunnel hands this config to http2/quic-go,

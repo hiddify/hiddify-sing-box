@@ -123,7 +123,7 @@ func (s *StartedService) newInstance(ctx context.Context, instanceCtx context.Co
 	i.outboundManager = service.FromContext[adapter.OutboundManager](ctx)
 	i.endpointManager = service.FromContext[adapter.EndpointManager](ctx)
 	i.logFactory = boxInstance.LogFactory()
-	log.SetStdLogger(boxInstance.LogFactory().Logger())
+	s.updateDefaultLogLevel(i.logFactory.Level())
 	return i, nil
 }
 

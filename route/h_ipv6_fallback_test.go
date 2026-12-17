@@ -178,7 +178,7 @@ func TestH_IPv6FallbackApplies(t *testing.T) {
 	require.False(t, hIPv6FallbackApplies(&adapter.InboundContext{Network: N.NetworkTCP, Destination: M.ParseSocksaddr("192.0.2.1:443")}))
 	require.False(t, hIPv6FallbackApplies(&adapter.InboundContext{Network: N.NetworkTCP, Destination: M.ParseSocksaddr("example.com:443")}))
 	require.False(t, hIPv6FallbackApplies(&adapter.InboundContext{Network: N.NetworkUDP, Destination: M.ParseSocksaddr("[2001:db8::1]:443")}))
-	require.False(t, hIPv6FallbackApplies(&adapter.InboundContext{Network: N.NetworkTCP, Destination: M.ParseSocksaddr("[2001:db8::1]:443"), TLSFragment: true}))
+	require.False(t, hIPv6FallbackApplies(&adapter.InboundContext{Network: N.NetworkTCP, Destination: M.ParseSocksaddr("[2001:db8::1]:443"), TLSFragment: "segment"}))
 }
 
 // An outbound known not to carry IPv6 is not asked again: the connection goes over the domain at
