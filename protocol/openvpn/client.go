@@ -62,6 +62,7 @@ type ClientEndpoint struct {
 	statusAccess   sync.Mutex
 	statusUpdated  chan struct{}
 	terminalError  string
+	tracker        adapter.StatusTracker //H
 }
 
 type clientState struct {
@@ -573,6 +574,7 @@ func (c *ClientEndpoint) handleTunnelConfiguration(event ovpn.TunnelConfiguratio
 	if dnsTransport != nil {
 		dnsTransport.onReconfiguration(configuration)
 	}
+	c.tunnelReady() //H
 	return nil
 }
 
