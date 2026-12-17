@@ -90,6 +90,8 @@ func newMaskConfig(maskType string, tcp bool) any {
 		switch maskType {
 		case "header-custom":
 			return new(HeaderCustomTCP)
+		case "fake-ttl":
+			return new(FakeTTLMask)
 		case "fragment":
 			return new(FragmentMask)
 		case "merge":

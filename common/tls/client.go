@@ -25,7 +25,7 @@ var (
 )
 
 func parseTLSSpoofOptions(serverName string, options option.OutboundTLSOptions) (string, tlsspoof.Method, error) {
-	spoof, method, err := tlsspoof.ParseOptions(options.Spoof, options.SpoofMethod)
+	spoof, method, err := tlsspoof.ParseOptionsWithTTL(options.Spoof, options.SpoofMethod, options.SpoofTTL) //H
 	if err != nil {
 		return "", 0, err
 	}

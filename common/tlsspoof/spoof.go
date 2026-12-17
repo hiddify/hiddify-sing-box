@@ -31,13 +31,13 @@ func ParseOptions(spoof, method string) (string, Method, error) {
 		}
 		return "", 0, nil
 	}
-	if !PlatformSupported {
-		return "", 0, E.New("tls_spoof is not supported on this platform")
-	}
 	parsedMethod, err := ParseMethod(method)
 	if err != nil {
 		return "", 0, err
 	}
+	if !MethodSupported(parsedMethod) { //H
+		return "", 0, E.New("tls_spoof is not supported on this platform") //H
+	} //H
 	return spoof, parsedMethod, nil
 }
 
@@ -54,7 +54,7 @@ func ParseMethod(s string) (Method, error) {
 	case MethodNameWrongTimestamp:
 		return MethodWrongTimestamp, nil
 	default:
-		return 0, E.New("tls_spoof: unknown method: ", s)
+		return hParseMethod(s) //H
 	}
 }
 
@@ -71,7 +71,7 @@ func (m Method) String() string {
 	case MethodWrongTimestamp:
 		return MethodNameWrongTimestamp
 	default:
-		return "unknown"
+		return hMethodString(m) //H
 	}
 }
 
@@ -88,7 +88,7 @@ type Conn struct {
 }
 
 func NewConn(conn net.Conn, method Method, fakeSNI string) (*Conn, error) {
-	spoofer, err := newRawSpoofer(conn, method)
+	spoofer, err := newSpoofer(conn, method) //H
 	if err != nil {
 		return nil, err
 	}
@@ -116,6 +116,9 @@ func (c *Conn) Write(b []byte) (n int, err error) {
 	if c.injected {
 		return c.Conn.Write(b)
 	}
+	if writer, isWriter := c.spoofer.(fakeWriter); isWriter { //H
+		return c.hWriteWithFake(writer, b) //H
+	} //H
 	defer func() {
 		closeErr := c.spoofer.Close()
 		if err == nil && closeErr != nil {

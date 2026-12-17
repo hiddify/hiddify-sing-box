@@ -23,7 +23,7 @@ import (
 )
 
 func newRuleActionRouteOptions(options option.RawRouteOptionsActionOptions) (RuleActionRouteOptions, error) {
-	spoof, spoofMethod, err := tlsspoof.ParseOptions(options.TLSSpoof, options.TLSSpoofMethod)
+	spoof, spoofMethod, err := tlsspoof.ParseOptionsWithTTL(options.TLSSpoof, options.TLSSpoofMethod, options.TLSSpoofTTL) //H
 	if err != nil {
 		return RuleActionRouteOptions{}, err
 	}

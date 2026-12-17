@@ -4,6 +4,10 @@ What hiddify-app and hiddify-core need to change or know because of the v5 work 
 hiddify-sing-box. Each item says what changed in the core, and what the app or hiddify-core should
 do about it. Items marked **Required** break or misbehave until they are handled.
 
+## SNI spoof
+
+- **fake-ttl spoof method (hiddify-core#257).** `tls.spoof_method` (and the route option `tls_spoof_method`) takes `fake-ttl`: the fake ClientHello is sent with a small TTL (`tls.spoof_ttl` / `tls_spoof_ttl`, default 8) and the kernel retransmits the real bytes in its place. It needs no root, but only Linux and Android have it: `tlsspoof.MethodSupported(method)` says whether this system can send a method, and `tlsspoof.MethodNeedsPrivilege(method)` whether it needs administrator/root rights. hiddify-core should offer the spoof on Android with `fake-ttl`, and ask for admin rights only for the other methods. `spoof_ttl` with another method fails the config. The finalmask TCP mask `fake-ttl` does the same on any TCP outbound. See [SNI spoof without root](features/sni-spoof-fake-ttl.en.md).
+
 ## Build
 
 - **Submodules.** The core now uses six forks under `replace/`, each a git submodule on its own
