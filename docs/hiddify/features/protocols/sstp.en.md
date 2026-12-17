@@ -30,6 +30,10 @@ can still block it.
   `sni` is the host when it is left out; `insecure=1` skips the certificate check.
 - Like the other VPN endpoints, keep top can manage it as a lazy endpoint.
 
+## When it cannot connect
+
+The user name and password stay in the endpoint (in the profile) and are kept across subscription updates by the app. When the server refuses them (`PPP authentication failed`, which is not retried) or its certificate is not trusted, the endpoint status is failed and its error is the proxy error, so the app can ask the user. An untrusted certificate error ends with `peer-fingerprint AB:CD:...` (SHA-256 of the leaf). The app may offer to trust it by setting `tls.certificate_sha256` to it, which replaces the certificate authority check. Nothing is trusted without the user: an invalid certificate is never accepted by itself.
+
 ## Limits
 
 - TCP only underneath; there is no UDP transport.
