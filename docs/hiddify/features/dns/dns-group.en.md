@@ -39,8 +39,11 @@ In every mode:
 - A good answer still has records after `ignore_ranges`. An A or AAAA query needs an address:
   a CNAME left alone after filtering is not enough.
 - SERVFAIL and REFUSED count as failures.
-- A response without an answer, such as NXDOMAIN, is kept and returned only if no server gives a
-  good answer.
+- A NODATA answer is a good answer too: NOERROR with no record of the asked type and the zone's
+  SOA in the authority section (RFC 2308), as for the AAAA query of a site without IPv6. The
+  domain exists and has no such record, so the other servers are not asked.
+- Any other response without an answer, such as NXDOMAIN or an empty NOERROR without SOA, is kept
+  and returned only if no server gives a good answer.
 
 In `sequential` mode:
 

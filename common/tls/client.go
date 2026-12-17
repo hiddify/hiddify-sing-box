@@ -34,7 +34,7 @@ type clientHelloOptions struct {
 }
 
 func parseClientHelloOptions(serverName string, options option.OutboundTLSOptions) (clientHelloOptions, error) {
-	spoof, method, err := tlsspoof.ParseOptions(options.Spoof, options.SpoofMethod)
+	spoof, method, err := tlsspoof.ParseOptionsWithTTL(options.Spoof, options.SpoofMethod, options.SpoofTTL) //H
 	if err != nil {
 		return clientHelloOptions{}, err
 	}

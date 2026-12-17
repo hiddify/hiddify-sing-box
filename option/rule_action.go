@@ -195,7 +195,9 @@ type RawRouteOptionsActionOptions struct {
 	TLSFragment              TLSFragment        `json:"tls_fragment,omitempty"`
 	TLSFragmentFallbackDelay badoption.Duration `json:"tls_fragment_fallback_delay,omitempty"`
 	TLSSpoof                 string             `json:"tls_spoof,omitempty"`
-	TLSSpoofMethod           string             `json:"tls_spoof_method,omitempty" enum:"wrong-sequence,wrong-checksum,wrong-ack,wrong-md5,wrong-timestamp"`
+	TLSSpoofMethod           string             `json:"tls_spoof_method,omitempty" enum:"wrong-sequence,wrong-checksum,wrong-ack,wrong-md5,wrong-timestamp,fake-ttl"` //H
+
+	TLSSpoofTTL int `json:"tls_spoof_ttl,omitempty"` //H
 }
 
 type FallbackDelayCompat badoption.Duration

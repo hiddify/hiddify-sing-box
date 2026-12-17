@@ -147,9 +147,12 @@ type groupResult struct {
 
 // A response is accepted once it still has answers after ignore_ranges
 // filtering; an A or AAAA query needs an address, so a CNAME left alone after
-// filtering is not enough. SERVFAIL and REFUSED are failures of the server. An
-// empty or NXDOMAIN response is kept only as a fallback, unless filtering
-// emptied it, so a fast poisoned or blocked reply cannot win. //H
+// filtering is not enough. A NOERROR response without the record but with the
+// zone's SOA (a NODATA answer, RFC 2308) is accepted too: the domain exists and
+// has no record of that type, as for the AAAA query of a site without IPv6.
+// SERVFAIL and REFUSED are failures of the server. Any other empty response,
+// and NXDOMAIN, is kept only as a fallback, unless filtering emptied it, so a
+// fast poisoned or blocked reply cannot win. //H
 type groupCollector struct {
 	transport *GroupTransport
 	fallback  *mDNS.Msg
@@ -187,6 +190,10 @@ func (c *groupCollector) classify(ctx context.Context, r groupResult, keepFirstE
 		c.transport.logger.DebugContext(ctx, "response from ", r.tag)
 		return response, groupAccepted
 	}
+	if !filtered && isNoData(response) { //H
+		c.transport.logger.DebugContext(ctx, "no record response from ", r.tag) //H
+		return response, groupAccepted                                          //H
+	} //H
 	if filtered {
 		c.transport.logger.DebugContext(ctx, "ignored response from ", r.tag)
 		return nil, groupFailed
@@ -216,6 +223,22 @@ func hasAnswer(response *mDNS.Msg) bool {
 		return false
 	}
 	return true
+}
+
+// isNoData reports whether a response is a NODATA answer (RFC 2308): NOERROR, no
+// record of the asked type, and the SOA of the zone in the authority section.
+// Only a server that looked the name up gives the SOA; without it an empty
+// NOERROR is no proof. //H
+func isNoData(response *mDNS.Msg) bool {
+	if response.Rcode != mDNS.RcodeSuccess {
+		return false
+	}
+	for _, record := range response.Ns {
+		if _, isSOA := record.(*mDNS.SOA); isSOA {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *groupCollector) finish() (*mDNS.Msg, error) {

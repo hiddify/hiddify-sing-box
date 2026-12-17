@@ -132,7 +132,7 @@ type _OutboundTLSOptions struct {
 	Fragment                   TLSFragment                     `json:"fragment,omitempty"`
 	FragmentFallbackDelay      badoption.Duration              `json:"fragment_fallback_delay,omitempty"`
 	Spoof                      string                          `json:"spoof,omitempty"`
-	SpoofMethod                string                          `json:"spoof_method,omitempty" enum:"wrong-sequence,wrong-checksum,wrong-ack,wrong-md5,wrong-timestamp"`
+	SpoofMethod                string                          `json:"spoof_method,omitempty" enum:"wrong-sequence,wrong-checksum,wrong-ack,wrong-md5,wrong-timestamp,fake-ttl"` //H
 	KernelTx                   bool                            `json:"kernel_tx,omitempty"`
 	KernelRx                   bool                            `json:"kernel_rx,omitempty"`
 	HandshakeTimeout           badoption.Duration              `json:"handshake_timeout,omitempty"`
@@ -141,6 +141,7 @@ type _OutboundTLSOptions struct {
 	Reality                    *OutboundRealityOptions         `json:"reality,omitempty"`
 
 	TLSTricks *TLSTricksOptions `json:"tls_tricks,omitempty"` //H
+	SpoofTTL  int               `json:"spoof_ttl,omitempty"`  //H
 	// H: dialer-style tls_fragment nested under tls (legacy editor templates).
 	// Prefer DialerOptions.TLSFragment; the outbound manager moves this there (MigrateTLSFragment).
 	TLSFragment *TLSFragmentOptions `json:"tls_fragment,omitempty"`

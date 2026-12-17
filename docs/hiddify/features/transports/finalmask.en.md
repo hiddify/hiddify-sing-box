@@ -102,6 +102,7 @@ Supported mask types:
 | `merge` | yes | — | Holds quick writes and sends them as one, for the first writes of the connection. From patterniha's Xray-core. | see below |
 | `oob` | yes | — | Sends each of the first writes with one more byte as TCP urgent (out-of-band) data, which the server drops and a filter may misread. Xray's (patterniha's) `dialMode` `oob.<bytes>`. | see below |
 | `mirage` | yes | — | Splits the TLS ClientHello into two TLS records, written on their own or in one write, so a filter cannot match the server name. PoriyaVali's Mirage library. | `offset`, `layout` |
+| `fake-ttl` | yes | — | Sends a fake (a ClientHello naming `sni`, or `packet`) before the first write with a TTL too small to reach the server; the kernel then retransmits the real bytes in its place. No root, Linux and Android only. See [SNI spoof without root](../sni-spoof-fake-ttl.en.md). | `sni`, `packet`, `ttl` |
 | `header-custom` | yes | yes | Adds custom bytes the server expects (a fake protocol header). | TCP: `clients`, `servers`, `errors`; UDP: `mode`, `client`, `server` |
 | `sudoku` | yes | yes | Sudoku obfuscation, keyed by a password. | `password`, `ascii`, `customTable`, `customTables`, `paddingMin`, `paddingMax` |
 | `xmc` | yes | — | Makes the stream look like a Minecraft connection. | `hostname`, `profiles`, `password` |
@@ -185,6 +186,8 @@ becomes the domain `t.example.com` with the resolver `udp://8.8.8.8:53`, and `{"
 `mirage` only changes the first write when it is one complete ClientHello with a server name; any
 other first write goes out unchanged. Put it last in `tcp`, or after the masks that need the plain
 ClientHello. A bad `offset` can make the filter drop the whole connection, even for an allowed name.
+
+`fake-ttl` works on the socket too: put it last in `tcp`. Its first write fails when it is not next to a TCP socket, rather than going out without the fake.
 
 `oob` works on the socket, so put it last in `tcp`; a share link's `dialMode=oob.0,32` becomes
 `{"type": "oob", "settings": {"bytes": [0, 32]}}` after the link's other masks. It needs a real
