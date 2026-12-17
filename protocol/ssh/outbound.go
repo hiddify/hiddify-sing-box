@@ -188,10 +188,7 @@ func (s *Outbound) connect(ctx context.Context) (client *ssh.Client, err error) 
 		_ = conn.Close()
 	})
 	defer func() {
-		if !stopContext() {
-			s.client = nil
-			s.clientConn = nil
-			client = nil
+		if err != nil && !stopContext() { //H: on success the deadline is stopped before the session is published
 			err = E.Cause(ctx.Err(), "connect to ssh server")
 		}
 	}()
@@ -229,19 +226,23 @@ func (s *Outbound) connect(ctx context.Context) (client *ssh.Client, err error) 
 		return nil, E.Cause(err, "connect to ssh server")
 	}
 
-	client = ssh.NewClient(clientConn, chans, reqs)
+	sshClient := ssh.NewClient(clientConn, chans, reqs) //H
+	if !stopContext() {                                 //H: the deadline closed conn as the handshake ended; publish nothing
+		sshClient.Close()                                       //H
+		return nil, E.Cause(ctx.Err(), "connect to ssh server") //H
+	} //H
 
 	s.clientConn = conn
-	s.client = client
+	s.client = sshClient //H
 	s.streams = 0
 	s.logger.InfoContext(ctx, "connected to ssh server ", s.serverAddr)
 	s.ready.Store(true)
 
 	go func() {
-		client.Wait()
+		sshClient.Wait() //H: its own client; the named result may be changed by a defer
 		conn.Close()
 		s.clientAccess.Lock()
-		if s.client == client {
+		if s.client == sshClient { //H
 			s.client = nil
 			s.clientConn = nil
 			s.ready.Store(false)
@@ -253,7 +254,7 @@ func (s *Outbound) connect(ctx context.Context) (client *ssh.Client, err error) 
 		}
 	}()
 
-	return client, nil
+	return sshClient, nil //H
 }
 
 func (s *Outbound) PostStart() error {

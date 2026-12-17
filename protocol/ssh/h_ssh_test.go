@@ -599,3 +599,54 @@ func TestH_SSHInboundNetwork(t *testing.T) {
 	_, isUoT = both.inbound.router.(*uot.Router)
 	require.True(t, isUoT)
 }
+
+// hCancelOnConnectedLogger ends the connect context right when the handshake has finished
+type hCancelOnConnectedLogger struct {
+	log.ContextLogger
+	cancel context.CancelFunc
+}
+
+func (l hCancelOnConnectedLogger) InfoContext(ctx context.Context, args ...any) {
+	if len(args) > 0 && args[0] == "connected to ssh server " {
+		l.cancel()
+	}
+}
+
+// the connect deadline firing as the handshake ends must not leave a published session behind
+// a failed connect: the session watcher read the client the deadline set to nil and panicked,
+// and ready stayed true with no client, so it was never reconnected
+func TestH_SSHOutboundDeadlineAtHandshakeEnd(t *testing.T) {
+	t.Parallel()
+	f := startInbound(t, nil)
+	out := newTestOutbound(t, f, nil)
+	for range 20 {
+		ctx, cancel := context.WithCancel(context.Background())
+		out.logger = hCancelOnConnectedLogger{ContextLogger: log.NewNOPFactory().Logger(), cancel: cancel}
+		client, err := out.connect(ctx)
+		cancel()
+		out.clientAccess.Lock()
+		published := out.client
+		out.clientAccess.Unlock()
+		if err != nil {
+			require.Nil(t, client)
+			require.Nil(t, published, "a failed connect published its session")
+			require.False(t, out.ready.Load(), "ready after a failed connect")
+		} else {
+			require.NotNil(t, client)
+			require.Same(t, client, published)
+			require.True(t, out.ready.Load())
+			conn, err := client.Dial("tcp", "10.0.0.1:1")
+			require.NoError(t, err, "the returned session is not usable")
+			echoOnce(t, conn, "usable")
+			conn.Close()
+			f.router.last(t)
+		}
+		out.InterfaceUpdated(context.Background()) // drop it for the next round
+		require.Eventually(t, func() bool {
+			out.clientAccess.Lock()
+			defer out.clientAccess.Unlock()
+			return out.client == nil
+		}, 5*time.Second, 10*time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond) // let the session watchers run
+}
