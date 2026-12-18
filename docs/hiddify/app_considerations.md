@@ -228,6 +228,10 @@ do about it. Items marked **Required** break or misbehave until they are handled
   direction, both 0 is off); a balancer then ranks a member that failed behind the others, once
   one member passed. It costs data on every cycle, so an app should offer it as the user's
   choice. The result is in `URLTestHistory.Transfer` (not saved, not in the clash API).
+- **Ranking by transfer speed.** With the transfer check's `concurrency: 1` and a balancer's
+  `transfer_weight`, the member that moves the check's sizes fastest is chosen; the time is in
+  `URLTestHistory.TransferTime` (ms, not saved). The sizes must be large enough to measure (about
+  512 KiB down), which costs that much data per candidate per cycle (hiddify-app #2939).
 - **The failure check is a monitoring option, off unless sent.** `experimental.monitoring.
   failure_check` (`failures`, `window`, `min_interval`; 5, 30s, 30s when 0) makes the router
   report every connection it opens through an outbound to the monitoring (`adapter.DialObserver`):

@@ -86,7 +86,7 @@ func (s *Balancer) memberGroup(tag string) *interrupt.Group {
 // update gives the strategy the new results, closes the connections of the members that
 // died since the last update, and tells monitoring when the selection moved.
 func (s *Balancer) update(history map[string]*adapter.URLTestHistory) {
-	history = scored(history, s.options.JitterWeight) // jitter and transfer check, see h_score.go
+	history = scored(history, s.options.JitterWeight, s.options.TransferWeight) // jitter and transfer check, see h_score.go
 	changed := false
 	var cycleRunning bool
 	var cycleStart time.Time
@@ -127,7 +127,7 @@ func (s *Balancer) settle(history map[string]*adapter.URLTestHistory) {
 	if s.settled.Load() {
 		return
 	}
-	history = scored(history, s.options.JitterWeight) // as update ranks them: the members in use are the strategy's
+	history = scored(history, s.options.JitterWeight, s.options.TransferWeight) // as update ranks them: the members in use are the strategy's
 	keep := s.usedMembers(history)
 	if keep == nil {
 		return

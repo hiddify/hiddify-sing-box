@@ -25,8 +25,8 @@ func TestH_BalancerScoredJitter(t *testing.T) {
 		"huge":   hisJitter(1000, 65000),
 		"none":   nil,
 	}
-	require.Equal(t, history, scored(history, 0), "no weight: as measured")
-	scored := scored(history, 2)
+	require.Equal(t, history, scored(history, 0, 0), "no weight: as measured")
+	scored := scored(history, 2, 0)
 	require.EqualValues(t, 84, scored["steady"].Delay)
 	require.EqualValues(t, 140, scored["swing"].Delay)
 	require.EqualValues(t, monitoring.TimeoutDelay, scored["down"].Delay)
@@ -47,7 +47,7 @@ func TestH_BalancerLowestDelayJitterWeight(t *testing.T) {
 	require.Equal(t, "swing", s.Now(), "without the weight the faster one wins")
 
 	s = NewLowestDelay(outs(swing, steady), option.BalancerOutboundOptions{})
-	s.UpdateOutboundsInfo(scored(history, 2))
+	s.UpdateOutboundsInfo(scored(history, 2, 0))
 	require.Equal(t, "steady", s.Now())
 }
 
@@ -81,7 +81,7 @@ func TestH_BalancerScoredTransfer(t *testing.T) {
 		"unchecked":    hisTransfer(300, nil),
 		"down":         hisTransfer(monitoring.TimeoutDelay, &yes),
 	}
-	result := scored(history, 0)
+	result := scored(history, 0, 0)
 	require.Greater(t, result["faster-fails"].Delay, result["unchecked"].Delay)
 	require.Greater(t, result["fast-fails"].Delay, result["faster-fails"].Delay)
 	require.EqualValues(t, 90, result["passes"].Delay)
@@ -103,7 +103,7 @@ func TestH_BalancerScoredTransferNonePassed(t *testing.T) {
 		"b":    hisTransfer(90, &no),
 		"down": hisTransfer(monitoring.TimeoutDelay, &yes),
 	}
-	require.Equal(t, history, scored(history, 0))
+	require.Equal(t, history, scored(history, 0, 0))
 }
 
 // Lowest-delay leaves the member it uses once that member failed the transfer check, for the best
@@ -123,17 +123,17 @@ func TestH_BalancerLowestDelayLeavesFailedTransfer(t *testing.T) {
 		for _, stay := range []time.Duration{0, time.Hour} {
 			minStay = stay
 			s := NewLowestDelay(outs(newFake("fails"), newFake("slow"), newFake("carries")), options)
-			s.UpdateOutboundsInfo(scored(map[string]*adapter.URLTestHistory{"slow": his(210), "fails": his(40), "carries": his(200)}, 0))
+			s.UpdateOutboundsInfo(scored(map[string]*adapter.URLTestHistory{"slow": his(210), "fails": his(40), "carries": his(200)}, 0, 0))
 			require.Equal(t, "fails", s.Now(), name)
 			s.switchedAt = time.Now() // as chosen with a real ping just now: within the stay
 
-			s.UpdateOutboundsInfo(scored(map[string]*adapter.URLTestHistory{"slow": his(210), "fails": hisTransfer(40, &no), "carries": hisTransfer(200, &no)}, 0))
+			s.UpdateOutboundsInfo(scored(map[string]*adapter.URLTestHistory{"slow": his(210), "fails": hisTransfer(40, &no), "carries": hisTransfer(200, &no)}, 0, 0))
 			require.Equal(t, "fails", s.Now(), name+": no member passed, the check counts for nothing")
 
-			s.UpdateOutboundsInfo(scored(map[string]*adapter.URLTestHistory{"slow": his(210), "fails": hisTransfer(40, &no), "carries": hisTransfer(200, &yes)}, 0))
+			s.UpdateOutboundsInfo(scored(map[string]*adapter.URLTestHistory{"slow": his(210), "fails": hisTransfer(40, &no), "carries": hisTransfer(200, &yes)}, 0, 0))
 			require.Equal(t, "carries", s.Now(), name+": the member in use failed the transfer check")
 
-			s.UpdateOutboundsInfo(scored(map[string]*adapter.URLTestHistory{"slow": his(210), "fails": hisTransfer(40, &no), "carries": hisTransfer(200, &yes)}, 0))
+			s.UpdateOutboundsInfo(scored(map[string]*adapter.URLTestHistory{"slow": his(210), "fails": hisTransfer(40, &no), "carries": hisTransfer(200, &yes)}, 0, 0))
 			require.Equal(t, "carries", s.Now(), name+": the failed member does not take the selection back")
 		}
 	}
@@ -147,7 +147,7 @@ func TestH_BalancerScoredJitterAndTransfer(t *testing.T) {
 		"swing":  {Delay: 50, Jitter: 100, Transfer: &yes},
 		"steady": {Delay: 80, Jitter: 2},
 	}
-	result := scored(history, 2)
+	result := scored(history, 2, 0)
 	require.EqualValues(t, 250, result["swing"].Delay)
 	require.EqualValues(t, 84, result["steady"].Delay)
 	require.EqualValues(t, 260, result["fails"].Delay)
@@ -167,4 +167,36 @@ func TestH_BalancerSettleByScore(t *testing.T) {
 	require.True(t, f.lb.settled.Load())
 	requireOpen(t, first, "both members are within the acceptable delay by their score")
 	requireOpen(t, second, "both members are within the acceptable delay by their score")
+}
+
+// With transfer_weight a member counts as its delay plus the time its transfer check took
+// (hiddify-app #2939): the member with the lowest ping that moves the check's sizes slowly no
+// longer wins over a faster carrier. A member with no time counts as the slowest measured one;
+// a failed member stays behind all; without the weight, or without a measured time, the delay
+// alone ranks.
+func TestH_BalancerScoredTransferTime(t *testing.T) {
+	yes, no := true, false
+	history := map[string]*adapter.URLTestHistory{
+		"lowPingSlow":  {Delay: 179, Transfer: &yes, TransferTime: 8000},
+		"highPingFast": {Delay: 334, Transfer: &yes, TransferTime: 600},
+		"unchecked":    {Delay: 400},
+		"fails":        {Delay: 100, Transfer: &no},
+	}
+	require.Equal(t, history["lowPingSlow"].Delay, scored(history, 0, 0)["lowPingSlow"].Delay, "no weight: the transfer time counts for nothing")
+	result := scored(history, 0, 1)
+	require.EqualValues(t, 8179, result["lowPingSlow"].Delay)
+	require.EqualValues(t, 934, result["highPingFast"].Delay)
+	require.EqualValues(t, 8400, result["unchecked"].Delay, "no time: counts as the slowest measured")
+	require.Greater(t, result["fails"].Delay, result["unchecked"].Delay, "a failed member stays behind")
+	require.EqualValues(t, 179, history["lowPingSlow"].Delay, "the monitoring's history is not changed")
+
+	untimed := map[string]*adapter.URLTestHistory{"a": his(50), "b": his(80)}
+	require.Equal(t, untimed, scored(untimed, 0, 1), "nothing measured: as measured")
+
+	defer func(stay time.Duration) { minStay = stay }(minStay)
+	minStay = 0
+	s := NewLowestDelay(outs(newFake("lowPingSlow"), newFake("highPingFast"), newFake("unchecked"), newFake("fails")),
+		option.BalancerOutboundOptions{Tolerance: 50, ToleranceRatio: 0.3, TransferWeight: 1})
+	s.UpdateOutboundsInfo(scored(history, 0, 1))
+	require.Equal(t, "highPingFast", s.Now())
 }

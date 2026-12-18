@@ -273,6 +273,11 @@ saved across runs; an outbound replaced by a hot reload is unchecked.
 | `download_bytes` | int | `0` | The size of the download; `0` asks for none. With both `0` the check is off. |
 | `candidates` | int | `4` | How many of each group's fastest working members are checked, beside its selection. |
 | `timeout` | duration | `10s` | How long one outbound has for its transfers at one endpoint. |
+| `concurrency` | int | `0` | How many outbounds are checked at once; `0` is `workers`. `1` checks each alone, so the checks do not share the bandwidth and their times compare. |
+
+The time a candidate that passed took for its transfers is kept with its result
+(`URLTestHistory.TransferTime`, in ms, not saved), for a [balancer](balancer.en.md) with
+`transfer_weight`.
 
 It costs data: about `upload_bytes + download_bytes` per candidate per cycle, the candidates of
 all groups counted once. The endpoint sees a request from the exit IP address of each candidate.

@@ -22,4 +22,9 @@ type BalancerOutboundOptions struct {
 	// lowest-delay: a member counts as delay + jitter_weight × its jitter, as the monitoring measures
 	// it with measure_jitter; 0 ranks by delay alone. //H
 	JitterWeight float64 `json:"jitter_weight,omitempty"` //H
+	// a member counts as delay + transfer_weight × the time its transfer check took, in ms
+	// (monitoring transfer_check): with the same sizes for every member, the one that moves them
+	// fastest ranks first. A member without a measured time counts as the slowest measured
+	// one; 0 ranks by delay. //H
+	TransferWeight float64 `json:"transfer_weight,omitempty"` //H
 }

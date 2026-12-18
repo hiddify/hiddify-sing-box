@@ -135,7 +135,7 @@ func (s *Balancer) Start() error {
 		return E.New("unknown load balance strategy: ", s.options.Strategy)
 	}
 	if s.monitor != nil {
-		s.strategyFn.UpdateOutboundsInfo(scored(s.monitor.OutboundsHistory(s.Tag()), s.options.JitterWeight)) // the cached results choose the first member //H: jitter, transfer check
+		s.strategyFn.UpdateOutboundsInfo(scored(s.monitor.OutboundsHistory(s.Tag()), s.options.JitterWeight, s.options.TransferWeight)) // the cached results choose the first member //H: jitter, transfer check
 	}
 	if lowest, ok := s.strategyFn.(*LowestDelay); ok { //H: the LOWEST log, from here on: the first choice is logged as the start
 		lowest.logger, lowest.tag = s.logger, s.Tag() //H

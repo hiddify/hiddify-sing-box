@@ -124,6 +124,18 @@ whose ping swings, which is what a game or a call feels. A member without a meas
 by its delay; one that answers never scores as dead. The group gets no jitter unless the monitoring
 measures it. hiddify-core uses it for its gaming (`2`) and streaming (`1`) goals.
 
+#### Ranking by transfer time
+
+With `transfer_weight`, `lowest-delay` ranks each member by its delay plus `transfer_weight` times
+the time, in milliseconds, its last [transfer check](monitoring.en.md#transfer-check) took. Every
+member moves the same sizes, so the member that moves them fastest wins over one with a lower
+ping that moves them slowly (hiddify-app #2939). A member without a measured time (not among the
+check's candidates, or not checked yet) counts as the slowest measured one; a member that failed
+the check stays behind every other. Without a measured time in the group the weight counts for
+nothing. Tolerance, the stay and the hold work on that score, so set `tolerance_ratio` to keep a
+member while the times swing. Use it with the check's `concurrency: 1`, so the checks do not share
+the bandwidth. hiddify-core uses it for its highest speed goal (`1`).
+
 #### Ranking by the transfer check
 
 When the [monitoring's transfer check](monitoring.en.md#transfer-check) is on and a member of the
@@ -168,6 +180,7 @@ until it fails (its first-alive goal).
 | `tolerance` | int | `50` | For `lowest-delay`: how much faster, in milliseconds, another member must be to take the selection. |
 | `tolerance_ratio` | number | `0.1` | For `lowest-delay`: how much faster, as a share of the selected member's delay, another member must be to take the selection. The larger of the two tolerances applies. |
 | `jitter_weight` | number | `0` | For `lowest-delay`: rank a member by its delay plus this many times its jitter; needs the monitoring's `measure_jitter`. `0` ranks by delay alone. |
+| `transfer_weight` | number | `0` | For `lowest-delay`: rank a member by its delay plus this many times the time its transfer check took, in ms; needs the monitoring's `transfer_check`. `0` ranks by delay alone. |
 
 ## See also
 

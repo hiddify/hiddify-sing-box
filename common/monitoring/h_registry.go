@@ -46,6 +46,7 @@ func (m *OutboundMonitoring) buildRegistry(previous *monitoringRegistry) (*monit
 				state.history.IpInfoFromCache = state.history.IpInfo != nil
 				state.history.Transfer = nil                                            // the transfer check went through the old instance
 				state.history.ServerIpInfoFromCache = state.history.ServerIpInfo != nil // its server may be another
+				state.history.TransferTime = 0
 			}
 			old.mu.Unlock()
 		}

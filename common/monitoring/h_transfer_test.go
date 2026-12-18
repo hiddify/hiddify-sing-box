@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -83,6 +84,10 @@ func transferOf(m *OutboundMonitoring, tag string) *bool {
 
 // startTransferMonitor runs the first cycle, and its transfer check, until tested work.
 func startTransferMonitor(t *testing.T, url, endpoint string, tested []string, outbounds ...adapter.Outbound) *OutboundMonitoring {
+	return startTransferMonitorWith(t, url, endpoint, 0, tested, outbounds...)
+}
+
+func startTransferMonitorWith(t *testing.T, url, endpoint string, concurrency int, tested []string, outbounds ...adapter.Outbound) *OutboundMonitoring {
 	m := newTestMonitor(t, nil, option.MonitoringOptions{
 		Interval:       badoption.Duration(time.Hour),
 		Workers:        2,
@@ -93,6 +98,7 @@ func startTransferMonitor(t *testing.T, url, endpoint string, tested []string, o
 			UploadBytes:   64 << 10,
 			DownloadBytes: 128 << 10,
 			Timeout:       badoption.Duration(500 * time.Millisecond),
+			Concurrency:   concurrency,
 		},
 	}, outbounds...)
 	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
@@ -199,7 +205,7 @@ func TestH_MonitoringTransferCheckForgets(t *testing.T) {
 	m := startTransferMonitor(t, url, endpoint, []string{"good", "choked", "alone"}, good, choked, alone, grp)
 
 	no := false
-	m.setTransfer("alone", &no, nil) // as a check left it when it was a candidate
+	m.setTransfer("alone", &no, 0, nil) // as a check left it when it was a candidate
 	m.checkTransfers()
 	require.Nil(t, transferOf(m, "alone"), "no candidate now: unchecked again")
 	require.NotNil(t, transferOf(m, "choked"))
@@ -221,9 +227,9 @@ func TestH_MonitoringTransferCheckReplacedInstance(t *testing.T) {
 	m := startTransferMonitor(t, url, endpoint, []string{"good", "choked"}, good, choked, grp)
 
 	yes := true
-	m.setTransfer("choked", &yes, good) // not the instance monitored as choked
+	m.setTransfer("choked", &yes, 0, good) // not the instance monitored as choked
 	require.False(t, *transferOf(m, "choked"))
-	m.setTransfer("choked", &yes, choked)
+	m.setTransfer("choked", &yes, 0, choked)
 	require.True(t, *transferOf(m, "choked"))
 }
 
@@ -247,7 +253,7 @@ func TestH_MonitoringTransferCheckDuringNotice(t *testing.T) {
 	state.mu.Unlock()
 
 	no := false
-	m.setTransfer("good", &no, nil)
+	m.setTransfer("good", &no, 0, nil)
 	require.Equal(t, delay, m.history.LoadURLTestHistory("good").Delay, "the notice is not stored as a result")
 	his := m.OutboundsHistory("grp")["good"]
 	require.Equal(t, delay, his.Delay, "the group reads the confirmed result")
@@ -330,4 +336,87 @@ func TestH_MonitoringTransferCheckThenCycleAgain(t *testing.T) {
 	require.True(t, *transferOf(m, "good"))
 	require.NotNil(t, transferOf(m, "choked"))
 	require.False(t, *transferOf(m, "choked"), "the check ran again after the new cycle")
+}
+
+// delayingDial waits before every write: a path that carries everything, slowly.
+func delayingDial(addr M.Socksaddr, wait time.Duration) func(context.Context, string, M.Socksaddr) (net.Conn, error) {
+	plain := dialTo(addr, nil)
+	return func(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+		conn, err := plain(ctx, network, destination)
+		if err != nil {
+			return nil, err
+		}
+		return &delayConn{Conn: conn, wait: wait}, nil
+	}
+}
+
+type delayConn struct {
+	net.Conn
+	wait time.Duration
+}
+
+func (c *delayConn) Write(p []byte) (int, error) {
+	time.Sleep(c.wait)
+	return c.Conn.Write(p)
+}
+
+// The transfer check records how long a member's transfers took when it passed, for a
+// balancer's transfer_weight (hiddify-app #2939), and none for a member that failed or whose
+// result was forgotten.
+func TestH_MonitoringTransferTime(t *testing.T) {
+	url, endpoint, addr := transferServer(t, false)
+	fast := &fakeOutbound{tag: "fast", dial: dialTo(addr, nil)}
+	slow := &fakeOutbound{tag: "slow", dial: delayingDial(addr, 20*time.Millisecond)}
+	choked := &fakeOutbound{tag: "choked", dial: stallingDial(addr)}
+	grp := &fakeGroup{fakeOutbound: fakeOutbound{tag: "grp"}, all: []string{"fast", "slow", "choked"}}
+	m := startTransferMonitor(t, url, endpoint, []string{"fast", "slow", "choked"}, fast, slow, choked, grp)
+
+	require.NotNil(t, transferOf(m, "slow"))
+	require.True(t, *transferOf(m, "slow"))
+	require.NotZero(t, m.getUrlTest("fast").TransferTime)
+	require.Greater(t, m.getUrlTest("slow").TransferTime, m.getUrlTest("fast").TransferTime)
+	require.False(t, *transferOf(m, "choked"))
+	require.Zero(t, m.getUrlTest("choked").TransferTime, "failed: no time")
+	m.forgetTransfers(nil)
+	require.Zero(t, m.getUrlTest("fast").TransferTime, "forgotten with the result")
+}
+
+// With concurrency 1 the members are checked one at a time, so they do not share the bandwidth
+// and their times compare; by default several run at once.
+func TestH_MonitoringTransferConcurrency(t *testing.T) {
+	for _, concurrency := range []int{1, 0} {
+		var running, most atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/__down":
+				now := running.Add(1)
+				for seen := most.Load(); now > seen && !most.CompareAndSwap(seen, now); seen = most.Load() {
+				}
+				time.Sleep(50 * time.Millisecond)
+				n, _ := strconv.Atoi(r.URL.Query().Get("bytes"))
+				w.Write(make([]byte, n))
+				running.Add(-1)
+			case "/__up":
+				io.Copy(io.Discard, r.Body)
+			default:
+				time.Sleep(3 * time.Millisecond)
+				w.WriteHeader(http.StatusNoContent)
+			}
+		}))
+		addr := M.ParseSocksaddr(server.Listener.Addr().String())
+		a := &fakeOutbound{tag: "a", dial: dialTo(addr, nil)}
+		b := &fakeOutbound{tag: "b", dial: dialTo(addr, nil)}
+		c := &fakeOutbound{tag: "c", dial: dialTo(addr, nil)}
+		grp := &fakeGroup{fakeOutbound: fakeOutbound{tag: "grp"}, all: []string{"a", "b", "c"}}
+		m := startTransferMonitorWith(t, server.URL+"/generate_204", server.URL, concurrency, []string{"a", "b", "c"}, a, b, c, grp)
+		for _, tag := range []string{"a", "b", "c"} {
+			require.NotZero(t, m.getUrlTest(tag).TransferTime, tag)
+		}
+		if concurrency == 1 {
+			require.EqualValues(t, 1, most.Load(), "one at a time")
+		} else {
+			require.Greater(t, most.Load(), int32(1), "the workers run at once")
+		}
+		server.Close()
+	}
 }

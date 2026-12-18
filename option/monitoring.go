@@ -79,6 +79,10 @@ type TransferCheckOptions struct {
 	// Timeout is how long one outbound has for both transfers at one endpoint, three times as
 	// long over a DNS tunnel, as for its URL test; 10s when 0.
 	Timeout badoption.Duration `json:"timeout,omitempty"`
+	// Concurrency is how many outbounds are checked at once; 0 is the monitoring's workers.
+	// With 1 each is checked alone: the checks do not share the device's bandwidth, so their
+	// transfer times compare (a balancer's transfer_weight).
+	Concurrency int `json:"concurrency,omitempty"`
 }
 
 // KeepTopOptions are the options of keep top (common/monitoring/h_keep_top.go). //H

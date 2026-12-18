@@ -13,12 +13,25 @@ import (
 //   - jitter: with jitter_weight, a member counts as its delay plus weight times its jitter
 //     (measure_jitter), so a member with a steady path wins over a slightly faster one whose round
 //     trips swing, which is what a game or a call feels.
+//   - transfer time: with transfer_weight, a member that passed the transfer check counts as its
+//     score plus weight times the time its transfers took, so the member that moves the check's
+//     sizes fastest wins over one with a lower delay that moves them slowly. A member with no
+//     time (not a candidate of the check, or not checked yet) counts as the slowest measured
+//     one: it is not known to be faster. Without a measured time the weight counts for nothing.
 //   - transfer: once a member of the group passed the transfer check (transfer_check), a member
 //     that failed it ranks behind every member that did not fail, in its own order. Before one
 //     passed the endpoint may be what failed, and the check counts for nothing.
-func scored(history map[string]*adapter.URLTestHistory, jitterWeight float64) map[string]*adapter.URLTestHistory {
+func scored(history map[string]*adapter.URLTestHistory, jitterWeight, transferWeight float64) map[string]*adapter.URLTestHistory {
 	transferPassed := transferCounts(history)
-	if jitterWeight <= 0 && !transferPassed {
+	var slowestTransfer uint32 // the longest transfer time measured in the group
+	if transferWeight > 0 {
+		for _, his := range history {
+			if scorable(his) && !failedTransfer(his) && his.TransferTime > slowestTransfer {
+				slowestTransfer = his.TransferTime
+			}
+		}
+	}
+	if jitterWeight <= 0 && !transferPassed && slowestTransfer == 0 {
 		return history
 	}
 	scores := make(map[string]float64, len(history))
@@ -30,6 +43,13 @@ func scored(history map[string]*adapter.URLTestHistory, jitterWeight float64) ma
 		score := float64(his.Delay)
 		if jitterWeight > 0 {
 			score += jitterWeight * float64(his.Jitter)
+		}
+		if slowestTransfer > 0 && !failedTransfer(his) {
+			took := his.TransferTime
+			if took == 0 {
+				took = slowestTransfer
+			}
+			score += transferWeight * float64(took)
 		}
 		scores[tag] = score
 		if !failedTransfer(his) && score > worstCarrying {

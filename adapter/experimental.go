@@ -56,6 +56,9 @@ type URLTestHistory struct {
 	// transfer_check), when a check of this run told; nil when not checked, or when no outbound
 	// passed that check, so the endpoint may be what failed. Never stored. //H
 	Transfer *bool `json:"-"` //H
+	// TransferTime: how long the transfer check's upload and download took through the
+	// outbound, in ms, when it passed that check; 0 otherwise. Never stored. //H
+	TransferTime uint32 `json:"-"` //H
 }
 
 type URLTestHistoryStorage interface {

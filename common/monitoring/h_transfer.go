@@ -24,11 +24,12 @@ type quality struct {
 // transferPlan is option.TransferCheckOptions with its defaults. The sizes have none: what is
 // moved, and in which direction, is the config's choice (0 moves nothing that way).
 type transferPlan struct {
-	endpoints  []string
-	upload     int
-	download   int
-	candidates int
-	timeout    time.Duration
+	endpoints   []string
+	upload      int
+	download    int
+	candidates  int
+	timeout     time.Duration
+	concurrency int // 0: the monitoring's workers
 }
 
 const (
@@ -45,11 +46,12 @@ func qualityOf(options option.MonitoringOptions) *quality {
 		return measured
 	}
 	plan := &transferPlan{
-		endpoints:  append([]string(nil), check.Endpoints...),
-		upload:     max(check.UploadBytes, 0),
-		download:   max(check.DownloadBytes, 0),
-		candidates: check.Candidates,
-		timeout:    check.Timeout.Build(),
+		endpoints:   append([]string(nil), check.Endpoints...),
+		upload:      max(check.UploadBytes, 0),
+		download:    max(check.DownloadBytes, 0),
+		candidates:  check.Candidates,
+		timeout:     check.Timeout.Build(),
+		concurrency: max(check.Concurrency, 0),
 	}
 	if plan.upload == 0 && plan.download == 0 {
 		return measured
@@ -95,8 +97,13 @@ func (m *OutboundMonitoring) checkTransfers() {
 		return
 	}
 	results := make([]transferResult, len(tags))
+	took := make([]time.Duration, len(tags))       // how long the transfers of a candidate that passed took
 	through := make([]adapter.Outbound, len(tags)) // the instances checked: a reload may replace one meanwhile
-	slots := make(chan struct{}, max(m.workersCount, 1))
+	concurrency := plan.concurrency
+	if concurrency == 0 {
+		concurrency = m.workersCount
+	}
+	slots := make(chan struct{}, max(concurrency, 1))
 	var wg sync.WaitGroup
 	for i, tag := range tags {
 		wg.Add(1)
@@ -104,7 +111,7 @@ func (m *OutboundMonitoring) checkTransfers() {
 			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			results[i], through[i] = m.transferOf(tag, plan)
+			results[i], took[i], through[i] = m.transferOf(tag, plan)
 		}()
 	}
 	wg.Wait()
@@ -134,11 +141,15 @@ func (m *OutboundMonitoring) checkTransfers() {
 			continue
 		}
 		var transfer *bool
+		var transferTime uint32
 		if passed > 0 && results[i] != transferUnknown {
 			ok := results[i] == transferPassed
 			transfer = &ok
+			if ok {
+				transferTime = max(uint32(took[i].Milliseconds()), 1) // 0 is not measured
+			}
 		}
-		m.setTransfer(tag, transfer, through[i])
+		m.setTransfer(tag, transfer, transferTime, through[i])
 	}
 	m.forgetTransfers(candidates)
 	if m.measures().transfer == nil {
@@ -169,7 +180,7 @@ func (m *OutboundMonitoring) forgetTransfers(keep map[string]struct{}) {
 	}
 	for tag := range reg.outbounds {
 		if _, kept := keep[tag]; !kept {
-			m.setTransfer(tag, nil, nil)
+			m.setTransfer(tag, nil, 0, nil)
 		}
 	}
 }
@@ -249,11 +260,12 @@ const (
 )
 
 // transferOf reports what the check learned of tag, each endpoint tried in turn within the
-// plan's timeout, and the instance it went through: nil when tag is no longer monitored.
-func (m *OutboundMonitoring) transferOf(tag string, plan *transferPlan) (transferResult, adapter.Outbound) {
+// plan's timeout, how long the transfers took at the endpoint that passed, and the instance it
+// went through: nil when tag is no longer monitored.
+func (m *OutboundMonitoring) transferOf(tag string, plan *transferPlan) (transferResult, time.Duration, adapter.Outbound) {
 	state := m.getState(tag)
 	if state == nil {
-		return transferUnknown, nil
+		return transferUnknown, 0, nil
 	}
 	release := adapter.AcquireOutbound(state.outbound) // a lazy outbound stays over the check
 	defer release()
@@ -261,10 +273,13 @@ func (m *OutboundMonitoring) transferOf(tag string, plan *transferPlan) (transfe
 	result := transferUnknown
 	for _, endpoint := range plan.endpoints {
 		ctx, cancel := context.WithTimeout(m.ctx, timeout)
+		start := time.Now()
 		err := urltest.URLTestTransfer(ctx, endpoint, state.outbound, plan.upload, plan.download)
+		took := time.Since(start)
 		cancel()
 		if err == nil {
-			return transferPassed, state.outbound
+			m.logger.Debug("outbound ", tag, ": transfer check at ", endpoint, " passed in ", took)
+			return transferPassed, took, state.outbound
 		}
 		m.logger.Debug("outbound ", tag, ": transfer check at ", endpoint, " failed: ", err)
 		var rejected *urltest.TransferRejectedError
@@ -272,28 +287,31 @@ func (m *OutboundMonitoring) transferOf(tag string, plan *transferPlan) (transfe
 			result = transferFailed
 		}
 	}
-	return result, state.outbound
+	return result, 0, state.outbound
 }
 
-// setTransfer records the transfer check's result of tag, and tells its groups when it changed.
+// setTransfer records the transfer check's result of tag, with how long its transfers took in
+// ms when it passed (0 otherwise), and tells its groups when either changed.
 // through is the instance the check went through, nil for whichever is there: when a reload
 // replaced it meanwhile the result is dropped, as the new instance is unchecked.
-func (m *OutboundMonitoring) setTransfer(tag string, transfer *bool, through adapter.Outbound) {
+func (m *OutboundMonitoring) setTransfer(tag string, transfer *bool, transferTime uint32, through adapter.Outbound) {
 	state := m.getState(tag)
 	if state == nil || (through != nil && state.outbound != through) {
 		return
 	}
 	state.mu.Lock()
 	known := state.history.Transfer
-	if (known == nil) == (transfer == nil) && (known == nil || *known == *transfer) {
+	if (known == nil) == (transfer == nil) && (known == nil || *known == *transfer) && state.history.TransferTime == transferTime {
 		state.mu.Unlock()
 		return
 	}
 	state.history.Transfer = transfer
+	state.history.TransferTime = transferTime
 	if state.tentative {
 		// a staged test of it shows a notice: history is that miss, not a result, and is not
 		// stored (see applyInterim); the groups read confirmed meanwhile, which takes the result
 		state.confirmed.Transfer = transfer
+		state.confirmed.TransferTime = transferTime
 	} else {
 		m.storeHistory(tag, state.history)
 	}
