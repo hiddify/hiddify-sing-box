@@ -351,6 +351,7 @@ func buildConfig(options option.PsiphonOutboundOptions, timeout time.Duration, t
 		return nil, err //H
 	} //H
 	applyModeTactics(config, options)                                        //H: see h_mode.go
+	applyServerAffinity(config, options)                                     //H: see h_affinity.go
 	if err = checkServerEntriesFile(options.ServerEntriesFile); err != nil { //H: see h_server_entries.go
 		return nil, err //H
 	} //H

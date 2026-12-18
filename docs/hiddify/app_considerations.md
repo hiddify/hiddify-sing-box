@@ -304,6 +304,9 @@ do about it. Items marked **Required** break or misbehave until they are handled
     (personal Conduit) and `obfuscated_server_list_root_url`. `inproxy` works only as the first hop
     (the unblocker hop), not behind a detour (extra security); the app should not offer it there.
     An OSL root that is not Psiphon's makes the outbound a ModPsiphon.
+  - Psiphon: `server_affinity_grace_period`, a longer head start for the server of the last tunnel, so
+    the exit IP stays the same after a reconnect while that server answers (hiddify-app#2935). Zero
+    keeps the tunnel core's 1s; hiddify-core sets it when the user asks for a stable exit IP.
   - AmneziaWG: 3.x settings (`header_protection_key`, `content_padding_addition`, the timers,
     `random_trailers`, `disable_cookies`), `s3`/`s4` and `h1`–`h4` ranges now work.
   - Multiplex: `protocol: "rmux"`.

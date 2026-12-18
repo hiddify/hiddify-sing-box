@@ -22,6 +22,9 @@ type PsiphonOutboundOptions struct {
 	AllowDefaultDNSResolverWithBindToDevice *bool                  `json:"allow_default_dns_resolver_with_bind_to_device,omitempty"`
 	EstablishTunnelTimeout                  badoption.Duration     `json:"establish_tunnel_timeout,omitempty"`
 	Scanner                                 *PsiphonScannerOptions `json:"scanner,omitempty"` //H
+	// ServerAffinityGracePeriod is the head start the server of the last tunnel gets before the
+	// other servers are tried; the tunnel core's own (1s) when zero. See protocol/psiphon/h_affinity.go.
+	ServerAffinityGracePeriod badoption.Duration `json:"server_affinity_grace_period,omitempty"` //H
 
 	PsiphonModeOptions //H: protocol_mode, in-proxy (Conduit), OSL, see h_psiphon_mode.go
 	// ServerEntriesFile is a file of Psiphon server entries imported at each start, so the first
