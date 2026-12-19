@@ -57,6 +57,9 @@ func ConnectTunnel(ctx context.Context, dialer N.Dialer, tlsConfig aTLS.Config, 
 	if !ok || quicEndpoint == nil {
 		return nil, nil, nil, nil, errors.New("missing HTTP/3 UDP endpoint")
 	}
+	quicAddr := quicEndpoint.AddrPort()                                     //H: net.IPv4 gives ::ffff:a.b.c.d, and a proxy sent there gets no answer
+	quicAddr = netip.AddrPortFrom(quicAddr.Addr().Unmap(), quicAddr.Port()) //H: so dial plain IPv4, as warpscan does
+	quicEndpoint = net.UDPAddrFromAddrPort(quicAddr)
 	udpConn, err := dialer.ListenPacket(ctx, M.SocksaddrFromNetIP(quicEndpoint.AddrPort()))
 	if err != nil {
 		return nil, nil, nil, nil, err

@@ -207,7 +207,7 @@ func TestH_ConnectTunnelListenError(t *testing.T) {
 	dialer := &hFailingDialer{}
 	_, _, _, _, err := ConnectTunnel(ctx, dialer, nil, DefaultQuicConfig(0, 0), "https://cloudflareaccess.com", &net.UDPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 443}, false)
 	require.ErrorContains(t, err, "listen refused")
-	require.Equal(t, M.ParseSocksaddr("192.0.2.1:443"), dialer.listened.Unwrap())
+	require.Equal(t, M.ParseSocksaddr("192.0.2.1:443"), dialer.listened) // plain IPv4, not ::ffff:192.0.2.1
 }
 
 // hFailingDialer fails every dial at once, as a detour does when its own server cannot be
