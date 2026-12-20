@@ -91,7 +91,31 @@ func TestH_HotReloadMonitoringSchedule(t *testing.T) {
 	require.True(t, result.IsEmpty())
 
 	// other monitoring options still need a restart
-	otherURL := hParseOptions(t, ctx, `{
+	moreWorkers := hParseOptions(t, ctx, withMonitoring(`, "workers": 3`))
+	_, err = instance.HotReloadWithResult(context.Background(), &moreWorkers)
+	require.EqualError(t, err, "hot reload cannot change: experimental.monitoring.workers")
+}
+
+// The test URLs come from the app's connection test URL and a subscription's connection-test-url
+// header, so a switch between such profiles changes them: a hot reload sets them on the running
+// monitoring, which tests every outbound against them at once, instead of refusing, which
+// restarted the core and dropped its connections.
+func TestH_HotReloadMonitoringURLs(t *testing.T) {
+	var oldHits, newHits atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/old":
+			oldHits.Add(1)
+		case "/new":
+			newHits.Add(1)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(server.Close)
+
+	ctx := include.Context(context.Background())
+	withURLs := func(urls string) string {
+		return `{
 	"log": {"disabled": true},
 	"outbounds": [
 		{"type": "selector", "tag": "select", "outbounds": ["a", "b"], "default": "a"},
@@ -99,10 +123,43 @@ func TestH_HotReloadMonitoringSchedule(t *testing.T) {
 		{"type": "direct", "tag": "b"}
 	],
 	"route": {"final": "select"},
-	"experimental": {"monitoring": {"urls": ["http://127.0.0.1:1/other"], "ipinfo_url": "` + server.URL + `/ip", "url_test_timeout": "5s"}}
-}`)
-	_, err = instance.HotReloadWithResult(context.Background(), &otherURL)
-	require.EqualError(t, err, "hot reload cannot change: experimental.monitoring.urls")
+	"experimental": {"monitoring": {"urls": [` + urls + `], "ipinfo_url": "` + server.URL + `/ip",
+		"url_test_timeout": "5s", "interval": "10m"}}
+}`
+	}
+	two := `"` + server.URL + `/unused1", "` + server.URL + `/unused2", "` + server.URL + `/old"`
+	instance, err := box.New(box.Options{Context: ctx, Options: hParseOptions(t, ctx, withURLs(two))})
+	require.NoError(t, err)
+	t.Cleanup(func() { instance.Close() })
+	require.NoError(t, instance.Start())
+	a := hOutbound(t, instance, "a")
+	monitor := monitoring.Get(ctx)
+	tested := func(tag string, after time.Time) func() bool {
+		return func() bool {
+			history := monitor.OutboundsHistory("select")[tag]
+			return history != nil && history.Time.After(after)
+		}
+	}
+	require.Eventually(t, tested("a", time.Time{}), 10*time.Second, 20*time.Millisecond, "tested at the start")
+
+	// one URL instead of three: a test that runs on must not index past the new list
+	newURL := hParseOptions(t, ctx, withURLs(`"`+server.URL+`/new"`))
+	switchedAt := time.Now()
+	result, err := instance.HotReloadWithResult(context.Background(), &newURL)
+	require.NoError(t, err, "no restart")
+	require.True(t, result.MonitoringURLs)
+	require.False(t, result.MonitoringSchedule)
+	require.True(t, result.Outbounds.IsEmpty(), "nothing rebuilt")
+	require.Same(t, a, hOutbound(t, instance, "a"))
+	// every outbound is tested again against the new URL at once, not at the next interval
+	require.Eventually(t, func() bool {
+		return tested("a", switchedAt)() && tested("b", switchedAt)() && newHits.Load() >= 2
+	}, 10*time.Second, 20*time.Millisecond, "tested against the new URL right after the switch")
+
+	// the same URLs again change nothing
+	result, err = instance.HotReloadWithResult(context.Background(), &newURL)
+	require.NoError(t, err)
+	require.True(t, result.IsEmpty())
 }
 
 // the schedule is reloadable; the check names what is not
@@ -111,6 +168,8 @@ func TestH_HotReloadCheckMonitoringSchedule(t *testing.T) {
 	oldOptions := hParseOptions(t, ctx, `{"experimental": {"monitoring": {"urls": ["http://a"], "interval": "10m", "idle_timeout": "30m"}}}`)
 	newOptions := hParseOptions(t, ctx, `{"experimental": {"monitoring": {"urls": ["http://a"], "interval": "1m", "idle_timeout": "3m", "measure_jitter": true}}}`)
 	require.NoError(t, box.CheckHotReload(ctx, oldOptions, newOptions))
+	otherURLs := hParseOptions(t, ctx, `{"experimental": {"monitoring": {"urls": ["http://b", "http://c"], "interval": "1m"}}}`)
+	require.NoError(t, box.CheckHotReload(ctx, oldOptions, otherURLs), "the test URLs are reloadable")
 	withWorkers := hParseOptions(t, ctx, `{"experimental": {"monitoring": {"urls": ["http://a"], "interval": "1m", "workers": 3}}}`)
 	require.EqualError(t, box.CheckHotReload(ctx, oldOptions, withWorkers), "hot reload cannot change: experimental.monitoring.workers")
 }

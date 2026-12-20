@@ -77,8 +77,8 @@ type OutboundMonitoring struct {
 	pause            pause.Manager
 	pauseCallback    *list.Element[pause.Callback]
 	started          bool
-	closed           bool // H: set by Close; with started, guarded by access: Touch starts nothing after it
-	urls             []string
+	closed           bool                     // H: set by Close; with started, guarded by access: Touch starts nothing after it
+	urls             atomic.Pointer[[]string] // H: the test URLs, in the order they are tried; a hot reload replaces them, see SetURLs
 	ipInfoURL        string
 	ipv6Access       sync.Mutex                // H: guards ipv6
 	ipv6             map[string]*ipv6Knowledge // H: what is known of each outbound's IPv6, see h_ipv6.go
@@ -317,11 +317,6 @@ func NewOutboundMonitoring(ctx context.Context, logger log.ContextLogger, option
 	}
 	onDemand := onDemandTimeouts(options.OnDemandTimeouts) //H
 
-	cloned := append([]string(nil), options.URLs...)
-	if len(cloned) == 0 {
-		cloned = []string{defaultURLTest}
-	}
-
 	var history adapter.URLTestHistoryStorage
 	if historyFromCtx := service.PtrFromContext[urltest.HistoryStorage](ctx); historyFromCtx != nil {
 		history = historyFromCtx
@@ -335,7 +330,6 @@ func NewOutboundMonitoring(ctx context.Context, logger log.ContextLogger, option
 	m := &OutboundMonitoring{
 		ctx:             ctx,
 		cancel:          cancel,
-		urls:            cloned,
 		ipInfoURL:       options.IpInfoURL,
 		ipv6:            make(map[string]*ipv6Knowledge), //H
 		verifyIPv6:      options.VerifyIPv6,              //H
@@ -358,6 +352,8 @@ func NewOutboundMonitoring(ctx context.Context, logger log.ContextLogger, option
 	}
 	m.registry.Store(newMonitoringRegistry())
 	m.storeSchedule(options)                                     //H: interval, idle timeout, jitter
+	urls := urlsOf(options.URLs)                                 //H: see h_urls.go
+	m.urls.Store(&urls)                                          //H
 	m.keepTop.options = options.KeepTop                          //H
 	m.parkLazy.Store(options.KeepTop != nil)                     //H
 	if service.FromContext[adapter.IPv6Capability](ctx) == nil { //H: what the DNS router and the route ask
@@ -751,10 +747,10 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim 
 
 	release := adapter.AcquireOutbound(out.outbound) //H: a lazy outbound stays over the test's connections
 	defer func() { release() }()                     //H: unless handed to the IP lookup, see learnIpInfo
-	idx := m.currentLinkIndex.Load()
-	factor := m.timeoutFactor(out.outbound) //H
-	if m.testsByConnection(out) {           //H: only a detour, to a fixed target; see testsByConnection
-		return m.connectionTest(parent, tag, out.outbound, m.urls[idx], factor*m.urlTestTimeout) //H
+	testURL := m.currentURL()                        //H: the URLs can be replaced while a test runs
+	factor := m.timeoutFactor(out.outbound)          //H
+	if m.testsByConnection(out) {                    //H: only a detour, to a fixed target; see testsByConnection
+		return m.connectionTest(parent, tag, out.outbound, testURL, factor*m.urlTestTimeout) //H
 	} //H
 
 	var ( //H
@@ -762,11 +758,11 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim 
 		err   error
 	)
 	if staged { //H
-		delay, err = m.stagedURLTest(parent, m.urls[idx], out.outbound, interim, worked)
+		delay, err = m.stagedURLTest(parent, testURL, out.outbound, interim, worked)
 	} else {
 		ctx, cancel := context.WithTimeout(parent, factor*m.urlTestTimeout) //H
 		defer cancel()
-		delay, err = urltest.URLTest(ctx, m.urls[idx], out.outbound)
+		delay, err = urltest.URLTest(ctx, testURL, out.outbound)
 	}
 
 	his := adapter.URLTestHistory{
@@ -795,11 +791,11 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim 
 		return his, nil                                                  //H
 	} //H
 	if m.verifyIPv6 && m.ipv6Due(tag, known) { //H: once per run, again once a "no IPv6" is forgotten
-		his.IPv6 = m.verifyIPv6Of(parent, out, m.urls[idx]) //H
+		his.IPv6 = m.verifyIPv6Of(parent, out, testURL) //H
 	} //H
 	if m.measures().jitter { //H
-		his.Jitter = m.measureJitterOf(parent, out, m.urls[idx], known.Jitter) //H
-		m.logger.Info("MONITORING jitter ", tag, ": ", his.Jitter, " ms")      //H
+		his.Jitter = m.measureJitterOf(parent, out, testURL, known.Jitter) //H
+		m.logger.Info("MONITORING jitter ", tag, ": ", his.Jitter, " ms")  //H
 	} //H
 	// H: the lookup goes on apart from the test, holding the outbound in the test's place; see h_exit_ipinfo.go
 	m.learnIpInfo(tag, out, known.IpInfo == nil || known.IpInfoFromCache, release) //H
@@ -849,7 +845,8 @@ func (m *OutboundMonitoring) runCycle() (worked bool) { //H: whether an outbound
 		}
 	}()
 
-	for idx, _ := range m.urls {
+	urls := m.testURLs() //H: one list for the cycle; a hot reload may replace it meanwhile, see SetURLs
+	for idx := range urls {
 		outcomes := m.runStage(cycleID, tags)
 		success := 0
 		for _, result := range outcomes {
@@ -857,11 +854,11 @@ func (m *OutboundMonitoring) runCycle() (worked bool) { //H: whether an outbound
 				success++
 			}
 		}
-		if success > 0 || idx == len(m.urls)-1 {
+		if success > 0 || idx == len(urls)-1 {
 			worked = success > 0 //H
 			return
 		}
-		m.currentLinkIndex.Store((m.currentLinkIndex.Load() + 1) % uint32(len(m.urls)))
+		m.currentLinkIndex.Store((m.currentLinkIndex.Load() + 1) % uint32(len(urls)))
 	}
 	return //H
 }

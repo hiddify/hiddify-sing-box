@@ -74,18 +74,18 @@ func (m *OutboundMonitoring) SetSchedule(options option.MonitoringOptions) {
 		m.forgetTransfers(nil)
 	}
 	if jitterOn && running {
-		m.retestForJitter()
+		m.retestEvery("jitter is measured from now")
 	}
 }
 
-// retestForJitter tests every outbound again, in a cycle whose results the groups take at once.
-func (m *OutboundMonitoring) retestForJitter() {
+// retestEvery tests every outbound again, in a cycle whose results the groups take at once.
+func (m *OutboundMonitoring) retestEvery(reason string) {
 	select {
 	case <-m.ctx.Done():
 		return
 	default:
 	}
-	m.logger.Info("MONITORING jitter is measured from now: testing every outbound again")
+	m.logger.Info("MONITORING ", reason, ": testing every outbound again")
 	for _, state := range m.reg().outbounds {
 		state.mu.Lock()
 		state.invalid = true

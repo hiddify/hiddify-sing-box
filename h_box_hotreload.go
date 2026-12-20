@@ -3,6 +3,7 @@ package box
 import (
 	"bytes"
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
@@ -22,7 +23,7 @@ import (
 //
 // Reloadable: outbounds, endpoints, inbounds (TUN too: closed, then opened again), DNS
 // servers/rules/final, route rules/rule_set/final, the log level, and the monitoring's keep top,
-// interval, idle timeout and jitter measuring. Anything else must stay the same (see
+// interval, idle timeout, jitter measuring and test URLs. Anything else must stay the same (see
 // CheckHotReload).
 
 // HotReloadChanges lists the tags a hot reload touched.
@@ -48,13 +49,16 @@ type HotReloadResult struct {
 	// the monitoring's interval, idle timeout or jitter measuring changed: set on the running
 	// monitoring, nothing rebuilt (hiddify-app #2522: an auto select goal sets them)
 	MonitoringSchedule bool
-	LogLevel           bool // the log level changed: set on the running log, nothing rebuilt
+	// the monitoring's test URLs changed (the app's connection test URL, a subscription's
+	// connection-test-url header): set on the running monitoring, which tests every outbound again
+	MonitoringURLs bool
+	LogLevel       bool // the log level changed: set on the running log, nothing rebuilt
 }
 
 // IsEmpty says that nothing has to be rebuilt; a new log level is set either way.
 func (r HotReloadResult) IsEmpty() bool {
 	return r.Outbounds.IsEmpty() && r.DNSServers.IsEmpty() && r.Inbounds.IsEmpty() &&
-		!r.RouteRules && !r.DNSRules && !r.RouteFinal && !r.DNSFinal && !r.KeepTop && !r.MonitoringSchedule
+		!r.RouteRules && !r.DNSRules && !r.RouteFinal && !r.DNSFinal && !r.KeepTop && !r.MonitoringSchedule && !r.MonitoringURLs
 }
 
 // HotReload applies options to the running box without restarting it. It returns an error,
@@ -556,6 +560,7 @@ func planHotReload(ctx context.Context, oldOptions, newOptions option.Options) (
 	if plan.result.MonitoringSchedule, err = contentChanged(ctx, monitoringSchedule(oldOptions), monitoringSchedule(newOptions)); err != nil {
 		return nil, err
 	}
+	plan.result.MonitoringURLs = !slices.Equal(monitoringURLs(oldOptions), monitoringURLs(newOptions))
 	oldLevel, err := logLevel(oldOptions.Log)
 	if err != nil {
 		return nil, E.Cause(err, "running options")
@@ -619,8 +624,16 @@ func monitoringSchedule(options option.Options) option.MonitoringOptions {
 	}
 }
 
+// monitoringURLs is the test URLs of the monitoring, which a hot reload can change.
+func monitoringURLs(options option.Options) []string {
+	if options.Experimental == nil || options.Experimental.Monitoring == nil {
+		return nil
+	}
+	return options.Experimental.Monitoring.URLs
+}
+
 // withoutReloadableMonitoring is experimental without the monitoring options a hot reload can
-// change (keep top, the schedule), for comparing the rest.
+// change (keep top, the schedule, the test URLs), for comparing the rest.
 func withoutReloadableMonitoring(experimental *option.ExperimentalOptions) *option.ExperimentalOptions {
 	if experimental == nil || experimental.Monitoring == nil {
 		return experimental
@@ -631,6 +644,7 @@ func withoutReloadableMonitoring(experimental *option.ExperimentalOptions) *opti
 	monitoringRest.Interval, monitoringRest.IdleTimeout, monitoringRest.MeasureJitter = 0, 0, false
 	monitoringRest.TransferCheck = nil
 	monitoringRest.FailureCheck = nil
+	monitoringRest.URLs = nil
 	rest.Monitoring = &monitoringRest
 	return &rest
 }
@@ -750,6 +764,11 @@ func (s *Box) applyHotReload(ctx context.Context, plan *hotReloadPlan) error {
 	if plan.result.KeepTop {
 		if monitor := monitoring.Get(s.ctx); monitor != nil {
 			monitor.SetKeepTop(keepTopOptions(plan.newOptions))
+		}
+	}
+	if plan.result.MonitoringURLs {
+		if monitor := monitoring.Get(s.ctx); monitor != nil {
+			monitor.SetURLs(option.MonitoringOptions{URLs: monitoringURLs(plan.newOptions)})
 		}
 	}
 	// what is referenced is read from the options: the rules, each outbound's resolver
