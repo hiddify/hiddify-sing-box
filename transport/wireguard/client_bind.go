@@ -38,12 +38,18 @@ type ClientBind struct {
 }
 
 func NewClientBind(ctx context.Context, logger logger.Logger, dialer N.Dialer, destination M.Socksaddr, reserved [3]uint8) *ClientBind {
+	// done is closed while the bind is not open, and Open makes a new one. A bind starts not open:
+	// the device exists, and the fallback or the MTU discovery may send a handshake through it,
+	// before it is brought up. A send then ends with net.ErrClosed, as it does on a closed bind,
+	// and does not dial with the context that only Open makes.
+	notOpen := make(chan struct{}) //H
+	close(notOpen)                 //H
 	return &ClientBind{
 		ctx:                 ctx,
 		logger:              logger,
 		dialer:              dialer,
 		reservedForEndpoint: make(map[netip.AddrPort][3]uint8),
-		done:                make(chan struct{}),
+		done:                notOpen, //H
 		destination:         destination,
 		reserved:            reserved,
 	}
