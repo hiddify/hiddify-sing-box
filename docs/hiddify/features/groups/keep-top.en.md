@@ -127,8 +127,8 @@ It does not. It only decides which outbounds exist and which are used.
   changed, added or removed by a hot reload.
 - A test of a group tests the members in use. A test of one outbound by its tag runs also when
   it rests.
-- When there are no more lazy outbounds than `count`, and neither `answering` nor `countries`
-  is set, nothing rests.
+- When there are no more lazy outbounds than `count`, and none of `answering`, `countries` and
+  `max_delay` is set, nothing rests.
 
 Log lines start with `KEEP TOP`.
 
@@ -167,6 +167,7 @@ Outbound field:
 | `count` | int | `0` | How many lazy outbounds to keep in use: the fastest. `0`, with `answering` or `countries`, is all that fit those. |
 | `answering` | bool | `false` | Keep every lazy outbound that answers, and put one that stops answering to rest. `count` is not used. |
 | `countries` | list of strings | | Keep only outbounds whose exit is in one of these countries (two-letter codes), by the IP lookup of the test, or by the flag in the tag before it. |
+| `max_delay` | duration | | Keep only outbounds whose ping is at most this: a slower one counts as one that does not answer, rests, and another takes its place (its first slow ping among the kept ones is tested once more). With `count` `0`, all that are fast enough. A pinned or selected outbound is used whatever its ping. |
 | `batch` | int | `10` | How many outbounds are tested at a time, beside the best so far. Below `0`: all at once. |
 | `quick` | bool | `false` | End the pick once the outbounds still to test were slower at their last test than the ones found. |
 | `first_found` | bool | `false` | End the pick as soon as `count` of the outbounds tested in it answer, without testing the others. A `refresh` pick is not ended by it. No effect with `answering` or `count` `0`. |

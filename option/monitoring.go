@@ -96,6 +96,10 @@ type KeepTopOptions struct {
 	// Countries keeps only the outbounds whose exit is in one of these countries (two-letter
 	// codes), by the IP lookup of their test, or the flag in their tag before it.
 	Countries badoption.Listable[string] `json:"countries,omitempty"`
+	// MaxDelay, above 0, keeps only the outbounds whose ping is at most this: a slower one counts
+	// as one that does not answer, goes to rest, and another takes its place. With count 0 it
+	// keeps all that are fast enough. A pinned or selected outbound is used whatever its ping.
+	MaxDelay badoption.Duration `json:"max_delay,omitempty"`
 	// Batch is how many outbounds are tested at a time, beside the best found so far: 10 when
 	// 0, all of them at once below 0.
 	Batch int `json:"batch,omitempty"`

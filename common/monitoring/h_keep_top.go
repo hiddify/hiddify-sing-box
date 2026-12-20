@@ -113,6 +113,10 @@ func (m *OutboundMonitoring) SetKeepTop(options *option.KeepTopOptions) {
 	k := &m.keepTop
 	k.access.Lock()
 	defer k.access.Unlock()
+	// the pings kept are of the old max_delay: taken again from the tests, by the new one
+	if options != nil && k.options != nil && options.MaxDelay != k.options.MaxDelay {
+		clear(k.owners)
+	}
 	k.options = options
 	m.parkLazy.Store(options != nil)
 	if options == nil {
@@ -184,7 +188,7 @@ func (m *OutboundMonitoring) keepTopNoted(tag string) {
 		ping = &topPing{}
 		k.pings[tag] = ping
 	}
-	ping.Delay, ping.Time, ping.pick = int32(history.Delay), history.Time.Unix(), k.pick
+	ping.Delay, ping.Time, ping.pick = k.keepTopDelay(int32(history.Delay)), history.Time.Unix(), k.pick
 	if pingTimedOut(ping.Delay) {
 		ping.Delay = timeoutPing
 		ping.fails++
@@ -361,7 +365,7 @@ func (m *OutboundMonitoring) keepTopRefreshLocked(registry *monitoringRegistry) 
 		}
 		delete(k.pings, tag)
 		if history.Delay != 0 {
-			ping := &topPing{Delay: int32(history.Delay), Time: history.Time.Unix(), Good: int32(history.LastGood), Country: proxyCountry(tag, &history)}
+			ping := &topPing{Delay: k.keepTopDelay(int32(history.Delay)), Time: history.Time.Unix(), Good: int32(history.LastGood), Country: proxyCountry(tag, &history)}
 			if pingTimedOut(ping.Delay) {
 				ping.Delay = timeoutPing
 			} else {
@@ -610,11 +614,11 @@ func (m *OutboundMonitoring) keepTopStepLocked(order topOrder) {
 	count := options.Count
 	countries := normalizeCountries(options.Countries)
 	// every outbound may be kept: the pick drops only the ones that do not answer, or of another
-	// country
+	// country, or slower than max_delay
 	if options.Answering || count <= 0 {
 		count = total
 	}
-	if total == 0 || (total <= count && !options.Answering && len(countries) == 0) {
+	if total == 0 || (total <= count && !options.Answering && len(countries) == 0 && options.MaxDelay <= 0) {
 		// nothing to leave out
 		was := k.on
 		m.keepTopStopLocked()

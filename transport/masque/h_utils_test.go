@@ -207,18 +207,31 @@ func TestH_ConnectTunnelListenError(t *testing.T) {
 	dialer := &hFailingDialer{}
 	_, _, _, _, err := ConnectTunnel(ctx, dialer, nil, DefaultQuicConfig(0, 0), "https://cloudflareaccess.com", &net.UDPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 443}, false)
 	require.ErrorContains(t, err, "listen refused")
-	require.Equal(t, M.ParseSocksaddr("192.0.2.1:443"), dialer.listened.Unwrap())
+	require.Equal(t, M.ParseSocksaddr("192.0.2.1:443"), dialer.listened) // plain IPv4, not ::ffff:192.0.2.1
+}
+
+func TestH_ConnectTunnelHTTP2DialsPlainIPv4(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	dialer := &hFailingDialer{}
+	_, _, _, _, err := ConnectTunnel(ctx, dialer, hClientTLS(t), DefaultQuicConfig(0, 0), "https://cloudflareaccess.com", &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 443}, true)
+	require.ErrorContains(t, err, "dial refused")
+	dialed := dialer.dialed.Load()
+	require.NotNil(t, dialed)
+	require.Equal(t, M.ParseSocksaddr("192.0.2.1:443"), *dialed) // plain IPv4, not ::ffff:192.0.2.1
 }
 
 // hFailingDialer fails every dial at once, as a detour does when its own server cannot be
 // resolved, and counts the attempts.
 type hFailingDialer struct {
 	listened M.Socksaddr
+	dialed   atomic.Pointer[M.Socksaddr]
 	dials    atomic.Int32
 }
 
 func (d *hFailingDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
 	d.dials.Add(1)
+	d.dialed.Store(&destination)
 	return nil, errors.New("dial refused")
 }
 

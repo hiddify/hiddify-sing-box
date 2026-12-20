@@ -5,6 +5,12 @@
 // was cut off, failed to decrypt ("cipher: message authentication failed"), and the read error
 // ended the QUIC connection. Wrap reads each packet into a buffer large enough for any UDP
 // payload, then copies it.
+//
+// QUIC also stops its reading with a read deadline (quic-go's Transport.Close sets one and waits
+// until the read returns). A proxy's packet connection over a stream (VLESS or VMess XUDP over
+// WebSocket, for example) has no read deadline of its own, so that read never returned: a
+// cancelled QUIC dial, and every close waiting for it, hung (hiddify-app#2951). Wrap gives such
+// a connection the read deadline the router gives it on other paths.
 package wholepacket
 
 import (
@@ -12,6 +18,8 @@ import (
 	"sync"
 
 	"github.com/sagernet/sing/common/buf"
+	"github.com/sagernet/sing/common/bufio"
+	"github.com/sagernet/sing/common/bufio/deadline"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
@@ -21,12 +29,16 @@ const maxUDPPacket = 65535
 
 var buffers = sync.Pool{New: func() any { return make([]byte, maxUDPPacket) }}
 
-// Wrap returns conn reading whole packets in ReadFrom. A UDP socket, or a connection already
-// wrapped, is returned as it is; the buffer-based packet methods are kept.
+// Wrap returns conn reading whole packets in ReadFrom, with a read deadline that works. A UDP
+// socket, or a connection already wrapped, is returned as it is; the buffer-based packet methods
+// are kept.
 func Wrap(conn net.PacketConn) net.PacketConn {
 	switch conn.(type) {
 	case *net.UDPConn, *packetConn, *netPacketConn:
 		return conn
+	}
+	if deadline.NeedAdditionalReadDeadline(conn) {
+		conn = deadline.NewPacketConn(bufio.NewPacketConn(conn))
 	}
 	if netConn, isNet := conn.(N.NetPacketConn); isNet {
 		return &netPacketConn{NetPacketConn: netConn}
