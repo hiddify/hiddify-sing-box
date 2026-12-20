@@ -9,7 +9,6 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common"
-	"github.com/sagernet/sing/common/auth"
 	"github.com/sagernet/sing/common/json/badoption"
 	N "github.com/sagernet/sing/common/network"
 
@@ -33,11 +32,11 @@ func runOpenVPNServerUser(t *testing.T, protocol string) {
 		blockedUser   = "blocked-user"
 	)
 	openVPNPort := reserveOpenVPNProtocolPort(t, protocol)
-	allowedProxyPort := reserveOpenVPNTCPPort(t)
-	blockedProxyPort := reserveOpenVPNTCPPort(t)
-	echoPort := reserveOpenVPNEchoPort(t)
-	readinessPort := reserveOpenVPNEchoPort(t)
-	certificates := createOpenVPNCertificateBundle(t)
+	allowedProxyPort := reserveLoopbackTCPPort(t)
+	blockedProxyPort := reserveLoopbackTCPPort(t)
+	echoPort := reserveEchoPort(t)
+	readinessPort := reserveEchoPort(t)
+	certificates := createVPNCertificateBundle(t)
 
 	serverOptions := option.OpenVPNServerEndpointOptions{
 		ListenOptions: option.ListenOptions{
@@ -47,7 +46,7 @@ func runOpenVPNServerUser(t *testing.T, protocol string) {
 		Network:     protocol,
 		Address:     []netip.Prefix{netip.MustParsePrefix(serverAddress + "/24")},
 		DuplicateCN: true,
-		Users: []auth.User{
+		Users: []option.VPNServerUser{
 			{Username: allowedUser, Password: "allowed-password"},
 			{Username: blockedUser, Password: "blocked-password"},
 		},
@@ -94,14 +93,12 @@ func runOpenVPNServerUser(t *testing.T, protocol string) {
 	startInstance(t, openVPNClientInstanceOptions(clientOptions(allowedUser, "allowed-password"), allowedProxyPort))
 	blockedInstance := startInstance(t, openVPNClientInstanceOptions(clientOptions(blockedUser, "blocked-password"), blockedProxyPort))
 
-	waitForOpenVPNClientReady(t, allowedProxyPort, readinessPort, serverAddress)
-	testSuitOpenVPN(t, allowedProxyPort, echoPort, serverAddress)
+	waitForVPNClientReady(t, allowedProxyPort, readinessPort, serverAddress)
+	testSuitVPN(t, allowedProxyPort, echoPort, serverAddress)
 
-	waitForOpenVPNStatus(t, requireOpenVPNEndpoint(t, blockedInstance, "openvpn-client"), 30*time.Second, func(status adapter.OpenVPNStatus) bool {
-		return status.State == adapter.OpenVPNStateConnected
-	})
-	closeEcho := startOpenVPNReadinessEcho(t, readinessPort)
+	waitForVPNState(t, requireVPNEndpoint[adapter.VPNEndpoint](t, blockedInstance, "openvpn-client"), adapter.VPNStateConnected, 30*time.Second)
+	closeEcho := startReadinessEcho(t, readinessPort)
 	defer closeEcho()
-	require.NoError(t, probeOpenVPNTCPWithTimeout(allowedProxyPort, serverAddress, readinessPort, 3*time.Second))
-	require.Error(t, probeOpenVPNTCPWithTimeout(blockedProxyPort, serverAddress, readinessPort, 3*time.Second))
+	require.NoError(t, probeVPNTCPWithTimeout(allowedProxyPort, serverAddress, readinessPort, 3*time.Second))
+	require.Error(t, probeVPNTCPWithTimeout(blockedProxyPort, serverAddress, readinessPort, 3*time.Second))
 }

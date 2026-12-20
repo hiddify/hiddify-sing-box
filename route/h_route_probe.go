@@ -71,7 +71,7 @@ func (r *Router) ProbeRoute(ctx context.Context, metadata adapter.InboundContext
 		selectedOutbound = r.outbound.Default()
 	}
 	probe.Outbound = selectedOutbound.Tag()
-	chain, err := resolveOutbound(selectedOutbound, metadata.Network)
+	chain, err := resolveOutbound(selectedOutbound, &metadata)
 	for _, outbound := range chain {
 		probe.Chain = append(probe.Chain, outbound.Tag())
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/tls"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
@@ -67,41 +68,38 @@ func hNewTLSPair(t *testing.T, serverALPN []string, clientALPN []string) (tls.Se
 	return serverConfig, clientConfig
 }
 
-func hNewClient(t *testing.T, options option.V2RayHTTPOptions, tlsConfig tls.Config) *Client {
+func hNewClient(t *testing.T, options option.V2RayHTTPOptions, tlsConfig tls.Config) adapter.V2RayClientTransport {
 	t.Helper()
 	transport, err := NewClient(context.Background(), N.SystemDialer, M.ParseSocksaddr("127.0.0.1:443"), options, tlsConfig)
 	require.NoError(t, err)
-	return transport.(*Client)
+	return transport
 }
 
 func TestH_HTTPClientVersionSelection(t *testing.T) {
 	t.Run("plain", func(t *testing.T) {
 		client := hNewClient(t, option.V2RayHTTPOptions{}, nil)
-		require.Nil(t, client.http2)
-		require.False(t, client.MultiplexEnabled())
-		require.Equal(t, "http", client.requestURL.Scheme)
+		require.IsType(t, &Client{}, client)
+		require.Equal(t, "http", client.(*Client).request.URL.Scheme)
 	})
 	t.Run("plain version 2 stays http1", func(t *testing.T) {
-		client := hNewClient(t, option.V2RayHTTPOptions{Version: 2}, nil)
-		require.Nil(t, client.http2)
+		require.IsType(t, &Client{}, hNewClient(t, option.V2RayHTTPOptions{Version: 2}, nil))
 	})
 	for _, version := range []int{0, 2} {
 		_, clientTLS := hNewTLSPair(t, nil, nil)
 		client := hNewClient(t, option.V2RayHTTPOptions{Version: version}, clientTLS)
-		require.NotNil(t, client.http2, "version %d", version)
-		require.True(t, client.MultiplexEnabled())
-		require.Equal(t, "https", client.requestURL.Scheme)
+		require.IsType(t, &http2Client{}, client, "version %d", version)
+		require.True(t, client.(*http2Client).MultiplexEnabled())
+		require.Equal(t, "https", client.(*http2Client).request.Scheme)
 		require.Equal(t, []string{"h2"}, clientTLS.NextProtos())
 	}
 	t.Run("tls version 1", func(t *testing.T) {
 		_, clientTLS := hNewTLSPair(t, nil, nil)
 		client := hNewClient(t, option.V2RayHTTPOptions{Version: 1}, clientTLS)
-		require.Nil(t, client.http2)
-		require.False(t, client.MultiplexEnabled())
-		require.Equal(t, "https", client.requestURL.Scheme)
+		require.IsType(t, &Client{}, client)
 		require.Equal(t, []string{"http/1.1"}, clientTLS.NextProtos())
-		_, isTLSDialer := client.dialer.(tls.Dialer)
+		_, isTLSDialer := client.(*Client).dialer.(tls.Dialer)
 		require.True(t, isTLSDialer, "version 1 over TLS must wrap the dialer with TLS")
+		require.Equal(t, []string{"127.0.0.1"}, client.(*Client).hosts, "the server's address, not the HTTP/2 default host")
 	})
 	t.Run("tls version 1 keeps explicit alpn", func(t *testing.T) {
 		_, clientTLS := hNewTLSPair(t, nil, []string{"custom"})
@@ -117,19 +115,20 @@ func TestH_HTTPClientHeaders(t *testing.T) {
 			"Host":    {"front.example.com"},
 			"X-Extra": {"1"},
 		},
-	}, nil)
-	require.Equal(t, "front.example.com", client.requestURL.Host)
-	require.Equal(t, "/tunnel", client.requestURL.Path)
-	require.Empty(t, client.headers.Get("Host"))
-	require.Equal(t, "1", client.headers.Get("X-Extra"))
-	require.Equal(t, C.DefaultBrowserAgent, client.headers.Get("User-Agent"))
-	require.Equal(t, http.MethodPut, client.method)
+	}, nil).(*Client)
+	require.Equal(t, []string{"front.example.com"}, client.hosts)
+	require.Equal(t, "/tunnel", client.request.URL.Path)
+	require.Empty(t, client.request.Header.Get("Host"))
+	require.Equal(t, "1", client.request.Header.Get("X-Extra"))
+	require.Equal(t, C.DefaultBrowserAgent, client.request.Header.Get("User-Agent"))
+	require.Equal(t, http.MethodPut, client.request.Method)
 
 	client = hNewClient(t, option.V2RayHTTPOptions{
-		Headers: badoption.HTTPHeader{"User-Agent": {"custom-agent"}},
-	}, nil)
-	require.Equal(t, "custom-agent", client.headers.Get("User-Agent"))
-	require.Equal(t, "127.0.0.1:443", client.requestURL.Host)
+		Host:    badoption.Listable[string]{"set.example.com"},
+		Headers: badoption.HTTPHeader{"User-Agent": {"custom-agent"}, "Host": {"header.example.com"}},
+	}, nil).(*Client)
+	require.Equal(t, "custom-agent", client.request.Header.Get("User-Agent"))
+	require.Equal(t, []string{"set.example.com"}, client.hosts, "the host option wins over a Host header")
 }
 
 func hServeOnce(t *testing.T, server *Server) {
@@ -190,7 +189,7 @@ func hStartServer(t *testing.T, options option.V2RayHTTPOptions, serverTLS tls.S
 	return M.SocksaddrFromNet(listener.Addr())
 }
 
-func hEcho(t *testing.T, transport *Client) error {
+func hEcho(t *testing.T, transport adapter.V2RayClientTransport) error {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
@@ -230,7 +229,7 @@ func TestH_HTTPVersion1OverTLSUsesHTTP1(t *testing.T) {
 	transport, err := NewClient(context.Background(), N.SystemDialer, addr, option.V2RayHTTPOptions{Version: 1}, clientTLS)
 	require.NoError(t, err)
 	defer transport.Close()
-	require.NoError(t, hEcho(t, transport.(*Client)))
+	require.NoError(t, hEcho(t, transport))
 	select {
 	case conn := <-handler.conns:
 		_, isH2 := conn.(*HTTP2ConnWrapper)
@@ -247,7 +246,7 @@ func TestH_HTTPVersion2OverTLSUsesH2(t *testing.T) {
 	transport, err := NewClient(context.Background(), N.SystemDialer, addr, option.V2RayHTTPOptions{Version: 2}, clientTLS)
 	require.NoError(t, err)
 	defer transport.Close()
-	require.NoError(t, hEcho(t, transport.(*Client)))
+	require.NoError(t, hEcho(t, transport))
 	select {
 	case conn := <-handler.conns:
 		require.IsType(t, &HTTP2ConnWrapper{}, conn)

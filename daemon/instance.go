@@ -87,9 +87,8 @@ type OverrideOptions struct {
 // so that an interrupt reaches the build too. //H
 func (s *StartedService) newInstance(ctx context.Context, instanceCtx context.Context, cancel context.CancelFunc, profileContent string, overrideOptions *OverrideOptions, reloading bool) (*Instance, error) {
 	selectedLocale := locale.FromContext(ctx)
-	ctx, _ = locale.ContextWithLocale(instanceCtx, selectedLocale.Locale) //H: was s.ctx
-	ctx = service.ExtendContext(ctx)
-	service.MustRegister[deprecated.Manager](ctx, new(deprecatedManager))
+	ctx, _ = locale.ContextWithLocale(instanceCtx, selectedLocale.Locale) //H: was s.ctx; cancel is made by the caller
+	ctx = deprecated.ContextWithCollector(service.ExtendContext(ctx))
 	options, err := parseConfig(ctx, profileContent)
 	if err != nil {
 		cancel()

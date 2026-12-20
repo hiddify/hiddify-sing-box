@@ -11,7 +11,6 @@ import (
 	"github.com/sagernet/sing-box/experimental/v2rayapi"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common"
-	"github.com/sagernet/sing/common/auth"
 	"github.com/sagernet/sing/common/json/badoption"
 	N "github.com/sagernet/sing/common/network"
 
@@ -36,11 +35,11 @@ func runOpenVPNServerUserStats(t *testing.T, protocol string) {
 		password      = "counted-password"
 	)
 	openVPNPort := reserveOpenVPNProtocolPort(t, protocol)
-	proxyPort := reserveOpenVPNTCPPort(t)
-	apiPort := reserveOpenVPNTCPPort(t)
-	echoPort := reserveOpenVPNEchoPort(t)
-	readinessPort := reserveOpenVPNEchoPort(t)
-	certificates := createOpenVPNCertificateBundle(t)
+	proxyPort := reserveLoopbackTCPPort(t)
+	apiPort := reserveLoopbackTCPPort(t)
+	echoPort := reserveEchoPort(t)
+	readinessPort := reserveEchoPort(t)
+	certificates := createVPNCertificateBundle(t)
 
 	serverOptions := option.OpenVPNServerEndpointOptions{
 		ListenOptions: option.ListenOptions{
@@ -49,7 +48,7 @@ func runOpenVPNServerUserStats(t *testing.T, protocol string) {
 		},
 		Network: protocol,
 		Address: []netip.Prefix{netip.MustParsePrefix(serverAddress + "/24")},
-		Users:   []auth.User{{Username: username, Password: password}},
+		Users:   []option.VPNServerUser{{Username: username, Password: password}},
 		TLS: &option.OpenVPNInboundTLSOptions{
 			CertificatePath:       certificates.serverCertPath,
 			KeyPath:               certificates.serverKeyPath,
@@ -73,8 +72,8 @@ func runOpenVPNServerUserStats(t *testing.T, protocol string) {
 	clientOptions.Username = username
 	clientOptions.Password = password
 	startInstance(t, openVPNClientInstanceOptions(clientOptions, proxyPort))
-	waitForOpenVPNClientReady(t, proxyPort, readinessPort, serverAddress)
-	testSuitOpenVPN(t, proxyPort, echoPort, serverAddress)
+	waitForVPNClientReady(t, proxyPort, readinessPort, serverAddress)
+	testSuitVPN(t, proxyPort, echoPort, serverAddress)
 
 	connection, err := grpc.NewClient(apiAddress, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	require.NoError(t, err)
