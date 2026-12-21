@@ -31,7 +31,7 @@ import (
 // the waits now and then: after paceProbeFirst windows of pacing, after paceProbeEvery windows
 // the next time and twice as long each time after that, up to paceProbeMax, and at once when it
 // brings less than paceKeep of what it brought when it was last read at once, paceSlow windows
-// in a row. A try reads it at once for paceProbe windows. If it is then paceGain times as fast
+// in a row, or one window in which it was too slow to be paced. A try reads it at once for paceProbe windows. If it is then paceGain times as fast
 // as it was while paced, the waits held it back, and it is left alone, for paceAloneFor at first
 // and twice as long each time it happens again. If it is not, the waits cost it nothing, and it
 // is paced on from that rate. The tries do not count on the rate the connection had when pacing
@@ -102,6 +102,10 @@ var pacingDisabled = os.Getenv("HIDDIFY_NO_READ_PACE") == "1"
 // paceSleep is the wait; a test makes it late.
 var paceSleep = time.Sleep
 
+// paceNow is the clock the pacing reads; a test drives it, so that what it tests is the pacing and
+// not how finely the host's timers sleep.
+var paceNow = time.Now
+
 // readPace is the pacing of one connection's reads. Only the goroutine that reads uses it.
 type readPace struct {
 	start   time.Time     // of the window the rate is measured over
@@ -141,13 +145,13 @@ func (p *readPace) read(conn net.Conn, b []byte) (int, error) {
 
 // pause waits for more data to arrive, unless waits have been coming late.
 func (p *readPace) pause() {
-	before := time.Now()
+	before := paceNow()
 	if before.UnixNano() < pacingOff.Load() {
 		p.wait = 0
 		return
 	}
 	paceSleep(p.wait)
-	if !paceCameLate(p.wait, time.Since(before)) {
+	if !paceCameLate(p.wait, paceNow().Sub(before)) {
 		p.late = 0
 		return
 	}
@@ -171,7 +175,7 @@ func (p *readPace) count(n int) {
 		}
 		p.unseen = 0
 	}
-	now := time.Now()
+	now := paceNow()
 	if p.start.IsZero() {
 		p.start = now
 	}
@@ -214,7 +218,10 @@ func (p *readPace) count(n int) {
 		p.slow++
 		p.measured += received
 		p.measure += elapsed
-		if p.slow == paceSlow {
+		if p.slow == paceSlow || paceWait(rate) == 0 {
+			// a window paced too slow to be paced is a try at once: unpaced on its own word, a
+			// connection whose waits made it that slow would be paced again the next window,
+			// which starts its count over, and it would never be tried
 			p.try(float64(p.measured) / p.measure.Seconds())
 			return
 		}
