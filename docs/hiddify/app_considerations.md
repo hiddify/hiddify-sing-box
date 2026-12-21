@@ -529,6 +529,11 @@ do about it. Items marked **Required** break or misbehave until they are handled
 
 ## Behaviour the app should know about
 
+- **An interrupted start says so.** `StartedService.StartOrReloadService` returns
+  `daemon.ErrStartInterrupted` (a `context.Canceled`) when a stop, another start or
+  `InterruptStart` gave it up, and leaves the status IDLE; it returned nil, as for a start that
+  worked. hiddify-core can tell a cancelled start by `errors.Is(err, daemon.ErrStartInterrupted)`
+  instead of reading its own context (`contextErr`) after a nil.
 - **Route probe (hiddify-app#2792).** `Router().(adapter.RouteProber).ProbeRoute` walks the route
   rules for a destination without opening a connection, and `adapter.ContextWithDNSTrace` records
   the DNS rules and servers its queries used. Sniff actions are skipped (pass the expected domain

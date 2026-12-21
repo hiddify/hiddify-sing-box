@@ -319,10 +319,11 @@ func (s *StartedService) StartOrReloadService(ctx context.Context, profileConten
 	if err == nil && s.startInterrupted { //H: interrupted while the box was built: never start it
 		s.startInterrupted = false  //H
 		s.cancelStarting = nil      //H
+		s.hStartInterrupted()       //H
 		s.serviceAccess.Unlock()    //H
 		_ = instance.Close()        //H
 		runtimeDebug.FreeOSMemory() //H
-		return nil                  //H
+		return ErrStartInterrupted  //H
 	} //H
 	if err != nil {
 		s.cancelStarting = nil //H
@@ -347,10 +348,11 @@ func (s *StartedService) StartOrReloadService(ctx context.Context, profileConten
 	if s.startInterrupted {
 		s.startInterrupted = false
 		s.instance = nil
+		s.hStartInterrupted() //H
 		s.serviceAccess.Unlock()
 		_ = instance.Close()
 		runtimeDebug.FreeOSMemory()
-		return nil
+		return ErrStartInterrupted //H
 	}
 	if err != nil {
 		s.instance = nil
