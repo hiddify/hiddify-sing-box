@@ -92,12 +92,12 @@ func (m *ConnectionManager) hNewIPv6Connection(ctx context.Context, dialer N.Dia
 		if supported, known := capability.OutboundIPv6(metadata.RouteOutbound); known && !supported && fallback.IsValid() {
 			m.logger.DebugContext(ctx, "IPv6 destination ", destination, " through an outbound without IPv6, carried over ", fallback)
 			remote, err := dialer.DialContext(ctx, N.NetworkTCP, fallback)
-			m.hObserveDial(dialer, &metadata, err)
 			if err != nil {
+				m.hObserveDial(dialer, &metadata, err)
 				m.hFailBeforeCopy(ctx, conn, nil, onClose, E.Cause(err, "open connection to ", fallback, hDialerString(dialer, &metadata)))
 				return
 			}
-			m.hCopyBothWays(ctx, conn, remote, onClose)
+			m.hCopyBothWays(ctx, conn, remote, onClose, dialer, &metadata)
 			return
 		}
 	}
@@ -112,19 +112,18 @@ func (m *ConnectionManager) hNewIPv6Connection(ctx context.Context, dialer N.Dia
 		}
 		m.logger.InfoContext(ctx, "IPv6 destination ", destination, " could not be opened (", err, "), carrying it over ", fallback)
 		remote, err = dialer.DialContext(ctx, N.NetworkTCP, fallback)
-		m.hObserveDial(dialer, &metadata, err)
 		if err != nil {
+			m.hObserveDial(dialer, &metadata, err)
 			m.hFailBeforeCopy(ctx, conn, nil, onClose, E.Cause(err, "open connection to ", fallback, hDialerString(dialer, &metadata)))
 			return
 		}
 		observe(false)
-		m.hCopyBothWays(ctx, conn, remote, onClose)
+		m.hCopyBothWays(ctx, conn, remote, onClose, dialer, &metadata)
 		return
 	}
-	m.hObserveDial(dialer, &metadata, nil)
 	if !fallback.IsValid() {
 		// nothing to carry it over with: the connection goes on as it would have
-		m.hCopyBothWays(ctx, conn, remote, onClose)
+		m.hCopyBothWays(ctx, conn, remote, onClose, dialer, &metadata)
 		return
 	}
 	if err = N.ReportConnHandshakeSuccess(conn, remote); err != nil {
@@ -146,12 +145,14 @@ func (m *ConnectionManager) hNewIPv6Connection(ctx context.Context, dialer N.Dia
 	first, readErr := swapper.readFirst(hIPv6FirstByteTimeout)
 	if len(first) > 0 {
 		observe(true)
+		m.hObserveDial(dialer, &metadata, nil)
 		swapper.settle()
 		m.hStartDownload(ctx, conn, swapper, first, &done, onClose)
 		return
 	}
 	if swapper.overflowed() {
 		// too much went out to say it again: the app gets what the proxy gave, as before
+		m.hObserveDial(dialer, &metadata, hNoAnswerCause(readErr))
 		m.hFailAfterCopy(ctx, conn, swapper, &done, onClose, E.Cause(readErr, "IPv6 destination ", destination, " gave nothing"))
 		return
 	}
@@ -168,6 +169,7 @@ func (m *ConnectionManager) hNewIPv6Connection(ctx context.Context, dialer N.Dia
 	m.logger.InfoContext(ctx, "IPv6 destination ", destination, " gave nothing (", readErr, "), carrying it over ", fallback)
 	next, err := dialer.DialContext(ctx, N.NetworkTCP, fallback)
 	if err != nil {
+		m.hObserveDial(dialer, &metadata, err)
 		m.hFailAfterCopy(ctx, conn, swapper, &done, onClose, E.Cause(err, "open connection to ", fallback, hDialerString(dialer, &metadata)))
 		return
 	}
@@ -179,17 +181,23 @@ func (m *ConnectionManager) hNewIPv6Connection(ctx context.Context, dialer N.Dia
 	if len(first) > 0 {
 		// IPv4 answered where IPv6 got nothing: that is the exit, not the destination
 		observe(false)
+		m.hObserveDial(dialer, &metadata, nil)
 		swapper.settle()
 		m.hStartDownload(ctx, conn, swapper, first, &done, onClose)
 		return
 	}
 	// the destination answers over neither family: nothing about IPv6 to learn
+	if swapper.spoke() && !swapper.appEnded() { // the app waited for an answer the outbound never gave
+		m.hObserveDial(dialer, &metadata, hNoAnswerCause(readErr))
+	}
 	m.hFailAfterCopy(ctx, conn, swapper, &done, onClose, E.Cause(readErr, "destination ", fallback, " gave nothing over IPv4 either"))
 }
 
 // hCopyBothWays is NewConnection from a dialed connection on: the standard copy in both
-// directions, without the splice and the TLS tricks (hIPv6FallbackApplies left those out).
-func (m *ConnectionManager) hCopyBothWays(ctx context.Context, conn net.Conn, remote net.Conn, onClose N.CloseHandlerFunc) {
+// directions, without the splice and the TLS tricks (hIPv6FallbackApplies left those out),
+// the dial observer hearing whether the destination answered through dialer.
+func (m *ConnectionManager) hCopyBothWays(ctx context.Context, conn net.Conn, remote net.Conn, onClose N.CloseHandlerFunc, dialer N.Dialer, metadata *adapter.InboundContext) {
+	remote, answer := m.hWatchAnswer(dialer, metadata, remote)
 	if err := N.ReportConnHandshakeSuccess(conn, remote); err != nil {
 		m.hFailBeforeCopy(ctx, conn, remote, onClose, E.Cause(err, "report handshake success"))
 		return
@@ -202,7 +210,7 @@ func (m *ConnectionManager) hCopyBothWays(ctx context.Context, conn net.Conn, re
 		}
 	}
 	go m.connectionCopy(ctx, conn, remote, false, &done, onClose)
-	go m.connectionCopy(ctx, remote, conn, true, &done, onClose)
+	go m.hDownloadCopy(ctx, remote, conn, answer, &done, onClose)
 }
 
 // hStartDownload starts the copy from the destination to the app, first bytes first.
@@ -415,3 +423,19 @@ func (s *hIPv6Swapper) current() net.Conn {
 }
 
 var _ N.WriteCloser = (*hIPv6Swapper)(nil)
+
+// spoke says whether the app sent anything before the destination's first byte.
+func (s *hIPv6Swapper) spoke() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.overflow || len(s.record) > 0
+}
+
+// hNoAnswerCause is the failure of a connection the destination never answered: readErr, the end
+// of the wait for its first byte, or hErrNoAnswer when the outbound ended it cleanly.
+func hNoAnswerCause(readErr error) error {
+	if readErr == nil {
+		return hErrNoAnswer
+	}
+	return readErr
+}

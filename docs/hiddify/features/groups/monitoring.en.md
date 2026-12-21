@@ -82,14 +82,16 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
   group's new selection is not tested again when it was measured in the last 15 s: under load,
   that second ping read 2549 ms for a 59 ms member and the group moved on.
 - With `failure_check`, the connections the router opens tell when an outbound goes down,
-  long before its next cycle. When connections to `failures` different sites (hosts) fail to
-  open through an outbound within `window`, with none opening through it meanwhile, it is tested
-  again at once: the URL test only, no IP lookup, IPv6 verification or jitter. Only an outbound
-  whose last result in this run answered is tested; one that failed, was never tested, or has
-  only a cached result waits for its cycle. Nor is one tested again sooner than `min_interval`
-  after its last test. Many failed connections to one site count once: a site that is down, or
-  blocked at the exit, does not make the proxy look dead. Connections closed or canceled by the
-  app do not count. See [failure check](#failure-check).
+  long before its next cycle. When connections to `failures` different sites (hosts) fail through
+  an outbound within `window` (they do not open, or the outbound closes them before any answer
+  while the app waits), with none answered through it meanwhile, it is marked failed at once,
+  until its next regular test. Only an outbound whose last result in this run answered is
+  marked; one that failed, was never tested, or has only a cached result waits for its cycle.
+  Nor is one marked sooner than `min_interval` after its last test or mark. Many failed
+  connections to one site count once: a site that is down, or blocked at the exit, does not make
+  the proxy look dead. Only sites that answered before, through any outbound, count: one that
+  never did may be down or blocked at its end. Connections closed or canceled by the app do not
+  count. See [failure check](#failure-check).
 - The log says why every test runs and what every lowest-delay group decides: lines prefixed
   `MONITORING` (test, result, cycle, the stages of a staged test) and `LOWEST` (the member kept
   or taken, with the fastest one and the reason), at the info level.
@@ -216,7 +218,7 @@ through the outbound itself. The answer is `URLTestHistory.ServerIpInfo`, beside
 | `ipv6_declared` | object, tag to bool | | Outbounds whose IPv6 the link declared (`ipv6=1`, `ipv6=0`); known from the start. |
 | `measure_jitter` | bool | `false` | After each outbound's URL test answers, one more connection through it carries six HEAD requests to the same URL one after another; the mean difference between consecutive round trips, the first left out for its handshake, is the outbound's jitter (saved with its results), for a [balancer](balancer.en.md) with `jitter_weight`. When it cannot be measured (the server closes the connection), the last jitter stays. Off by default: a connection and a few requests more per test. |
 | `transfer_check` | object | | After each cycle in which an outbound answered, the fastest few working members of every group, and the one its selection leads to, must carry an upload, a download or both, of the sizes set, through an endpoint (a real speed test); see [transfer check](#transfer-check). Off when unset, without endpoints, or with both sizes `0`. |
-| `failure_check` | object | | Test an outbound again at once, with the URL test only, when its connections to several sites fail; see [failure check](#failure-check). Off when unset. |
+| `failure_check` | object | | Mark an outbound failed at once, until its next test, when its connections to several sites fail; see [failure check](#failure-check). Off when unset. |
 | `ipv6_probe` | | | Retired, no effect. |
 | `workers` | int | `10` | Tests that run at once. |
 | `url_test_timeout` | duration | `5s` | Longest time for one test of the cycle, and for one IP information request. |
@@ -286,14 +288,24 @@ all groups counted once. The endpoint sees a request from the exit IP address of
 
 An outbound is tested every `interval`, minutes apart, but when its server goes down the sites
 the user opens through it fail at once. With `failure_check` the router tells the monitoring how
-every connection through an outbound opened (`adapter.DialObserver`): the outbound that opened
-it (a balancer's or fallback's member, not the group) and the destination's host. When
-`failures` different hosts fail within `window` of the first, and no connection through the
-outbound opened meanwhile, the outbound is tested again at once, if its last result in this run
-answered and is at least `min_interval` old. The test is one URL test, like a tap's but without
-its stages, and nothing after it: its IP information, IPv6 and jitter stay as they were. A miss
-is a failed result: the groups move off the outbound at once, as after any failed test. An
-answer keeps the outbound in use, and its failures count again from zero.
+every connection through an outbound went (`adapter.DialObserver`), with the outbound that
+carried it (a balancer's or fallback's member, not the group) and the destination's host:
+
+- **answered** when the destination's first byte came back through it;
+- **failed** when it could not be opened, or when the outbound closed it before any byte came
+  back, after the app had sent something and before the app ended its side.
+
+An open alone tells nothing: VLESS, VMess, Trojan, Shadowsocks and many other proxies open a
+connection at once, before their server has seen the request, so a server that takes every
+connection and closes it unanswered opens all of them. Only a host that answered before in this
+run, through any outbound, counts: five sites that worked and fail now say the outbound is down,
+while sites that never answered may be down, or blocked at their end, themselves. When
+`failures` such hosts fail within `window` of the first, and no connection through the outbound was answered meanwhile, the
+outbound is marked failed at once, if its last result in this run answered and is at least
+`min_interval` old: a failed result with the reason as its error, which the groups leave at
+once, as after any failed test. No ping decides it, since such a server passes its URL test
+(hiddify-app #2991). The mark stays until the outbound's next regular test, one `interval`
+later; its IP information, IPv6 and jitter stay as they were.
 
 ```json
 {
@@ -311,14 +323,13 @@ answer keeps the outbound in use, and its failures count again from zero.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `failures` | int | `5` | How many different hosts must fail to open through an outbound. |
+| `failures` | int | `5` | How many different hosts, each answered before, must fail through an outbound. |
 | `window` | duration | `30s` | How long the failures are counted for, from the first. |
-| `min_interval` | duration | `30s` | How long after its last test an outbound may be tested again for its failures. |
+| `min_interval` | duration | `30s` | How long after its last test, or mark, an outbound may be marked failed again. |
 
-Only failures to open a connection count, as the router sees them: an outbound that opens every
-connection and then carries nothing (many proxies answer the open themselves, before the server
-is reached) is found at its next test. The log says `MONITORING test <tag>: N sites failed
-through it in Ns, last: <error>`.
+What the app ends itself (a browser's losing Happy Eyeballs leg, a page left) does not count,
+nor does a connection the app said nothing on (a preconnect the destination dropped). The log
+says `MONITORING result <tag>: failed: N sites failed through it in Ns, last: <error>`.
 
 A hot reload changes `interval`, `idle_timeout`, `measure_jitter`, `transfer_check` and
 `failure_check` on the running monitoring, with `keep_top`; the other fields need a restart. The transfer check, turned

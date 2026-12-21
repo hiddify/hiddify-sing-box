@@ -151,7 +151,6 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
 		m.logger.ErrorContext(ctx, err)
 		return
 	}
-	m.hObserveDial(this, &metadata, nil) //H
 	if metadata.TLSFragment != "" {
 		fragmentConn, fragmentErr := tf.NewConn(remoteConn, ctx, metadata.TLSFragment, metadata.TLSFragmentFallbackDelay)
 		if fragmentErr != nil {
@@ -195,6 +194,7 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
 		}
 		remoteConn = spoofConn
 	}
+	remoteConn, answer := m.hWatchAnswer(this, &metadata, remoteConn) //H: the failure check hears whether the destination answered
 	var done atomic.Bool
 	if closed, _ := m.kickWriteHandshake(ctx, remoteConn, conn, false, true, &done, onClose); closed {
 		return
@@ -209,7 +209,7 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
 	} else {
 		go m.connectionCopy(ctx, conn, remoteConn, false, &done, onClose)
 	}
-	go m.connectionCopy(ctx, remoteConn, conn, true, &done, onClose)
+	go m.hDownloadCopy(ctx, remoteConn, conn, answer, &done, onClose) //H
 }
 
 func (m *ConnectionManager) NewPacketConnection(ctx context.Context, this N.Dialer, conn N.PacketConn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {

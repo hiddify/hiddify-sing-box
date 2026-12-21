@@ -119,6 +119,7 @@ type OutboundMonitoring struct {
 
 	failureCheck atomic.Pointer[failureCheck] // H: nil is off; a hot reload sets it, see h_failure_check.go
 	dialFailures sync.Map                     // H: *dialFailures by outbound tag, see h_failure_check.go
+	answered     answeredHosts                // H: the hosts that answered through any outbound, see h_failure_check.go
 
 	cycleSeq     atomic.Uint64 // H: a typed atomic, 8-byte aligned also on 32-bit ARM, where a bare uint64 used with atomic.AddUint64 panics
 	cycleRunning atomic.Bool
@@ -712,8 +713,8 @@ func (m *OutboundMonitoring) executeTask(task *testTask) {
 		m.logger.Info("MONITORING test ", task.outboundTag, ": ", task.reason, testKind(task, known, knownFromCache))       //H
 		interim := func(history adapter.URLTestHistory, tentative bool) { m.applyInterim(task, state, history, tentative) } //H
 		networkSeq := m.networkSeq.Load()
-		delay, err := m.tester(m.ctx, task.outboundTag, interim, task.staged, worked, task.pingOnly) //H: pingOnly
-		for err != nil && m.networkSeq.Load() != networkSeq {                                        //H: a network reset broke the test
+		delay, err := m.tester(m.ctx, task.outboundTag, interim, task.staged, worked)
+		for err != nil && m.networkSeq.Load() != networkSeq { //H: a network reset broke the test
 			m.logger.Info("outbound ", task.outboundTag, " test broken by a network reset, testing again")
 			networkSeq = m.networkSeq.Load()
 			select {
@@ -721,7 +722,7 @@ func (m *OutboundMonitoring) executeTask(task *testTask) {
 				return
 			case <-time.After(networkResetWait):
 			}
-			delay, err = m.tester(m.ctx, task.outboundTag, interim, task.staged, worked, task.pingOnly) //H: pingOnly
+			delay, err = m.tester(m.ctx, task.outboundTag, interim, task.staged, worked)
 		}
 		m.settle(task, state, delay, err, worked) //H
 	}()
@@ -739,7 +740,7 @@ func (m *OutboundMonitoring) executeTask(task *testTask) {
 // lookup of an outbound that answered runs apart from the test (learnIpInfo): neither the result
 // nor the test's worker waits for it. worked says whether the outbound has a working result of
 // this run, see stagedURLTest. //H
-func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim func(adapter.URLTestHistory, bool), staged bool, worked bool, pingOnly bool) (adapter.URLTestHistory, error) { //H: pingOnly
+func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim func(adapter.URLTestHistory, bool), staged bool, worked bool) (adapter.URLTestHistory, error) {
 	out, ok := m.reg().outbounds[tag]
 	if !ok {
 		return adapter.URLTestHistory{Delay: 0}, errors.New("outbound not registered")
@@ -786,10 +787,6 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim 
 	if interim != nil {       //H
 		interim(his, false)
 	}
-	if pingOnly { //H: whether it answers is all that is asked, see h_failure_check.go
-		m.logger.Info("MONITORING result ", tag, ": ", his.Delay, " ms") //H
-		return his, nil                                                  //H
-	} //H
 	if m.verifyIPv6 && m.ipv6Due(tag, known) { //H: once per run, again once a "no IPv6" is forgotten
 		his.IPv6 = m.verifyIPv6Of(parent, out, testURL) //H
 	} //H
@@ -1250,7 +1247,6 @@ type testTask struct {
 	resultCh    chan<- testOutcome
 	waits       int    // H: times it waited for the outbound or its detour to be ready
 	reason      string // H: why the test runs, for the MONITORING log
-	pingOnly    bool   // H: the URL test only, no IP lookup, IPv6 or jitter: see h_failure_check.go
 }
 
 type testOutcome struct {

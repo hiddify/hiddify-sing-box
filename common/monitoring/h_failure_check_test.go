@@ -46,41 +46,55 @@ func failureCheckMonitor(t *testing.T, check *option.FailureCheckOptions, delay 
 	return m, dials
 }
 
+// failSites fails sites that answered before, through another outbound.
 func failSites(m *OutboundMonitoring, sites int, err error) {
 	for i := 0; i < sites; i++ {
-		m.ObserveDial("proxy", fmt.Sprint("site", i, ".example"), err)
+		failSite(m, fmt.Sprint("site", i, ".example"), err)
 	}
 }
 
-func lastTest(m *OutboundMonitoring) time.Time {
+// failSite fails host through "proxy" after it answered through another outbound.
+func failSite(m *OutboundMonitoring, host string, err error) {
+	m.ObserveDial("other", host, nil)
+	m.ObserveDial("proxy", host, err)
+}
+
+func lastResult(m *OutboundMonitoring) adapter.URLTestHistory {
 	state := m.reg().outbounds["proxy"]
 	state.mu.Lock()
 	defer state.mu.Unlock()
-	return state.history.Time
+	return state.history
 }
 
-// An outbound whose last test answered is tested again, with the URL test only, as soon as its
-// connections to enough different sites fail: it was found down only at its next cycle, minutes
-// later.
-func TestH_FailureCheckTestsAnOutboundWhoseConnectionsFail(t *testing.T) {
+// An outbound whose last test answered is marked failed, without a test, as soon as its
+// connections to enough different sites fail: the groups leave it at once, though its URL test
+// may still pass (hiddify-app #2991: a server that took every connection and closed it
+// unanswered answered every test in 150 ms). The mark stays until its next regular test.
+func TestH_FailureCheckMarksAnOutboundWhoseConnectionsFail(t *testing.T) {
 	m, dials := failureCheckMonitor(t, &option.FailureCheckOptions{}, 120, time.Minute)
-	before := lastTest(m)
+	before := lastResult(m)
 
 	failSites(m, defaultFailureCheckFailures-1, errRefused)
-	time.Sleep(200 * time.Millisecond)
-	require.Zero(t, dials.Load(), "fewer sites than failures: not tested")
+	require.Equal(t, before, lastResult(m), "fewer sites than failures: not marked")
 
-	m.ObserveDial("proxy", "one-more.example", errRefused)
-	require.Eventually(t, func() bool { return lastTest(m).After(before) }, 3*time.Second, 5*time.Millisecond, "tested at once")
-	require.Eventually(t, m.reg().outbounds["proxy"].tested, 3*time.Second, 5*time.Millisecond)
-	require.Equal(t, int64(1), dials.Load(), "the URL test only: no jitter probe after it")
+	failSite(m, "one-more.example", errRefused)
+	marked := lastResult(m)
+	require.Equal(t, TimeoutDelay, marked.Delay)
+	require.True(t, marked.Time.After(before.Time), "the mark starts the wait for the next test")
+	require.Contains(t, marked.Error, "5 sites failed through it")
 	his := m.OutboundsHistory("")["proxy"]
 	require.NotNil(t, his)
-	require.Less(t, his.Delay, TimeoutDelay)
+	require.Equal(t, TimeoutDelay, his.Delay, "the groups see it failed")
+	time.Sleep(200 * time.Millisecond)
+	require.Zero(t, dials.Load(), "no ping undoes it")
+	require.NotContains(t, m.collectCycleTargets(), "proxy", "not due before its interval")
+
+	// failed now: more failures mark nothing again
+	failSites(m, 10, errRefused)
+	require.Equal(t, marked, lastResult(m))
 }
 
-// What is not tested for its failures: failures of one site only, failures with a connection
-// that opened between them, closed or canceled connections, an outbound whose last result did
+// What is not marked for its failures: X// that opened between them, closed or canceled connections, an outbound whose last result did
 // not answer or is too recent, and any outbound with the check off.
 func TestH_FailureCheckLeavesAlone(t *testing.T) {
 	cases := []struct {
@@ -92,13 +106,13 @@ func TestH_FailureCheckLeavesAlone(t *testing.T) {
 	}{
 		{"one site", &option.FailureCheckOptions{}, 120, time.Minute, func(m *OutboundMonitoring) {
 			for i := 0; i < 20; i++ {
-				m.ObserveDial("proxy", "blocked.example", errRefused)
+				failSite(m, "blocked.example", errRefused)
 			}
 		}},
-		{"a connection opened between", &option.FailureCheckOptions{}, 120, time.Minute, func(m *OutboundMonitoring) {
+		{"a connection answered between", &option.FailureCheckOptions{}, 120, time.Minute, func(m *OutboundMonitoring) {
 			failSites(m, defaultFailureCheckFailures-1, errRefused)
 			m.ObserveDial("proxy", "works.example", nil)
-			m.ObserveDial("proxy", "late.example", errRefused)
+			failSite(m, "late.example", errRefused)
 		}},
 		{"closed", &option.FailureCheckOptions{}, 120, time.Minute, func(m *OutboundMonitoring) {
 			failSites(m, 10, net.ErrClosed)
@@ -116,10 +130,16 @@ func TestH_FailureCheckLeavesAlone(t *testing.T) {
 		{"off", nil, 120, time.Minute, func(m *OutboundMonitoring) {
 			failSites(m, 10, errRefused)
 		}},
+		{"sites that never answered", &option.FailureCheckOptions{}, 120, time.Minute, func(m *OutboundMonitoring) {
+			// down or blocked at their end, whatever the outbound: they say nothing of it
+			for i := 0; i < 10; i++ {
+				m.ObserveDial("proxy", fmt.Sprint("never", i, ".example"), errRefused)
+			}
+		}},
 		{"outside the window", &option.FailureCheckOptions{Failures: 2, Window: badoption.Duration(100 * time.Millisecond)}, 120, time.Minute, func(m *OutboundMonitoring) {
-			m.ObserveDial("proxy", "a.example", errRefused)
+			failSite(m, "a.example", errRefused)
 			time.Sleep(150 * time.Millisecond)
-			m.ObserveDial("proxy", "b.example", errRefused)
+			failSite(m, "b.example", errRefused)
 		}},
 	}
 	for _, c := range cases {
@@ -128,6 +148,7 @@ func TestH_FailureCheckLeavesAlone(t *testing.T) {
 			c.observe(m)
 			time.Sleep(200 * time.Millisecond)
 			require.Zero(t, dials.Load(), "not tested")
+			require.Equal(t, c.delay, lastResult(m).Delay, "not marked")
 		})
 	}
 }
@@ -138,8 +159,10 @@ func TestH_FailureCheckFollowsTheSchedule(t *testing.T) {
 	failSites(m, 10, errRefused)
 	time.Sleep(100 * time.Millisecond)
 	require.Zero(t, dials.Load())
+	require.Equal(t, uint16(120), lastResult(m).Delay)
 
 	m.SetSchedule(option.MonitoringOptions{Interval: badoption.Duration(time.Hour), FailureCheck: &option.FailureCheckOptions{Failures: 2}})
 	failSites(m, 2, errRefused)
-	require.Eventually(t, func() bool { return dials.Load() == 1 }, 3*time.Second, 5*time.Millisecond)
+	require.Equal(t, TimeoutDelay, lastResult(m).Delay)
+	require.Zero(t, dials.Load())
 }

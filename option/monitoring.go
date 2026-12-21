@@ -41,9 +41,9 @@ type MonitoringOptions struct {
 	// TransferCheckOptions.
 	TransferCheck *TransferCheckOptions `json:"transfer_check,omitempty"` //H
 	// H: an outbound whose last test answered, but whose connections to several sites now fail
-	// within a short time, is tested again at once, with the URL test only, instead of at the
-	// next cycle: the groups move off a dead server in seconds, not minutes. Off when unset. See
-	// FailureCheckOptions.
+	// (to open, or closed unanswered) within a short time, is marked failed at once until its next
+	// test, instead of at the next cycle: the groups move off a dead server in seconds, not
+	// minutes. Off when unset. See FailureCheckOptions.
 	FailureCheck *FailureCheckOptions `json:"failure_check,omitempty"` //H
 }
 
@@ -51,14 +51,15 @@ type MonitoringOptions struct {
 // The connections the router opens through an outbound tell that it went down long before its
 // next periodic test. //H
 type FailureCheckOptions struct {
-	// Failures is how many different destinations (hosts) must fail to open through an
-	// outbound, within window and with no connection through it opened meanwhile, for it to be
-	// tested again; 5 when 0.
+	// Failures is how many different destinations (hosts) must fail through an outbound (not
+	// open, or be closed before any answer while the app waited), within window and with no
+	// connection through it answered meanwhile, for it to be marked failed; 5 when 0. Only hosts
+	// that answered before, through any outbound, count.
 	Failures int `json:"failures,omitempty"`
 	// Window is how long the failures are counted for, from the first; 30s when 0.
 	Window badoption.Duration `json:"window,omitempty"`
-	// MinInterval is how long after its last test an outbound may be tested again for its
-	// failures; 30s when 0.
+	// MinInterval is how long after its last test, or mark, an outbound may be marked failed
+	// again for its failures; 30s when 0.
 	MinInterval badoption.Duration `json:"min_interval,omitempty"`
 }
 
