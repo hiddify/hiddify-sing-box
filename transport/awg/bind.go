@@ -34,6 +34,7 @@ type bind_adapter struct {
 	logger   logger.ContextLogger //H
 	pending  bool                 //H: the only peer, given by a domain, is not resolved yet
 	failedTx atomic.Uint64        //H: bytes of the sends that failed, see h_path.go
+	dialErr  error                //H: why the last dial of the current opening failed, see h_bind_later.go
 }
 
 func newBind(ctx context.Context, dial N.Dialer, peer netip.AddrPort, reserved *Reserved) conn.Bind {
@@ -123,15 +124,14 @@ func (b *bind_adapter) SetMark(mark uint32) error {
 }
 
 func (b *bind_adapter) Send(bufs [][]byte, ep conn.Endpoint) error {
-	conn := b.sendConn(bufs, ep) //H: set by the receive loop, once it has dialed
-
-	if conn == nil {
-		return net.ErrClosed //H
-	}
+	conn, err := b.sendConn(bufs, ep) //H: set by the receive loop, once it has dialed
+	if err != nil {                   //H
+		return err //H
+	} //H
 
 	bindEp, ok := ep.(*bind_endpoint)
 	if !ok {
-		return net.ErrClosed //H
+		return hForeignEndpoint(ep) //H
 	}
 
 	udpAddr := &net.UDPAddr{

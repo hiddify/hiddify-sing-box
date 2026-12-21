@@ -3,6 +3,7 @@ package awg
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"syscall"
@@ -12,6 +13,7 @@ import (
 	"github.com/sagernet/sing-box/hiddify/sendqueue"
 	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/buf"
+	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 )
 
@@ -29,8 +31,23 @@ import (
 // connection is there: the first handshake of a start, or of a reconnect, is not lost to wait
 // for the device's retry 5 seconds later. A dial that ends after the bind was closed, or opened
 // again, is thrown away.
+//
+// What such a send fails with says why: the last dial's error (a detour that is down, or refuses),
+// or errNotConnected while the first dial is on its way. Only a bind that is closed answers
+// net.ErrClosed, which the device takes for a tunnel going down and does not log: a dead detour
+// reported as ErrClosed made the tunnel go silent, every handshake failing with no line in the log.
 
 const laterInterval = time.Second
+
+// errNotConnected is what a send fails with while the bind's connection is being dialed for the
+// first time: nothing went out yet, though the bind is open.
+var errNotConnected = errors.New("no connection to the peer yet: dialing it")
+
+// hForeignEndpoint is the error of a send to an endpoint the bind did not make: a programming
+// error, not a closed bind.
+func hForeignEndpoint(ep conn.Endpoint) error {
+	return fmt.Errorf("awg bind: endpoint %T is not the bind's", ep)
+}
 
 // hHeldPackets is how many packets wait for a connection being made, per address family, and
 // hHeldFor how long: a handshake older than that has been sent again by the device.
@@ -104,6 +121,7 @@ func (b *bind_adapter) receiveLater(open *hBindOpen, address netip.Addr, port ui
 				if !failed {
 					b.logger.Debug("connect to ", netip.AddrPortFrom(address, port), ": ", err, "; trying again each second")
 				}
+				b.noteDialFailed(open, err)
 				failed = true
 				return 0, nil // the device's receive loop calls again
 			}
@@ -198,6 +216,7 @@ func (b *bind_adapter) adopt(open *hBindOpen, address netip.Addr, dialed net.Pac
 	} else {
 		b.conn6 = dialed
 	}
+	b.dialErr = nil
 	held := b.held[family]
 	b.held[family] = nil
 	b.mutex.Unlock()
@@ -216,23 +235,28 @@ func (b *bind_adapter) closeLater() {
 		b.open.cancel()
 		b.open = nil
 	}
+	b.dialErr = nil
 }
 
 // sendConn is the connection for packets to ep: read under the lock, as the receive loop sets
-// it. While there is none, it is nil and the packets are kept for the one being made.
-func (b *bind_adapter) sendConn(bufs [][]byte, ep conn.Endpoint) net.PacketConn {
+// it. While there is none, the packets are kept for the one being made, and the error says why
+// there is none: net.ErrClosed only for a closed bind.
+func (b *bind_adapter) sendConn(bufs [][]byte, ep conn.Endpoint) (net.PacketConn, error) {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 	family, sendConn := 0, b.conn4
 	if ep.DstIP().Is6() {
 		family, sendConn = 1, b.conn6
 	}
-	if sendConn != nil || b.open == nil {
-		return sendConn
+	if sendConn != nil {
+		return sendConn, nil
+	}
+	if b.open == nil {
+		return nil, net.ErrClosed
 	}
 	bindEp, isBind := ep.(*bind_endpoint)
 	if !isBind {
-		return nil
+		return nil, hForeignEndpoint(ep)
 	}
 	addr := &net.UDPAddr{IP: bindEp.AddrPort.Addr().AsSlice(), Port: int(bindEp.AddrPort.Port())}
 	for _, packet := range bufs {
@@ -245,7 +269,19 @@ func (b *bind_adapter) sendConn(bufs [][]byte, ep conn.Endpoint) net.PacketConn 
 		common.Must1(buffer.Write(packet))
 		b.held[family] = append(b.held[family], hHeldPacket{buffer: buffer, addr: addr, at: time.Now()})
 	}
-	return nil
+	if b.dialErr != nil {
+		return nil, E.Cause(b.dialErr, "connect to the peer")
+	}
+	return nil, errNotConnected
+}
+
+// noteDialFailed keeps why a dial of open failed, for the sends that find no connection.
+func (b *bind_adapter) noteDialFailed(open *hBindOpen, err error) {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	if b.open == open {
+		b.dialErr = err
+	}
 }
 
 // dropHeld forgets the packets kept for a connection; b.mutex is held.
