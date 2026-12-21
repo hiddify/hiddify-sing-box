@@ -123,15 +123,20 @@ func TestH_LazyOutboundInBox(t *testing.T) {
 	require.True(t, isLazy, "a replaced lazy outbound is lazy")
 	require.False(t, p2.Loaded())
 
-	// the keep top options change without a restart, and nothing else of experimental does
+	// the keep top options and the monitoring's test URLs change without a restart, and the
+	// outbounds stay; other monitoring options need one
 	moreKept := hParseOptions(t, ctx, strings.Replace(hLazyConfig(mixedPort, false), `"count": 1`, `"count": 1, "quick": true`, 1))
 	result, err = instance.HotReloadWithResult(context.Background(), &moreKept)
 	require.NoError(t, err)
 	require.True(t, result.KeepTop)
 	require.True(t, result.Outbounds.IsEmpty())
 	otherURL := hParseOptions(t, ctx, strings.Replace(hLazyConfig(mixedPort, false), "/none", "/other", 1))
-	_, err = instance.HotReloadWithResult(context.Background(), &otherURL)
-	require.ErrorContains(t, err, "experimental")
+	result, err = instance.HotReloadWithResult(context.Background(), &otherURL)
+	require.NoError(t, err)
+	require.True(t, result.Outbounds.IsEmpty())
+	withWorkers := hParseOptions(t, ctx, strings.Replace(hLazyConfig(mixedPort, false), `"keep_top"`, `"workers": 3, "keep_top"`, 1))
+	_, err = instance.HotReloadWithResult(context.Background(), &withWorkers)
+	require.EqualError(t, err, "hot reload cannot change: experimental.monitoring.workers")
 
 	_, err = p2.DialContext(context.Background(), N.NetworkTCP, echo)
 	require.Error(t, err, "nothing listens on its server")
