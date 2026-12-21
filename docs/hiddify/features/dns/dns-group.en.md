@@ -50,7 +50,9 @@ In `sequential` mode:
 - Each server has a score from -10 to 10, 0 at the start. The servers are asked from the highest
   score down; servers with the same score keep their listed order.
 - The server whose answer is used gains a point, and is at least 1 after it: one answer puts a
-  server that kept failing ahead of every server that did not answer.
+  server that kept failing ahead of every server that did not answer. It gains nothing when a server
+  ranked ahead of it was not asked because its detour was not ready: it answered only in that
+  server's place, and a point would keep it ahead of that server once the detour is ready.
 - A server that fails, or whose answer `ignore_ranges` empties, loses a point, but only when
   another server answers that query. A query that no server answers says more about the network
   than about the servers, so it changes no score. A server that answers without an address, such

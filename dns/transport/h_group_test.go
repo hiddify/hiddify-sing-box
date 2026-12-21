@@ -492,17 +492,17 @@ func TestH_GroupSequentialNoAnswerScoresNothing(t *testing.T) {
 func TestH_GroupSequentialScoreBounds(t *testing.T) {
 	sequential := newGroupSequential(option.GroupDNSServerOptions{Mode: C.DNSGroupModeSequential})
 	for i := 0; i < 15; i++ {
-		sequential.record("good", []string{"bad"})
+		sequential.record("good", []string{"bad"}, false)
 	}
 	require.Equal(t, 10, sequential.score("good"))
 	require.Equal(t, -10, sequential.score("bad"))
 
-	sequential.record("bad", nil)
+	sequential.record("bad", nil, false)
 	require.Equal(t, 1, sequential.score("bad"), "the first answer after failing gives at least 1")
-	sequential.record("bad", nil)
+	sequential.record("bad", nil, false)
 	require.Equal(t, 2, sequential.score("bad"))
 
-	sequential.record("", []string{"good"})
+	sequential.record("", []string{"good"}, false)
 	require.Equal(t, 10, sequential.score("good"), "no answer: no point lost")
 
 	require.Equal(t, []string{"good", "bad", "new"}, sequential.order([]string{"new", "bad", "good"}))
@@ -525,10 +525,9 @@ func TestH_GroupSequentialDetourNotReadyIsNoFailure(t *testing.T) {
 	require.Equal(t, []string{"4.4.4.4"}, hAnswerIPs(response))
 	require.EqualValues(t, 0, viaHop.calls.Load(), "a server behind a detour that is not ready is not asked")
 	require.Equal(t, 0, group.sequential.score("via-hop"))
-	require.Equal(t, 1, group.sequential.score("profile"))
+	require.Equal(t, 0, group.sequential.score("profile"), "it answered only because via-hop could not be asked")
 
 	hop.status = adapter.StatusReady
-	group.Reset()
 	_, err = hExchange(t, group)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, viaHop.calls.Load())
@@ -541,6 +540,38 @@ func TestH_GroupSequentialDetourNotReadyIsNoFailure(t *testing.T) {
 	_, err = hExchange(t, only)
 	require.ErrorContains(t, err, "has a ready detour")
 	require.EqualValues(t, 1, viaHop.calls.Load())
+}
+
+// The server listed first goes through WARP, which is still connecting at start, and a fallback
+// behind it answers meanwhile: the fallback gains nothing, so once WARP is ready the first server
+// is asked first again without a network change (hiddify-app#2976: the user's NextDNS was never
+// used again after a reconnect).
+func TestH_GroupSequentialSkippedServerKeepsItsPlace(t *testing.T) {
+	warp := &hStatusOutbound{status: adapter.StatusConnecting}
+	user := hMember("user", hReply("1.1.1.1"))
+	user.detour = "warp"
+	broken := hMember("broken", hFail(hErrMember))
+	fallback := hMember("fallback", hReply("8.8.8.8"))
+	ctx := service.ContextWith[adapter.OutboundManager](hGroupContext(user, broken, fallback), hOutboundManager{outbounds: map[string]adapter.Outbound{"warp": warp}})
+	transport, err := NewGroup(ctx, log.NewNOPFactory().Logger(), "group", option.GroupDNSServerOptions{Mode: C.DNSGroupModeSequential, Servers: []string{"user", "broken", "fallback"}})
+	require.NoError(t, err)
+	group := transport.(*GroupTransport)
+
+	for i := 0; i < 5; i++ {
+		response, err := hExchange(t, group)
+		require.NoError(t, err)
+		require.Equal(t, []string{"8.8.8.8"}, hAnswerIPs(response))
+	}
+	require.EqualValues(t, 0, user.calls.Load())
+	require.Equal(t, 0, group.sequential.score("fallback"), "the fallback answered only because user could not be asked")
+	require.Equal(t, -1, group.sequential.score("broken"), "a ready server that failed still loses, and is asked last")
+
+	warp.status = adapter.StatusReady
+	response, err := hExchange(t, group)
+	require.NoError(t, err)
+	require.Equal(t, []string{"1.1.1.1"}, hAnswerIPs(response), "user is asked first once its detour is ready")
+	require.EqualValues(t, 5, fallback.calls.Load(), "the fallback was not asked once user answered")
+	require.Equal(t, 1, group.sequential.score("user"))
 }
 
 // A selector is ready itself; the proxy selected in it decides, through nested groups too. A

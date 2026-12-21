@@ -52,10 +52,22 @@ func (s *groupSequential) order(tags []string) []string {
 }
 
 // record scores a query: answered is the server whose answer was used, "" when none answered;
-// failed are the servers that failed before it. Servers that answered without an address do not
-// move.
-func (s *groupSequential) record(answered string, failed []string) {
+// failed are the servers that failed before it; passedOver tells that a server ranked ahead of
+// answered was not asked because its detour was not ready. Then answered gains nothing: it only
+// answered because the better server could not be asked, and a point would rank it ahead of that
+// server for good once the detour is ready (WARP connecting at start kept a fallback ahead of the
+// user's own DNS server until the network changed). The failed servers still lose their point.
+// Servers that answered without an address do not move.
+func (s *groupSequential) record(answered string, failed []string, passedOver bool) {
 	if answered == "" {
+		return
+	}
+	if passedOver {
+		for _, tag := range failed {
+			if tag != answered {
+				s.scores.Add(tag, -1)
+			}
+		}
 		return
 	}
 	s.scores.Settle(answered, failed)
@@ -128,9 +140,15 @@ func (t *GroupTransport) exchangeSequential(ctx context.Context, transportManage
 	collector := groupCollector{transport: t}
 	// a server whose detour is not ready is not asked: it would only fail, or hang for its share
 	var order []string
+	// passedOver[i]: a server ranked ahead of order[i] was not asked, so order[i] gains no point
+	var passedOver []bool
+	skipped := false
 	for _, tag := range t.sequential.order(t.serverTags) {
 		if t.detourReady(transportManager, tag) {
 			order = append(order, tag)
+			passedOver = append(passedOver, skipped)
+		} else {
+			skipped = true
 		}
 	}
 	if len(order) == 0 {
@@ -152,7 +170,7 @@ func (t *GroupTransport) exchangeSequential(ctx context.Context, transportManage
 		response, outcome := collector.classify(ctx, result, false)
 		switch outcome {
 		case groupAccepted:
-			t.sequential.record(tag, failed)
+			t.sequential.record(tag, failed, passedOver[i])
 			callback(response, nil)
 			return
 		case groupFailed:
