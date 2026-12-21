@@ -66,6 +66,7 @@ type hAnswerWatch struct {
 	sent     atomic.Bool
 	answered atomic.Bool
 	over     atomic.Bool // ended, or already counted as failed
+	appEnded atomic.Bool // the copy from the app ended
 }
 
 // hWatchAnswer wraps remote, the connection to the destination through this, so the counts of
@@ -103,11 +104,18 @@ func (w *hAnswerWatch) stillSilent() {
 	}
 }
 
-// downloadEnded is told that the copy from the destination ended with err (nil at EOF);
-// appEnded says the copy from the app had ended first. A connection never answered fails here,
-// unless the app said nothing (a preconnect the destination dropped) or ended it itself.
-func (w *hAnswerWatch) downloadEnded(err error, appEnded bool) {
-	if w == nil || w.over.Swap(true) || w.answered.Load() || appEnded || !w.sent.Load() {
+// uploadEnded is told that the copy from the app ended.
+func (w *hAnswerWatch) uploadEnded() {
+	if w != nil {
+		w.appEnded.Store(true)
+	}
+}
+
+// downloadEnded is told that the copy from the destination ended with err (nil at EOF). A
+// connection never answered fails here, unless the app said nothing (a preconnect the
+// destination dropped) or ended it itself: the copy from the app had ended first.
+func (w *hAnswerWatch) downloadEnded(err error) {
+	if w == nil || w.over.Swap(true) || w.answered.Load() || w.appEnded.Load() || !w.sent.Load() {
 		return
 	}
 	if err == nil {
@@ -116,9 +124,16 @@ func (w *hAnswerWatch) downloadEnded(err error, appEnded bool) {
 	w.m.hObserveDial(w.this, w.metadata, err)
 }
 
+// hUploadCopy is connectionCopy from the app to the destination, telling watch when it ended.
+func (m *ConnectionManager) hUploadCopy(ctx context.Context, conn net.Conn, remote net.Conn, watch *hAnswerWatch, relay *bufio.ConnRelay) {
+	_, err := bufio.Copy(remote, conn)
+	watch.uploadEnded()
+	m.finishConnectionCopy(ctx, err, false, relay)
+}
+
 // hDownloadCopy is connectionCopy from the destination to the app, telling watch how it ended.
-func (m *ConnectionManager) hDownloadCopy(ctx context.Context, remote net.Conn, conn net.Conn, watch *hAnswerWatch, done *atomic.Bool, onClose N.CloseHandlerFunc) {
+func (m *ConnectionManager) hDownloadCopy(ctx context.Context, remote net.Conn, conn net.Conn, watch *hAnswerWatch, relay *bufio.ConnRelay) {
 	err := m.hCopyToApp(conn, remote)
-	watch.downloadEnded(err, done.Load())
-	m.finishConnectionCopy(ctx, remote, conn, err, true, done, onClose)
+	watch.downloadEnded(err)
+	m.finishConnectionCopy(ctx, err, true, relay)
 }

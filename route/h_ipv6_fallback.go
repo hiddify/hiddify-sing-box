@@ -4,7 +4,6 @@ import (
 	"context"
 	"net"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -139,21 +138,21 @@ func (m *ConnectionManager) hNewIPv6Connection(ctx context.Context, dialer N.Dia
 			return
 		}
 	}
-	var done atomic.Bool
-	go m.connectionCopy(ctx, conn, swapper, false, &done, onClose)
+	relay := bufio.NewConnRelay(conn, swapper, onClose)
+	go m.connectionCopy(ctx, conn, swapper, false, relay)
 
 	first, readErr := swapper.readFirst(hIPv6FirstByteTimeout)
 	if len(first) > 0 {
 		observe(true)
 		m.hObserveDial(dialer, &metadata, nil)
 		swapper.settle()
-		m.hStartDownload(ctx, conn, swapper, first, &done, onClose)
+		m.hStartDownload(ctx, conn, swapper, first, relay)
 		return
 	}
 	if swapper.overflowed() {
 		// too much went out to say it again: the app gets what the proxy gave, as before
 		m.hObserveDial(dialer, &metadata, hNoAnswerCause(readErr))
-		m.hFailAfterCopy(ctx, conn, swapper, &done, onClose, E.Cause(readErr, "IPv6 destination ", destination, " gave nothing", hDialerString(dialer, &metadata)))
+		m.hFailAfterCopy(ctx, relay, E.Cause(readErr, "IPv6 destination ", destination, " gave nothing", hDialerString(dialer, &metadata)))
 		return
 	}
 	if swapper.appEnded() {
@@ -163,18 +162,18 @@ func (m *ConnectionManager) hNewIPv6Connection(ctx context.Context, dialer N.Dia
 		// nothing is learned (hiddify-app #2861: such connections taught "no IPv6" about an exit
 		// that carried it).
 		m.logger.DebugContext(ctx, "IPv6 destination ", destination, ": the app closed before any answer")
-		m.hEndQuietly(conn, swapper, &done, onClose)
+		hEndQuietly(relay)
 		return
 	}
 	m.logger.InfoContext(ctx, "IPv6 destination ", destination, " gave nothing (", readErr, "), carrying it over ", fallback)
 	next, err := dialer.DialContext(ctx, N.NetworkTCP, fallback)
 	if err != nil {
 		m.hObserveDial(dialer, &metadata, err)
-		m.hFailAfterCopy(ctx, conn, swapper, &done, onClose, E.Cause(err, "open connection to ", fallback, hDialerString(dialer, &metadata)))
+		m.hFailAfterCopy(ctx, relay, E.Cause(err, "open connection to ", fallback, hDialerString(dialer, &metadata)))
 		return
 	}
 	if err = swapper.swap(next); err != nil {
-		m.hFailAfterCopy(ctx, conn, swapper, &done, onClose, E.Cause(err, "replay to ", fallback))
+		m.hFailAfterCopy(ctx, relay, E.Cause(err, "replay to ", fallback))
 		return
 	}
 	first, readErr = swapper.readFirst(hIPv6FirstByteTimeout)
@@ -183,14 +182,14 @@ func (m *ConnectionManager) hNewIPv6Connection(ctx context.Context, dialer N.Dia
 		observe(false)
 		m.hObserveDial(dialer, &metadata, nil)
 		swapper.settle()
-		m.hStartDownload(ctx, conn, swapper, first, &done, onClose)
+		m.hStartDownload(ctx, conn, swapper, first, relay)
 		return
 	}
 	// the destination answers over neither family: nothing about IPv6 to learn
 	if swapper.spoke() && !swapper.appEnded() { // the app waited for an answer the outbound never gave
 		m.hObserveDial(dialer, &metadata, hNoAnswerCause(readErr))
 	}
-	m.hFailAfterCopy(ctx, conn, swapper, &done, onClose, E.Cause(readErr, "destination ", fallback, " gave nothing over IPv4 either", hDialerString(dialer, &metadata)))
+	m.hFailAfterCopy(ctx, relay, E.Cause(readErr, "destination ", fallback, " gave nothing over IPv4 either", hDialerString(dialer, &metadata)))
 }
 
 // hCopyBothWays is NewConnection from a dialed connection on: the standard copy in both
@@ -202,19 +201,19 @@ func (m *ConnectionManager) hCopyBothWays(ctx context.Context, conn net.Conn, re
 		m.hFailBeforeCopy(ctx, conn, remote, onClose, E.Cause(err, "report handshake success"))
 		return
 	}
-	var done atomic.Bool
 	if N.NeedHandshakeForWrite(remote) {
 		if _, err := remote.Write(nil); err != nil {
 			m.hFailBeforeCopy(ctx, conn, remote, onClose, E.Cause(err, "write request"))
 			return
 		}
 	}
-	go m.connectionCopy(ctx, conn, remote, false, &done, onClose)
-	go m.hDownloadCopy(ctx, remote, conn, answer, &done, onClose)
+	relay := bufio.NewConnRelay(conn, remote, onClose)
+	go m.hUploadCopy(ctx, conn, remote, answer, relay)
+	go m.hDownloadCopy(ctx, remote, conn, answer, relay)
 }
 
 // hStartDownload starts the copy from the destination to the app, first bytes first.
-func (m *ConnectionManager) hStartDownload(ctx context.Context, conn net.Conn, remote net.Conn, first []byte, done *atomic.Bool, onClose N.CloseHandlerFunc) {
+func (m *ConnectionManager) hStartDownload(ctx context.Context, conn net.Conn, remote net.Conn, first []byte, relay *bufio.ConnRelay) {
 	var source net.Conn = remote
 	if len(first) > 0 {
 		buffer := buf.NewSize(len(first))
@@ -222,7 +221,7 @@ func (m *ConnectionManager) hStartDownload(ctx context.Context, conn net.Conn, r
 		source = bufio.NewCachedConn(remote, buffer)
 	}
 	go func() {
-		m.finishConnectionCopy(ctx, source, conn, m.hCopyToApp(conn, source), true, done, onClose)
+		m.finishConnectionCopy(ctx, m.hCopyToApp(conn, source), true, relay)
 	}()
 }
 
@@ -236,22 +235,17 @@ func (m *ConnectionManager) hFailBeforeCopy(ctx context.Context, conn net.Conn, 
 	N.CloseOnHandshakeFailure(conn, onClose, err)
 }
 
-// hFailAfterCopy ends a connection whose upload copy is running: whichever side ends last
-// reports to onClose, as connectionCopy does.
-func (m *ConnectionManager) hFailAfterCopy(ctx context.Context, conn net.Conn, remote net.Conn, done *atomic.Bool, onClose N.CloseHandlerFunc, err error) {
+// hFailAfterCopy ends a connection whose upload copy is running: the relay reports to onClose
+// once that has ended too.
+func (m *ConnectionManager) hFailAfterCopy(ctx context.Context, relay *bufio.ConnRelay, err error) {
 	m.logger.ErrorContext(ctx, err)
-	if done.Swap(true) && onClose != nil {
-		onClose(err)
-	}
-	common.Close(conn, remote)
+	relay.Finish(true, err)
 }
 
 // hEndQuietly ends a connection the app itself gave up, upload copy running: no error to report.
-func (m *ConnectionManager) hEndQuietly(conn net.Conn, remote net.Conn, done *atomic.Bool, onClose N.CloseHandlerFunc) {
-	if done.Swap(true) && onClose != nil {
-		onClose(nil)
-	}
-	common.Close(conn, remote)
+func hEndQuietly(relay *bufio.ConnRelay) {
+	relay.Close(nil)
+	relay.Finish(true, nil)
 }
 
 func hDialerString(dialer N.Dialer, metadata *adapter.InboundContext) string {
@@ -424,7 +418,15 @@ func (s *hIPv6Swapper) current() net.Conn {
 	return s.target
 }
 
-var _ N.WriteCloser = (*hIPv6Swapper)(nil)
+// NotifyClose is asked by the relay when the destination ended its side, so nothing is swapped any more.
+func (s *hIPv6Swapper) NotifyClose(callback func()) {
+	N.NotifyClose(s.current(), callback)
+}
+
+var (
+	_ N.WriteCloser   = (*hIPv6Swapper)(nil)
+	_ N.CloseNotifier = (*hIPv6Swapper)(nil)
+)
 
 // spoke says whether the app sent anything before the destination's first byte.
 func (s *hIPv6Swapper) spoke() bool {
