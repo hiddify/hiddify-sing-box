@@ -2,7 +2,6 @@ package awg
 
 import (
 	"context"
-	"errors"
 	"net"
 	"net/netip"
 	"sync"
@@ -127,12 +126,12 @@ func (b *bind_adapter) Send(bufs [][]byte, ep conn.Endpoint) error {
 	conn := b.sendConn(bufs, ep) //H: set by the receive loop, once it has dialed
 
 	if conn == nil {
-		return errors.ErrUnsupported
+		return net.ErrClosed //H
 	}
 
 	bindEp, ok := ep.(*bind_endpoint)
 	if !ok {
-		return errors.ErrUnsupported
+		return net.ErrClosed //H
 	}
 
 	udpAddr := &net.UDPAddr{
