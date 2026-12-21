@@ -1006,12 +1006,14 @@ func mergeIpInfo(old, new *ipinfo.IpInfo) *ipinfo.IpInfo {
 
 func (m *OutboundMonitoring) collectCycleTargets() []string {
 
-	tags := make([]string, 0, len(m.reg().outbounds))
+	registry := m.reg()                                //H
+	tags := make([]string, 0, len(registry.outbounds)) //H
 
 	delays := make(map[string]uint16, len(tags))
 
-	for tag, state := range m.reg().outbounds {
-		if _, ok := m.reg().groups[tag]; ok {
+	for _, tag := range registry.order { //H: in the order of the config: the first members of a subscription are tested first, not those a map happens to put first
+		state := registry.outbounds[tag]       //H
+		if _, ok := registry.groups[tag]; ok { //H
 			continue
 		}
 		if m.parked(tag, state) { //H: tested when it is taken out of rest

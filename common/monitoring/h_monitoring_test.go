@@ -537,7 +537,8 @@ func TestH_MonitoringRetestsEverythingAfterNetworkChange(t *testing.T) {
 	m.NetworkChanged()
 	m.NetworkChanged()
 	m.NetworkChanged()
-	require.Never(t, func() bool { return aDials.Load() > aBefore }, networkRetestDelay-500*time.Millisecond, 20*time.Millisecond, "it waits for the network to settle")
+	// a test may still dial after its cycle ended (the IP lookup), so count cycles here too
+	require.Never(t, func() bool { return m.cycleSeq.Load() > cyclesBefore }, networkRetestDelay-500*time.Millisecond, 20*time.Millisecond, "it waits for the network to settle")
 	require.Eventually(t, func() bool {
 		return aDials.Load() > aBefore && bDials.Load() > bBefore && !m.cycleRunning.Load()
 	}, 4*time.Second, 20*time.Millisecond, "every outbound is tested again")

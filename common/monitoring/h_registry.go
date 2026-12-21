@@ -10,6 +10,7 @@ import (
 // stored: Reload builds a new one, so readers need no lock.
 type monitoringRegistry struct {
 	outbounds map[string]*outboundState
+	order     []string // the tags of outbounds, in the order of the config: endpoints after outbounds
 	groups    map[string]*groupState
 }
 
@@ -51,6 +52,9 @@ func (m *OutboundMonitoring) buildRegistry(previous *monitoringRegistry) (*monit
 			old.mu.Unlock()
 		}
 		state.fillRegionFromName(outbound.Tag())
+		if _, exists := registry.outbounds[outbound.Tag()]; !exists {
+			registry.order = append(registry.order, outbound.Tag())
+		}
 		registry.outbounds[outbound.Tag()] = state
 	}
 	for _, outbound := range m.outboundManager.Outbounds() {

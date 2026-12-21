@@ -2,6 +2,7 @@ package monitoring
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -71,4 +72,23 @@ func TestH_CycleOrderOfLoadedHistory(t *testing.T) {
 
 	require.Equal(t, []string{"lastweek", "new", "fast", "slow"}, m.collectCycleTargets()[:4], "the cached pings, fastest first, the untested between them")
 	require.ElementsMatch(t, []string{"failed", "oldfail"}, m.collectCycleTargets()[4:], "the failures last")
+}
+
+// The first round of a large subscription tested its members in the order a map happened to give,
+// so the time to the first working proxy was a matter of luck (3.5 to 46 seconds measured). The
+// untested are tested in the order of the config, the first members of the subscription first.
+func TestH_CycleTestsTheUntestedInConfigOrder(t *testing.T) {
+	var outbounds []adapter.Outbound
+	var tags []string
+	for i := range 40 {
+		tag := fmt.Sprint("proxy-", i)
+		tags = append(tags, tag)
+		outbounds = append(outbounds, &fakeOutbound{tag: tag})
+	}
+	m := newTestMonitor(t, nil, option.MonitoringOptions{}, outbounds...)
+	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
+	for _, tag := range tags {
+		m.reg().outbounds[tag].invalid = true
+	}
+	require.Equal(t, tags, m.collectCycleTargets())
 }
