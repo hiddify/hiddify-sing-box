@@ -10,10 +10,15 @@
 // So a connection that is not a UDP socket is written by a goroutine of its own, from a queue:
 // the bind's send only puts the packet there. When the queue is full the packet is dropped, as a
 // socket drops what its buffer cannot take. A UDP socket is written directly, as before.
+//
+// A write that fails ends the queue: the connection is broken (a detour's stream that ended, a
+// detour that closed), and every later send returns that error, so the bind learns it and makes
+// its connection again, as it does when a socket refuses a send. The queue used to stop writing
+// and go on taking sends as if they went out, dropping them once it was full: the device sent
+// into a dead connection, and the bind never heard of it.
 package sendqueue
 
 import (
-	"errors"
 	"net"
 	"sync"
 
@@ -47,14 +52,15 @@ type packet struct {
 type queuedConn struct {
 	net.PacketConn
 	queue     chan packet
-	done      chan struct{}
+	done      chan struct{} // closed by Close, or by a write that failed
 	closeOnce sync.Once
+	err       error // why done was closed; set before done is closed
 }
 
 func (c *queuedConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	select {
 	case <-c.done:
-		return 0, net.ErrClosed
+		return 0, c.err
 	default:
 	}
 	buffer := buf.NewSize(len(p))
@@ -64,10 +70,16 @@ func (c *queuedConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	default:
 		buffer.Release() // the detour does not take them this fast, or not at all
 	}
+	select {
+	case <-c.done: // ended meanwhile: what the loop will not take is released
+		c.drain()
+	default:
+	}
 	return len(p), nil
 }
 
 func (c *queuedConn) loop() {
+	defer c.drain()
 	for {
 		select {
 		case <-c.done:
@@ -75,15 +87,36 @@ func (c *queuedConn) loop() {
 		case next := <-c.queue:
 			_, err := c.PacketConn.WriteTo(next.buffer.Bytes(), next.addr)
 			next.buffer.Release()
-			if errors.Is(err, net.ErrClosed) {
+			if err != nil {
+				c.end(err)
 				return
 			}
 		}
 	}
 }
 
+// end closes the queue with err, once: later sends return it.
+func (c *queuedConn) end(err error) {
+	c.closeOnce.Do(func() {
+		c.err = err
+		close(c.done)
+	})
+}
+
+// drain releases the packets left in the queue once it ended.
+func (c *queuedConn) drain() {
+	for {
+		select {
+		case next := <-c.queue:
+			next.buffer.Release()
+		default:
+			return
+		}
+	}
+}
+
 func (c *queuedConn) Close() error {
-	c.closeOnce.Do(func() { close(c.done) })
+	c.end(net.ErrClosed)
 	return c.PacketConn.Close()
 }
 

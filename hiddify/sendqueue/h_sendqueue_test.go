@@ -1,6 +1,7 @@
 package sendqueue
 
 import (
+	"errors"
 	"net"
 	"sync"
 	"testing"
@@ -108,3 +109,42 @@ func (c notASocket) LocalAddr() net.Addr                { return c.conn.LocalAdd
 func (c notASocket) SetDeadline(t time.Time) error      { return c.conn.SetDeadline(t) }
 func (c notASocket) SetReadDeadline(t time.Time) error  { return c.conn.SetReadDeadline(t) }
 func (c notASocket) SetWriteDeadline(t time.Time) error { return c.conn.SetWriteDeadline(t) }
+
+// brokenConn is a detour whose stream ended: every write fails.
+type brokenConn struct {
+	net.PacketConn
+	err error
+}
+
+func (c *brokenConn) WriteTo(p []byte, addr net.Addr) (int, error) { return 0, c.err }
+func (c *brokenConn) Close() error                                 { return nil }
+
+// A write that fails ends the queue, and the sends after it return its error: the queue used to
+// stop writing and go on taking sends as if they went out, so the bind never learned that its
+// connection was dead and never made it again.
+func TestH_WrapReportsAFailedWrite(t *testing.T) {
+	broken := &brokenConn{err: errors.New("stream ended")}
+	queued := Wrap(broken)
+	defer queued.Close()
+	addr := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 9}
+	if _, err := queued.WriteTo([]byte("packet"), addr); err != nil {
+		t.Fatal("the first send is queued: ", err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		_, err := queued.WriteTo([]byte("packet"), addr)
+		if errors.Is(err, broken.err) {
+			break
+		}
+		if err != nil {
+			t.Fatal("a send after the failed write: ", err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the sends after a failed write still go into the queue")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if _, err := queued.WriteTo([]byte("packet"), addr); !errors.Is(err, broken.err) {
+		t.Fatal("the error is kept: ", err)
+	}
+}
