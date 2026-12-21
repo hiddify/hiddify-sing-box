@@ -167,10 +167,9 @@ type apiFailures struct {
 func (f *apiFailures) add(way string, err error) {
 	var notReady *notReadyError
 	if errors.As(err, &notReady) {
-		// a WARP endpoint without a tunnel, or a group that dialed one: only what it is doing,
-		// never its last attempt, which went through the other ways, the asking endpoint too.
-		// The way's own words around it (the API request) are dropped with it.
-		err = notReady.brief()
+		// a WARP endpoint without a tunnel, or a group that dialed one: what it is doing. The
+		// way's own words around it (the API request) are dropped with it.
+		err = notReady
 	}
 	if f.ways == nil {
 		f.ways = map[string][]string{}

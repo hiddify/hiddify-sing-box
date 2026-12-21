@@ -5,8 +5,9 @@ import (
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
-// StatusError says why the endpoint is not ready, for the app: the error that failed it, or what
-// the tunnel inside it says (over MASQUE, why its last connect failed).
+// StatusError says why the endpoint is not ready, for the app: the error that failed it, what
+// the tunnel inside it says (over MASQUE, why its last connect failed), or, with no tunnel yet,
+// why its last attempt failed.
 func (w *WARPEndpoint) StatusError() error {
 	if err := w.failError.Get(); err != nil {
 		return err
@@ -14,12 +15,13 @@ func (w *WARPEndpoint) StatusError() error {
 	if inner, ok := w.currentEndpoint().(adapter.StatusErrorer); ok {
 		return inner.StatusError()
 	}
-	return nil
+	return w.attemptError.Get()
 }
 
 // notReady is the error of a dial while there is no inner endpoint: what the endpoint is doing
-// instead, and why its last attempt failed. It said "endpoint not initialized" alone, thousands
-// of times, while the reason (a device that could not register) was logged once in between.
+// instead. It said "endpoint not initialized" alone, thousands of times. Why its last attempt
+// failed is logged at every attempt and is the endpoint's StatusError; it is not in the dial's
+// error, which other components keep (see notReadyError).
 func (w *WARPEndpoint) notReady() error {
 	select {
 	case <-w.done:
@@ -43,32 +45,20 @@ func (w *WARPEndpoint) notReady() error {
 	default:
 		doing = "connecting"
 	}
-	return &notReadyError{doing: doing, lastAttempt: w.attemptError.Get()}
+	return &notReadyError{doing: doing}
 }
 
-// notReadyError is a dial while WARP has no tunnel: what it is doing, and why its last attempt
-// failed. When another WARP endpoint registers through this one (withWARPAPI), that registration
-// keeps only what this one is doing (brief): this one's last attempt went through the other
+// notReadyError is a dial while WARP has no tunnel: what it is doing. It holds nothing more, so its
+// size is bounded however it is passed on. It used to hold why the endpoint's last attempt failed;
+// when another WARP endpoint registered through this one, that attempt had gone through the other
 // endpoints, the asking one too, so each retry took in the others' whole errors and the message
 // grew without end, to gigabytes of memory within seconds with a few WARP endpoints
-// (hiddify-app#2874).
+// (hiddify-app#2874). Dropping it where it was recognized (errors.As) did not cover an error that
+// another component had formatted into its own text, a group's or a detour's.
 type notReadyError struct {
-	doing       string
-	lastAttempt error
+	doing string
 }
 
 func (e *notReadyError) Error() string {
-	if e.lastAttempt != nil {
-		return "WARP is not connected yet, " + e.doing + "; last attempt: " + e.lastAttempt.Error()
-	}
 	return "WARP is not connected yet, " + e.doing
-}
-
-func (e *notReadyError) Unwrap() error {
-	return e.lastAttempt
-}
-
-// brief is the error without the last attempt.
-func (e *notReadyError) brief() error {
-	return &notReadyError{doing: e.doing}
 }

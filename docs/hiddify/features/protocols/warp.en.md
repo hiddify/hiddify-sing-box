@@ -467,8 +467,10 @@ Notes:
 - The profile and the scores live in the cache file. Without `cache_file`, each start registers
   a new account and the scanner starts with no history.
 - The tunnel starts in the background. Until it has a tunnel, connections fail with what it is
-  doing and why its last attempt failed, for example `WARP is not connected yet, registering a
-  device; last attempt: ...`, or with `WARP failed: ...` when it cannot work as configured.
+  doing, for example `WARP is not connected yet, registering a device`, or with `WARP failed: ...`
+  when it cannot work as configured. Why its last attempt failed is logged and is the endpoint's
+  status error, which the app shows as the proxy's error; it is not in the connections' errors,
+  which other endpoints keep (hiddify-app#2874).
 - If registration or the first start fails, the error is logged and it is tried again until it
   works or the endpoint closes.
 

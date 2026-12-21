@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A dial while WARP has no tunnel says why: what WARP is doing and why its last attempt failed.
-// It said "endpoint not initialized", thousands of times, while the cause (a device registration
-// that timed out) was logged once in between.
+// A dial while WARP has no tunnel says why: what WARP is doing. It said "endpoint not
+// initialized", thousands of times. Why its last attempt failed is the endpoint's status error (and
+// logged at every attempt), not part of the dial's error, which other components keep.
 func TestH_WARPDialSaysWhyItIsNotReady(t *testing.T) {
 	cache := &hFakeCacheFile{store: map[string]*adapter.SavedBinary{}}
 	ctx := service.ContextWith[adapter.CacheFile](hTestContext(t), cache)
@@ -48,7 +48,8 @@ func TestH_WARPDialSaysWhyItIsNotReady(t *testing.T) {
 	}()
 	<-attempted
 	require.Eventually(t, func() bool { return ep.attemptError.Get() != nil }, time.Second, time.Millisecond)
-	require.EqualError(t, dialError(), `WARP is not connected yet, registering a device; last attempt: register WARP masque device: Post "https://api": net/http: TLS handshake timeout`)
+	require.EqualError(t, dialError(), `WARP is not connected yet, registering a device`)
+	require.EqualError(t, ep.StatusError(), `register WARP masque device: Post "https://api": net/http: TLS handshake timeout`)
 	ep.endSession()
 	<-finished
 

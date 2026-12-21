@@ -459,7 +459,7 @@ do about it. Items marked **Required** break or misbehave until they are handled
   own (`OutboundInfo.status`) and the app shows it. A failed outbound adds why it failed,
   `adapter.StatusError(o)`: `Invalid: bad uuid`, `WARP · WG: <error>`. While it is only
   connecting, the error of its last attempt goes to `OutboundInfo.error` and not to the type
-  (SSH's last connection error, for example). The app's `typeWithoutStatus` still strips the
+  (SSH's last connection error, a WARP endpoint's last registration or start error, for example). The app's `typeWithoutStatus` still strips the
   marks an older core sends.
 - **WARP registration fallback.** When registration through `profile.detour` fails, WARP (all
   three tunnels) tries again through every other outbound, direct included. That was already so

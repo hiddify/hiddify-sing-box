@@ -3,6 +3,7 @@ package warp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"testing"
 
@@ -65,8 +66,65 @@ func TestH_WARPRegistrationErrorDoesNotNestOtherWARPs(t *testing.T) {
 			ep.attemptError.Set(E.Cause(err, "register WARP masque device"))
 		}
 		_, err := endpoints[0].DialContext(context.Background(), N.NetworkTCP, M.ParseSocksaddr("1.1.1.1:443"))
-		require.ErrorContains(t, err, "WARP is not connected yet, registering a device; last attempt: register WARP masque device: no way reached the WARP API")
-		sizes = append(sizes, len(err.Error()))
+		require.EqualError(t, err, "WARP is not connected yet, registering a device")
+		require.ErrorContains(t, endpoints[0].StatusError(), "register WARP masque device: no way reached the WARP API")
+		sizes = append(sizes, len(endpoints[0].StatusError().Error()))
+	}
+	for round := 2; round < len(sizes); round++ {
+		require.Equal(t, sizes[1], sizes[round], "the error grew between retries: %v", sizes)
+	}
+	require.Less(t, sizes[len(sizes)-1], 2048, "sizes: %v", sizes)
+	for _, ep := range endpoints {
+		require.NoError(t, ep.Close())
+	}
+}
+
+// hFormattingWay is a way to the WARP API that says why it failed in its own words: it formats the
+// error of the endpoint it dialed into its text, as a detour or a group of another kind may, so the
+// error's type is gone.
+type hFormattingWay struct {
+	adapter.Outbound
+	tag    string
+	member adapter.Endpoint
+}
+
+func (g *hFormattingWay) Tag() string  { return g.tag }
+func (g *hFormattingWay) Type() string { return "wireguard" }
+func (g *hFormattingWay) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	_, err := g.member.DialContext(ctx, network, destination)
+	return nil, fmt.Errorf("dial through %s: %v", g.member.Tag(), err)
+}
+
+// The registration errors of WARP endpoints that reach the WARP API through each other stay the
+// same size, also when a way formats a WARP endpoint's dial error into its own text: a dial error
+// held the endpoint's last attempt, and only an error that kept its type had it dropped, so through
+// such a way the errors still nested and grew each retry.
+func TestH_WARPRegistrationErrorDoesNotNestThroughFormattedErrors(t *testing.T) {
+	key, err := wgtypes.GeneratePrivateKey()
+	require.NoError(t, err)
+	hDirectDialer(t, &hRecordingDialer{})
+	ctx := hTestContext(t)
+	var endpoints []*WARPEndpoint
+	var ways []adapter.Outbound
+	for _, tag := range []string{"warp", "warp_in_warp"} {
+		ep, err := NewWARPEndpoint(ctx, nil, hLogger(), tag, option.WARPEndpointOptions{})
+		require.NoError(t, err)
+		endpoints = append(endpoints, ep.(*WARPEndpoint))
+		ep.(*WARPEndpoint).registering.Store(true)
+		ways = append(ways, &hFormattingWay{tag: "via_" + tag, member: ep.(*WARPEndpoint)})
+	}
+	ctx = service.ContextWith[adapter.OutboundManager](ctx, &hWayOutbounds{outbounds: ways})
+	ctx = service.ContextWith[adapter.EndpointManager](ctx, &hWayEndpoints{})
+
+	profile := &option.WARPProfile{PrivateKey: key.String()}
+	var sizes []int
+	for round := 0; round < 5; round++ {
+		for _, ep := range endpoints {
+			_, err := GetWarpProfile(ctx, ep.tag, profile)
+			require.Error(t, err)
+			ep.attemptError.Set(E.Cause(err, "register WARP masque device"))
+		}
+		sizes = append(sizes, len(endpoints[0].attemptError.Get().Error()))
 	}
 	for round := 2; round < len(sizes); round++ {
 		require.Equal(t, sizes[1], sizes[round], "the error grew between retries: %v", sizes)
