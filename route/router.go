@@ -7,7 +7,6 @@ import (
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/process"
@@ -16,11 +15,8 @@ import (
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	R "github.com/sagernet/sing-box/route/rule"
-	"github.com/sagernet/sing/common"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/task"
-	"github.com/sagernet/sing/contrab/freelru"
-	"github.com/sagernet/sing/contrab/maphash"
 	"github.com/sagernet/sing/service"
 	"github.com/sagernet/sing/service/pause"
 )
@@ -40,15 +36,15 @@ type Router struct {
 	rules                         []adapter.Rule
 	staticFindProcessLevel        process.FindLevel
 	ruleSetFindProcessLevel       atomic.Uint32
+	reloadFindProcessLevel        atomic.Uint32 //H: what hot reloaded rules need, a process.FindLevel: raised while connections are routed
 	ruleSetFindProcessLevelAccess sync.Mutex
-	hasUpdatableRuleSet           bool
+	hasUpdatableRuleSet           atomic.Bool //H: set by hot reload while connections are routed
 	needFindNeighbor              bool
 	leaseFiles                    []string
 	ruleSets                      []adapter.RuleSet
 	ruleSetMap                    map[string]adapter.RuleSet
 	ruleSetUpdater                *R.RuleSetUpdater
-	processSearcher               process.Searcher
-	processCache                  *freelru.Cache[processCacheKey, processCacheEntry]
+	processFinder                 atomic.Pointer[processFinder] //H: the searcher and its cache, published together: hot reload creates them while connections are routed
 	neighborResolver              adapter.NeighborResolver
 	pauseManager                  pause.Manager
 	trackers                      []adapter.ConnectionTracker
@@ -116,7 +112,7 @@ func (r *Router) Initialize(rules []option.Rule, ruleSets []option.RuleSet) erro
 			r.ruleSetMap[tag] = ruleSet
 			r.ruleSetContents[tag] = ruleSetContent(options) //H
 			if options.Type != C.RuleSetTypeInline {
-				r.hasUpdatableRuleSet = true
+				r.hasUpdatableRuleSet.Store(true) //H
 			}
 		}
 	}
@@ -232,9 +228,9 @@ func (r *Router) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 			})
 		}
 		r.updateRuleSetFindProcessLevel()
-		r.initProcessSearcher(monitor) //H: also run by hot reload
-		if r.processSearcher != nil {
-			scope.Add(r.processSearcher.Close)
+		r.initProcessSearcher(monitor)                       //H: also run by hot reload
+		if finder := r.processFinder.Load(); finder != nil { //H
+			scope.Add(finder.searcher.Close) //H
 		}
 		for i, rule := range r.rules {
 			scope.Add(rule.Close)
@@ -281,7 +277,7 @@ func (r *Router) NeedFindProcess() bool {
 }
 
 func (r *Router) findProcessLevel() process.FindLevel {
-	return max(r.staticFindProcessLevel, process.FindLevel(r.ruleSetFindProcessLevel.Load()))
+	return max(r.staticFindProcessLevel, process.FindLevel(r.ruleSetFindProcessLevel.Load()), process.FindLevel(r.reloadFindProcessLevel.Load())) //H
 }
 
 func (r *Router) updateRuleSetFindProcessLevel() {
@@ -312,18 +308,17 @@ func (r *Router) NeighborResolver() adapter.NeighborResolver {
 func (r *Router) ResetNetwork() {
 	r.httpClientManager.ResetNetwork()
 	r.dns.ResetNetwork()
-	if r.processCache != nil {
-		r.processCache.Purge()
-	}
-	if r.processSearcher != nil {
-		r.processSearcher.ResetCache()
+	if finder := r.processFinder.Load(); finder != nil { //H
+		finder.cache.Purge()         //H
+		finder.searcher.ResetCache() //H
 	}
 }
 
 func (r *Router) initProcessSearcher(monitor *taskmonitor.Monitor) {
-	if (r.NeedFindProcess() || r.hasUpdatableRuleSet) && r.processSearcher == nil {
+	if (r.NeedFindProcess() || r.hasUpdatableRuleSet.Load()) && r.processFinder.Load() == nil { //H
+		var processSearcher process.Searcher //H
 		if r.platformInterface != nil && r.platformInterface.UsePlatformConnectionOwnerFinder() {
-			r.processSearcher = newPlatformSearcher(r.platformInterface)
+			processSearcher = newPlatformSearcher(r.platformInterface) //H
 		} else {
 			monitor.Start("initialize process searcher")
 			searcher, err := process.NewSearcher(process.Config{
@@ -336,13 +331,11 @@ func (r *Router) initProcessSearcher(monitor *taskmonitor.Monitor) {
 					r.logger.Warn(E.Cause(err, "create process searcher"))
 				}
 			} else {
-				r.processSearcher = searcher
+				processSearcher = searcher //H
 			}
 		}
-	}
-	if r.processSearcher != nil && r.processCache == nil {
-		processCache := common.Must1(freelru.New[processCacheKey, processCacheEntry](256, maphash.NewHasher[processCacheKey]().Hash32, true))
-		processCache.SetLifetime(200 * time.Millisecond)
-		r.processCache = processCache
+		if processSearcher != nil { //H
+			r.processFinder.Store(newProcessFinder(processSearcher)) //H
+		} //H
 	}
 }

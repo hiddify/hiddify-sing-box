@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -365,7 +364,7 @@ func TestH_HotReloadRuleSetProcessRule(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "set.json")
 	require.NoError(t, os.WriteFile(path, []byte(`{"version": 3, "rules": [{"domain_suffix": ["example.com"]}]}`), 0o644))
 	hasSearcher := func(instance *box.Box) bool {
-		return !reflect.ValueOf(instance.Router()).Elem().FieldByName("processSearcher").IsNil()
+		return instance.Router().(interface{ HasProcessSearcher() bool }).HasProcessSearcher()
 	}
 	fileSet := `{"type": "local", "tag": "file-set", "format": "source", "path": ` + strconv.Quote(path) + `}`
 	started, _, _, err := hNewBox(t, config(fileSet, `{"rule_set": "file-set", "outbound": "blocked"}`))

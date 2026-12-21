@@ -22,23 +22,24 @@ type processCacheEntry struct {
 	err    error
 }
 
-func (r *Router) findProcessInfoCached(ctx context.Context, network string, source netip.AddrPort, destination netip.AddrPort, level process.FindLevel) (*adapter.ConnectionOwner, error) {
+func (r *Router) findProcessInfoCached(finder *processFinder, ctx context.Context, network string, source netip.AddrPort, destination netip.AddrPort, level process.FindLevel) (*adapter.ConnectionOwner, error) { //H: the finder of now
 	key := processCacheKey{
 		Network:     network,
 		Source:      source,
 		Destination: destination,
 		Level:       level,
 	}
-	if entry, ok := r.processCache.Get(key); ok {
+	if entry, ok := finder.cache.Get(key); ok { //H
 		return entry.result, entry.err
 	}
-	result, err := process.FindProcessInfo(r.processSearcher, ctx, network, source, destination, level)
-	r.processCache.Add(key, processCacheEntry{result: result, err: err})
+	result, err := process.FindProcessInfo(finder.searcher, ctx, network, source, destination, level) //H
+	finder.cache.Add(key, processCacheEntry{result: result, err: err})                                //H
 	return result, err
 }
 
 func (r *Router) searchProcessInfo(ctx context.Context, metadata *adapter.InboundContext) {
-	if r.processSearcher == nil || metadata.ProcessInfo != nil {
+	finder := r.processFinder.Load()                  //H
+	if finder == nil || metadata.ProcessInfo != nil { //H
 		return
 	}
 	level := r.findProcessLevel()
@@ -51,7 +52,7 @@ func (r *Router) searchProcessInfo(ctx context.Context, metadata *adapter.Inboun
 	} else if metadata.Destination.IsIP() {
 		originDestination = metadata.Destination.AddrPort()
 	}
-	processInfo, err := r.findProcessInfoCached(ctx, metadata.Network, metadata.Source.AddrPort(), originDestination, level)
+	processInfo, err := r.findProcessInfoCached(finder, ctx, metadata.Network, metadata.Source.AddrPort(), originDestination, level)
 	if err != nil {
 		r.logger.InfoContext(ctx, "failed to search process: ", err)
 		return

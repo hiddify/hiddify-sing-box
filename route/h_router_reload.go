@@ -162,20 +162,20 @@ func (r *Router) ReloadRules(ctx context.Context, ruleOptions []option.Rule, rul
 	r.updateRuleSetFindProcessLevel()
 	for _, options := range ruleSetOptions {
 		if options.Type != C.RuleSetTypeInline {
-			r.hasUpdatableRuleSet = true // as Initialize: a file or a remote rule-set may gain a process rule at its next update
+			r.hasUpdatableRuleSet.Store(true) // as Initialize: a file or a remote rule-set may gain a process rule at its next update
 		}
 	}
 	// as NewRouter: the new rules may need more of the connection owner; never less, the
 	// searcher and the find_process option stay
 	if hasRule(ruleOptions, isProcessPathRule) {
-		r.staticFindProcessLevel = max(r.staticFindProcessLevel, process.FindLevelPath)
+		r.raiseFindProcessLevel(process.FindLevelPath)
 	} else if hasRule(ruleOptions, isProcessOwnerRule) {
-		r.staticFindProcessLevel = max(r.staticFindProcessLevel, process.FindLevelOwner)
+		r.raiseFindProcessLevel(process.FindLevelOwner)
 	}
-	hadSearcher := r.processSearcher != nil
+	hadSearcher := r.processFinder.Load() != nil
 	r.initProcessSearcher(taskmonitor.New(r.logger, C.StartTimeout))
-	if !hadSearcher && r.processSearcher != nil {
-		r.hReload.searcher = r.processSearcher
+	if finder := r.processFinder.Load(); !hadSearcher && finder != nil {
+		r.hReload.searcher = finder.searcher
 	}
 	r.logger.Info("reloaded ", len(newRules), " rules and ", len(newRuleSets), " rule-sets (", len(createdRuleSets), " new)")
 	return nil
