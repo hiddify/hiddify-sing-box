@@ -43,6 +43,7 @@ type stackDevice struct {
 	inet4Address   netip.Addr
 	inet6Address   netip.Addr
 	closeOnce      sync.Once
+	queueing       sync.RWMutex //H: held to read by a packet on its way into outbound, see hDrainOutbound
 }
 
 func newStackDevice(options DeviceOptions) (*stackDevice, error) {
@@ -242,6 +243,7 @@ func (w *stackDevice) Close() error {
 			endpoint.Abort()
 		}
 		w.stack.Wait()
+		w.hDrainOutbound() //H
 	})
 	return nil
 }
@@ -299,6 +301,8 @@ func (ep *wireEndpoint) ParseHeader(ptr *stack.PacketBuffer) bool {
 }
 
 func (ep *wireEndpoint) WritePackets(list stack.PacketBufferList) (int, tcpip.Error) {
+	ep.queueing.RLock()         //H: Close waits for a packet on its way in, then releases what is queued
+	defer ep.queueing.RUnlock() //H
 	for _, packetBuffer := range list.AsSlice() {
 		select {
 		case <-ep.done: // a select with room in the queue picks either case: closed is checked first
