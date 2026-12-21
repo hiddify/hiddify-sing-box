@@ -79,6 +79,15 @@ func CloseLate(scope *Scope, component any) error {
 	return common.Close(component)
 }
 
+// runStart runs one start stage of the component s belongs to. Scope.Start counted the stage in
+// s.starts under its parent's lock; Close waits for it before it runs the cleanups, so a
+// component is never closed under its own start (a WARP inner endpoint started in the
+// background while a hot reload closed WARP sent on a closed channel, hiddify-app#3004).
+func (s *Scope) runStart(component Lifecycle, stage StartStage) error {
+	defer s.starts.Done() // also when the stage panics and the panic is recovered above
+	return component.Start(stage, s)
+}
+
 func (s *Scope) closeChild(component Lifecycle) (bool, error) {
 	s.access.Lock()
 	child, loaded := s.children[component]

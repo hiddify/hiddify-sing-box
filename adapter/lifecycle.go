@@ -66,6 +66,7 @@ type Scope struct {
 	access   sync.Mutex
 	cleanups []func() error
 	children map[Lifecycle]*Scope
+	starts   sync.WaitGroup //H: start stages running in this scope; Close waits for them
 }
 
 func NewScope(ctx context.Context, logger log.ContextLogger) *Scope {
@@ -112,11 +113,12 @@ func (s *Scope) Start(name string, component Lifecycle, stage StartStage) error 
 			return nil
 		})
 	}
+	child.starts.Add(1) //H: under the lock that keeps child open, so never after its Close waits
 	s.access.Unlock()
 	done := LogElapsed(s.logger, stage, " ", name)
 	monitor := taskmonitor.New(s.logger, C.StartTimeout)
 	monitor.Start(stage, " ", name)
-	err = component.Start(stage, child)
+	err = child.runStart(component, stage) //H
 	monitor.Finish()
 	done()
 	if err != nil {
@@ -128,6 +130,9 @@ func (s *Scope) Start(name string, component Lifecycle, stage StartStage) error 
 func (s *Scope) Close() error {
 	s.access.Lock()
 	s.cancel()
+	s.access.Unlock() //H: a component started late (hot reload, WARP's inner endpoint) may be in
+	s.starts.Wait()   //H: a start stage now: close it once that stage returns, not under it
+	s.access.Lock()   //H
 	cleanups := s.cleanups
 	s.cleanups = nil
 	s.children = nil
