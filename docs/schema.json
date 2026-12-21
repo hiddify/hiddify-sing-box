@@ -5363,7 +5363,7 @@
             "users": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/User"
+                "$ref": "#/$defs/MASQUEServerUser"
               }
             },
             "version": {
@@ -12777,6 +12777,37 @@
         },
         "ech": {
           "$ref": "#/$defs/OutboundECHOptions"
+        }
+      },
+      "additionalProperties": false
+    },
+    "MASQUEServerUser": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        },
+        "address": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IPPrefix"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/IPPrefix"
+              }
+            }
+          ]
+        },
+        "allowed_routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IPPrefix"
+          }
         }
       },
       "additionalProperties": false
