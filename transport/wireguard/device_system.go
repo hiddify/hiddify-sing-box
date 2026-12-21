@@ -12,6 +12,7 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/kernelports"
+	"github.com/sagernet/sing-box/hiddify/devicelife" //H
 	transportDevice "github.com/sagernet/sing-box/transport/device"
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common"
@@ -35,6 +36,7 @@ type systemDevice struct {
 	readSizes    []int
 	events       chan wgTun.Event
 	closeOnce    sync.Once
+	life         devicelife.Life //H
 	inet4Address netip.Addr
 	inet6Address netip.Addr
 }
@@ -77,6 +79,10 @@ func (w *systemDevice) UpstreamPort() any {
 }
 
 func (w *systemDevice) Start() error {
+	if err := w.life.BeginStart(); err != nil { //H: once, and never after Close, see devicelife
+		return err //H
+	} //H
+	defer w.life.EndStart() //H
 	networkManager := service.FromContext[adapter.NetworkManager](w.options.Context)
 	tunOptions := tun.Options{
 		Name: w.options.Name,
@@ -198,6 +204,8 @@ func (w *systemDevice) Events() <-chan wgTun.Event {
 }
 
 func (w *systemDevice) Close() error {
+	w.life.BeginClose()     //H: waits for a start under way, and no start runs after it
+	defer w.life.EndClose() //H
 	var err error
 	w.closeOnce.Do(func() {
 		close(w.events)

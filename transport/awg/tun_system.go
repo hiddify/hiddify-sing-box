@@ -11,6 +11,7 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/dialer"
+	"github.com/sagernet/sing-box/hiddify/devicelife" //H
 	"github.com/sagernet/sing-box/option"
 	tun "github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common"
@@ -27,7 +28,8 @@ type systemTun struct {
 	events    chan awgTun.Event
 	name      string
 	dialer    network.Dialer
-	closeOnce sync.Once //H
+	closeOnce sync.Once       //H
+	life      devicelife.Life //H
 }
 
 func newSystemTun(ctx context.Context, address []netip.Prefix, allowedIps []netip.Prefix, excludedIps []netip.Prefix, mtu uint32, logger logger.Logger) (tunAdapter, error) {
@@ -84,6 +86,10 @@ func newSystemTun(ctx context.Context, address []netip.Prefix, allowedIps []neti
 }
 
 func (t *systemTun) Start() error {
+	if err := t.life.BeginStart(); err != nil { //H: once, and never after Close, see devicelife
+		return err //H
+	} //H
+	defer t.life.EndStart() //H
 	if err := t.singtun.Start(); err != nil {
 		return exceptions.Cause(err, "start tunnel")
 	}
@@ -130,6 +136,8 @@ func (t *systemTun) Events() <-chan awgTun.Event {
 }
 
 func (t *systemTun) Close() error {
+	t.life.BeginClose()     //H: waits for a start under way, and no start runs after it
+	defer t.life.EndClose() //H
 	// H: once, and with the interface: a second Close (the device's, then the endpoint's)
 	// closed the channel twice, a panic, and the system interface was never closed at all
 	var err error           //H

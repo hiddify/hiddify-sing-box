@@ -67,3 +67,11 @@ func TestH_SystemTunClosesOnce(t *testing.T) {
 	require.NotPanics(t, func() { require.NoError(t, system.Close()) })
 	require.Equal(t, 1, fake.closes)
 }
+
+// A start of the system tunnel after its close is refused: it sent on the closed events channel, a
+// panic.
+func TestH_SystemTunDoesNotStartAfterClose(t *testing.T) {
+	system := &systemTun{singtun: &hFakeSystemTun{}, events: make(chan awgTun.Event, 1)}
+	require.NoError(t, system.Close())
+	require.NotPanics(t, func() { require.ErrorIs(t, system.Start(), os.ErrClosed) })
+}

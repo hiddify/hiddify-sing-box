@@ -2,6 +2,7 @@ package wireguard
 
 import (
 	"context"
+	"github.com/sagernet/sing-box/hiddify/devicelife" //H
 	"net"
 	"net/netip"
 	"os"
@@ -25,6 +26,7 @@ type stackDevice struct {
 	events       chan wgTun.Event
 	closed       chan struct{}
 	closeOnce    sync.Once
+	life         devicelife.Life //H
 	inet4Address netip.Addr
 	inet6Address netip.Addr
 }
@@ -119,6 +121,10 @@ func (w *stackDevice) SetDevice(device *device.Device, peers []*device.Peer) {
 }
 
 func (w *stackDevice) Start() error {
+	if err := w.life.BeginStart(); err != nil { //H: once, and never after Close, see devicelife
+		return err //H
+	} //H
+	defer w.life.EndStart() //H
 	err := w.stack.Start()
 	if err != nil {
 		return err
@@ -161,6 +167,8 @@ func (w *stackDevice) Events() <-chan wgTun.Event {
 }
 
 func (w *stackDevice) Close() error {
+	w.life.BeginClose()     //H: waits for a start under way, and no start runs after it
+	defer w.life.EndClose() //H
 	var err error
 	w.closeOnce.Do(func() {
 		close(w.events)

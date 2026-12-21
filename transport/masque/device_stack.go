@@ -20,6 +20,7 @@ import (
 	"github.com/sagernet/gvisor/pkg/tcpip/transport/tcp"
 	"github.com/sagernet/gvisor/pkg/tcpip/transport/udp"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/hiddify/devicelife" //H
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/buf"
@@ -43,7 +44,8 @@ type stackDevice struct {
 	inet4Address   netip.Addr
 	inet6Address   netip.Addr
 	closeOnce      sync.Once
-	queueing       sync.RWMutex //H: held to read by a packet on its way into outbound, see hDrainOutbound
+	life           devicelife.Life //H
+	queueing       sync.RWMutex    //H: held to read by a packet on its way into outbound, see hDrainOutbound
 }
 
 func newStackDevice(options DeviceOptions) (*stackDevice, error) {
@@ -164,6 +166,10 @@ func (w *stackDevice) ListenPacket(ctx context.Context, destination M.Socksaddr)
 }
 
 func (w *stackDevice) Start() error {
+	if err := w.life.BeginStart(); err != nil { //H: once, and never after Close, see devicelife
+		return err //H
+	} //H
+	defer w.life.EndStart() //H
 	w.events <- wgTun.EventUp
 	return nil
 }
@@ -235,6 +241,8 @@ func (w *stackDevice) Events() <-chan wgTun.Event {
 }
 
 func (w *stackDevice) Close() error {
+	w.life.BeginClose()     //H: waits for a start under way, and no start runs after it
+	defer w.life.EndClose() //H
 	w.closeOnce.Do(func() { // a second Close closed the channels twice, a panic
 		close(w.done)
 		close(w.events)
