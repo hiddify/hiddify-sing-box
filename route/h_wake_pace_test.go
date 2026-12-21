@@ -2,7 +2,6 @@ package route
 
 import (
 	"net"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -56,10 +55,12 @@ func TestH_WakePaceFollowsHowLongReadsWait(t *testing.T) {
 	require.Zero(t, pace.wait)
 }
 
-// fakeRawConn is a socket's raw connection for a test: each arrival makes one read attempt
-// succeed, and a read that finds nothing waits for the next arrival.
+// fakeRawConn is a socket's raw connection for a test: a read that finds nothing lets the next
+// datagram arrive gap later on the test's clock.
 type fakeRawConn struct {
-	arrivals chan struct{}
+	clock   *paceClock
+	gap     time.Duration
+	waiting int // datagrams in the socket
 }
 
 func (c *fakeRawConn) Control(f func(fd uintptr)) error { f(0); return nil }
@@ -68,76 +69,58 @@ func (c *fakeRawConn) Write(f func(fd uintptr) (done bool)) error { f(0); return
 
 func (c *fakeRawConn) Read(f func(fd uintptr) (done bool)) error {
 	for !f(0) {
-		if _, open := <-c.arrivals; !open {
-			return net.ErrClosed
-		}
+		c.clock.Sleep(c.gap)
+		c.waiting++
 	}
 	return nil
 }
 
 // A reader of a busy socket's raw connection is held back a moment when it is woken, so that it
-// finds a batch; the reads themselves are the reader's own, untouched.
+// finds a batch; the reads themselves are the reader's own, untouched. The clock is the test's,
+// so that the gaps between arrivals are the ones the test sets, whatever the host's timers do.
 func TestH_PacedRawConnWaitsAfterAWakeUp(t *testing.T) {
-	if pacingDisabled {
-		t.Skip("pacing is off")
+	clock := usePaceClock(t)
+	var pauses int
+	paceSleep = func(d time.Duration) {
+		pauses++
+		clock.Sleep(d)
 	}
-	defer func(sleep func(time.Duration)) { paceSleep = sleep }(paceSleep)
-	var pauses atomic.Int32
-	paceSleep = func(time.Duration) { pauses.Add(1) }
 
-	raw := &fakeRawConn{arrivals: make(chan struct{}, 1)}
+	raw := &fakeRawConn{clock: clock}
 	var pace wakePace
 	far(&pace)
 	paced := paceRawConn(raw, &pace)
 	_, isPaced := paced.(*pacedRawConn)
 	require.True(t, isPaced)
 
-	var waiting atomic.Int32 // datagrams in the socket
-	read := func() int {     // takes all that wait, as a batch reader does
+	read := func() int { // takes all that wait, as a batch reader does
 		var got int
 		require.NoError(t, paced.Read(func(fd uintptr) bool {
-			got = int(waiting.Swap(0))
+			got, raw.waiting = raw.waiting, 0
 			return got > 0
 		}))
+		clock.Sleep(5 * time.Microsecond) // handling what it read
 		return got
 	}
-	arrive := func() {
-		waiting.Add(1)
-		select {
-		case raw.arrivals <- struct{}{}:
-		default:
-		}
-	}
 	// busy: an arrival 50 microseconds after each read went to wait
+	raw.gap = 50 * time.Microsecond
 	var total int
-	deadline := time.Now().Add(120 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		go func() {
-			time.Sleep(50 * time.Microsecond)
-			arrive()
-		}()
+	for deadline := clock.Now().Add(120 * time.Millisecond); clock.Now().Before(deadline); {
 		total += read()
 	}
 	require.Positive(t, total)
 	require.NotZero(t, pace.wait, "the socket is busy")
-	require.Positive(t, pauses.Load(), "its reader was held back after wake-ups")
+	require.Positive(t, pauses, "its reader was held back after wake-ups")
 
 	// calm: an arrival every 3 ms
+	raw.gap = 3 * time.Millisecond
 	for range 30 {
-		go func() {
-			time.Sleep(3 * time.Millisecond)
-			arrive()
-		}()
 		read()
 	}
 	require.Zero(t, pace.wait, "a calm socket is not paced")
-	before := pauses.Load()
-	go func() {
-		time.Sleep(3 * time.Millisecond)
-		arrive()
-	}()
+	before := pauses
 	read()
-	require.Equal(t, before, pauses.Load(), "and its reader is not held back")
+	require.Equal(t, before, pauses, "and its reader is not held back")
 }
 
 // Where the system does not keep short waits, pacing goes off for every socket, and for longer

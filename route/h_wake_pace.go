@@ -62,7 +62,7 @@ type wakePace struct {
 
 // woke is called when a read that found the socket empty at since is woken for an arrival.
 func (p *wakePace) woke(since time.Time) {
-	now := time.Now()
+	now := paceNow()
 	p.path.arrived(since, now)
 	p.observe(since, now)
 	if p.wait > 0 {
@@ -116,7 +116,7 @@ func (p *wakePace) pause(before time.Time) {
 		return
 	}
 	paceSleep(p.wait)
-	if !paceCameLate(p.wait, time.Since(before)) {
+	if !paceCameLate(p.wait, paceNow().Sub(before)) {
 		p.late = 0
 		return
 	}
@@ -233,7 +233,7 @@ func (r *wakeRead) tryRead(fd uintptr) bool {
 		}
 		return true
 	}
-	r.waiting = time.Now()
+	r.waiting = paceNow()
 	return false
 }
 
