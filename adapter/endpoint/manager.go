@@ -36,14 +36,18 @@ func NewManager(registry adapter.EndpointRegistry) *Manager {
 
 func (m *Manager) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	m.access.Lock()
-	defer m.access.Unlock()
 	if stage == adapter.StartStateInitialize {
 		m.scope = scope
 	}
 	if stage == adapter.StartStateStart {
+		m.access.Unlock() //H
 		return nil
 	}
-	for _, endpoint := range m.endpoints {
+	// H: start without the lock, as the outbound manager does: a starting endpoint may look up
+	// another one (a WireGuard endpoint resolving its detour calls Get), which would deadlock
+	endpoints := slices.Clone(m.endpoints) //H
+	m.access.Unlock()                      //H
+	for _, endpoint := range endpoints {   //H
 		name := "endpoint/" + endpoint.Type() + "[" + endpoint.Tag() + "]"
 		err := scope.Start(name, endpoint, stage)
 		if err != nil {
@@ -51,7 +55,9 @@ func (m *Manager) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		}
 	}
 	if stage == adapter.StartStateStarted {
+		m.access.Lock() //H
 		m.started = true
+		m.access.Unlock() //H
 	}
 	return nil
 }
