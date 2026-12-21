@@ -2,16 +2,20 @@ package monitoring
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
+	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
 )
 
 // The failure check: an outbound is tested every interval (minutes), but its connections tell at
@@ -19,16 +23,24 @@ import (
 // the destination's first byte came back, failed when it could not be opened, or when the outbound
 // closed it before any answer although the app had spoken (route/h_dial_observer.go). When
 // connections to several different sites fail through an outbound within a short time, and none
-// was answered meanwhile, the outbound is marked failed at once, with that reason, so the groups
-// move off it in seconds. Only sites that answered before, through any outbound in this run, count:
-// one that never did may be down, or blocked at its end, whatever the outbound. The mark is a
-// failed result like a test's: it stays until the outbound's next regular test, an interval
-// later. No ping decides it: a server that accepts every connection and closes it unanswered
-// passes its URL test (hiddify-app #2991: a member kept by a lowest-delay group answered every
-// test in 150 ms while every site through it got EOF for minutes). Only an outbound whose last
-// result answered is marked: one that already failed, or was never tested, waits for its cycle,
-// as its failures say nothing new. Nor is one marked sooner than min interval after its last
-// test or mark.
+// was answered meanwhile, the outbound is suspect. Only sites that answered before, through any
+// outbound in this run, count: one that never did may be down, or blocked at its end, whatever the
+// outbound.
+//
+// A suspect outbound is marked unavailable for now, tentative as a staged test's miss is (see
+// confirmed): the app shows it, its open connections stay, and it is tested at once. The test
+// decides: the URL test, and then the sites that failed, each with a TLS handshake to its port 443
+// (checkSites). It fails, and the outbound is marked failed with that reason (a balancer closes its
+// connections then), unless the URL test answers and one of the sites answers through it again. A
+// ping alone would not do: a server that accepts every connection and closes it unanswered passes
+// its URL test (hiddify-app #2991: a member kept by a lowest-delay group answered every test in
+// 150 ms while every site through it got EOF for minutes). Nor would a mark without a test: a
+// moment in which several sites failed, or the app's own connections cut at once, closed the
+// working downloads and calls of a balancer's member until its next test, an interval later.
+//
+// Only an outbound whose last result answered is suspected: one that already failed, or was never
+// tested, waits for its cycle, as its failures say nothing new. Nor is one suspected sooner than min
+// interval after its last test or mark.
 
 var _ adapter.DialObserver = (*OutboundMonitoring)(nil)
 
@@ -110,19 +122,26 @@ func (m *OutboundMonitoring) ObserveDial(outboundTag string, destination string,
 	failures.hosts[destination] = struct{}{}
 	count := len(failures.hosts)
 	took := now.Sub(failures.since)
+	var sites []string
 	if count >= check.failures {
+		sites = make([]string, 0, count)
+		for host := range failures.hosts {
+			sites = append(sites, host)
+		}
 		failures.hosts = nil // counted again from the next failure
 	}
 	failures.access.Unlock()
 	if count >= check.failures {
-		m.markFailing(outboundTag, check, fmt.Sprint(count, " sites failed through it in ", took.Round(time.Second), ", last: ", err))
+		m.markFailing(outboundTag, check, fmt.Sprint(count, " sites failed through it in ", took.Round(time.Second), ", last: ", err), sites)
 	}
 }
 
-// markFailing records a failed result for outboundTag, with reason as its error, if its last
-// result answered and is at least check.minInterval old, and no test of it runs. The groups
-// leave it at once; its next regular test, an interval later, tells again.
-func (m *OutboundMonitoring) markFailing(outboundTag string, check *failureCheck, reason string) {
+// markFailing marks outboundTag unavailable for now, tentative, with reason as its error, and tests
+// it at once, with sites, the hosts that failed through it (checkSites); the test's result is the
+// outbound's. It does so if the outbound's last result answered and is at least check.minInterval
+// old, and no test of it runs. The groups keep its last result until the test ends, so its open
+// connections stay; the catch-all group, which the app reads, shows it unavailable for now.
+func (m *OutboundMonitoring) markFailing(outboundTag string, check *failureCheck, reason string, sites []string) {
 	m.access.Lock()
 	running := m.started && !m.closed
 	m.access.Unlock()
@@ -149,30 +168,103 @@ func (m *OutboundMonitoring) markFailing(outboundTag string, check *failureCheck
 	switch {
 	case !Worked(last.Delay, fromCache):
 		state.mu.Unlock()
-		m.logger.Debug("MONITORING ", outboundTag, ": not marked for its failures (", reason, "): its last result did not answer")
+		m.logger.Debug("MONITORING ", outboundTag, ": not tested for its failures (", reason, "): its last result did not answer")
 		return
 	case state.testing:
 		state.mu.Unlock()
 		return // the running test tells
 	case since < check.minInterval:
 		state.mu.Unlock()
-		m.logger.Debug("MONITORING ", outboundTag, ": not marked for its failures (", reason, "): tested ", since.Round(time.Second), " ago")
+		m.logger.Debug("MONITORING ", outboundTag, ": not tested for its failures (", reason, "): tested ", since.Round(time.Second), " ago")
 		return
 	}
-	// a failed result, as a failed test records it (applyResult): its time starts the wait for the
-	// next regular test, its error says why; what the last test learned (IP, IPv6, jitter) stays
+	// unavailable for now, as a staged test's miss at its mark (applyInterim): the groups keep the
+	// confirmed result until the test ends
+	if !state.tentative {
+		state.confirmed = state.history
+		state.confirmed.IsFromCache = state.from_cache
+	}
 	state.history.Delay = TimeoutDelay
 	state.history.Time = time.Now()
 	state.history.Error = reason
 	state.from_cache = false
-	state.tentative = false
-	state.invalid = false // not tested again before its interval: a ping would pass, see above
-	m.storeHistory(outboundTag, state.history)
+	state.tentative = true
 	groupTags := state.groupTags
 	state.mu.Unlock()
-	m.logger.Warn("MONITORING result ", outboundTag, ": failed: ", reason)
+	m.logger.Warn("MONITORING ", outboundTag, ": ", reason, ": unavailable for now, testing it")
 	m.emitGroupEvent(groupTags)
-	m.flushSelectionEvents(outboundTag) // wanted now: past the debounce, as a selection is
+	task := &testTask{
+		outboundTag: outboundTag,
+		cycleID:     m.cycleSeq.Load(),
+		priority:    true,
+		reason:      "failure check: " + reason,
+		sites:       sites,
+	}
+	if !m.enqueueTask(task) {
+		m.logger.Info("MONITORING ", outboundTag, ": a test of it is queued or running: its result tells")
+	}
+}
+
+// failureCheckSites is how many of the sites that failed are tried again by the test.
+const failureCheckSites = 3
+
+// checkSites is the end of a failure check's test, after its URL test answered with history: a few
+// of the sites that failed are reached through out again, at once, and the test answered if one of
+// them does. Otherwise it failed, with why.
+func (m *OutboundMonitoring) checkSites(task *testTask, out adapter.Outbound, history adapter.URLTestHistory) (adapter.URLTestHistory, error) {
+	ctx, cancel := context.WithTimeout(m.ctx, m.timeoutFactor(out)*m.urlTestTimeout)
+	defer cancel()
+	sites := task.sites[:min(len(task.sites), failureCheckSites)]
+	results := make(chan error, len(sites))
+	for _, site := range sites {
+		go func() { results <- siteAnswers(ctx, out, site) }()
+	}
+	var last error
+	for range sites {
+		err := <-results
+		if err == nil {
+			return history, nil
+		}
+		last = err
+	}
+	return adapter.URLTestHistory{Time: time.Now(), Delay: TimeoutDelay}, E.Cause(last, "its URL test answered, but none of ", len(sites), " sites that failed through it did")
+}
+
+// siteAnswers opens host's port 443 through out and starts a TLS handshake: the host answered if
+// any byte came back, as the router counts a connection answered (route/h_dial_observer.go). An
+// alert or a certificate that does not verify is an answer too: what is asked is whether the
+// outbound carries the site, not whether the site is what it says.
+func siteAnswers(ctx context.Context, out adapter.Outbound, host string) error {
+	conn, err := out.DialContext(ctx, N.NetworkTCP, M.ParseSocksaddrHostPort(host, 443))
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(deadline)
+	}
+	counted := &readCounter{Conn: conn}
+	config := &tls.Config{InsecureSkipVerify: true} // only whether bytes come back is asked
+	if !M.ParseAddr(host).IsValid() {
+		config.ServerName = host
+	}
+	err = tls.Client(counted, config).HandshakeContext(ctx)
+	if err == nil || counted.read.Load() > 0 {
+		return nil
+	}
+	return E.Cause(err, host, " did not answer")
+}
+
+// readCounter counts the bytes read from its connection.
+type readCounter struct {
+	net.Conn
+	read atomic.Int64
+}
+
+func (c *readCounter) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	c.read.Add(int64(n))
+	return n, err
 }
 
 // answeredHostsLimit bounds the hosts remembered as working: past it, the remembered ones are

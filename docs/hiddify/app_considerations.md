@@ -237,8 +237,10 @@ do about it. Items marked **Required** break or misbehave until they are handled
   report how every connection through an outbound went to the monitoring (`adapter.DialObserver`):
   answered at the destination's first byte, failed when it did not open or was closed before any
   answer while the app waited. An outbound whose last test answered and whose connections to that
-  many different hosts, each answered before through some outbound, fail within the window is marked failed at once, until its next regular
-  test (no ping: a server that closes every connection unanswered passes it, hiddify-app #2991),
+  many different hosts, each answered before through some outbound, fail within the window shows
+  as unavailable for now (`Tentative`, its connections stay) and is tested at once: the URL test,
+  then a TLS handshake to a few of the sites that failed (a ping alone passes a server that closes
+  every connection unanswered, hiddify-app #2991). It is marked failed only when that test fails,
   so the groups leave a dead server in seconds. The proxy list shows the reason as its error.
   hiddify-core sends it on every build. Hot reloaded like `transfer_check`.
 - **IPv6 for the apps is off by default, and verified per proxy when on.** hiddify-core answers

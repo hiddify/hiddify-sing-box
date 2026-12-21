@@ -713,6 +713,9 @@ func (m *OutboundMonitoring) executeTask(task *testTask) {
 		m.logger.Info("MONITORING test ", task.outboundTag, ": ", task.reason, testKind(task, known, knownFromCache))       //H
 		interim := func(history adapter.URLTestHistory, tentative bool) { m.applyInterim(task, state, history, tentative) } //H
 		networkSeq := m.networkSeq.Load()
+		if len(task.sites) > 0 { //H: a URL test that answers is not the result yet, see checkSites
+			interim = nil //H
+		} //H
 		delay, err := m.tester(m.ctx, task.outboundTag, interim, task.staged, worked)
 		for err != nil && m.networkSeq.Load() != networkSeq { //H: a network reset broke the test
 			m.logger.Info("outbound ", task.outboundTag, " test broken by a network reset, testing again")
@@ -724,6 +727,9 @@ func (m *OutboundMonitoring) executeTask(task *testTask) {
 			}
 			delay, err = m.tester(m.ctx, task.outboundTag, interim, task.staged, worked)
 		}
+		if err == nil && len(task.sites) > 0 { //H
+			delay, err = m.checkSites(task, state.outbound, delay) //H
+		} //H
 		m.settle(task, state, delay, err, worked) //H
 	}()
 	select {
@@ -1249,6 +1255,8 @@ type testTask struct {
 	resultCh    chan<- testOutcome
 	waits       int    // H: times it waited for the outbound or its detour to be ready
 	reason      string // H: why the test runs, for the MONITORING log
+
+	sites []string // H: hosts that failed through it, which must answer too, see h_failure_check.go
 }
 
 type testOutcome struct {

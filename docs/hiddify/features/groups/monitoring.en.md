@@ -84,9 +84,10 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
 - With `failure_check`, the connections the router opens tell when an outbound goes down,
   long before its next cycle. When connections to `failures` different sites (hosts) fail through
   an outbound within `window` (they do not open, or the outbound closes them before any answer
-  while the app waits), with none answered through it meanwhile, it is marked failed at once,
-  until its next regular test. Only an outbound whose last result in this run answered is
-  marked; one that failed, was never tested, or has only a cached result waits for its cycle.
+  while the app waits), with none answered through it meanwhile, it shows as unavailable for now
+  and is tested at once: the URL test, then the sites that failed. It is marked failed only when
+  that test fails; its open connections stay until then. Only an outbound whose last result in
+  this run answered is tested so; one that failed, was never tested, or has only a cached result waits for its cycle.
   Nor is one marked sooner than `min_interval` after its last test or mark. Many failed
   connections to one site count once: a site that is down, or blocked at the exit, does not make
   the proxy look dead. Only sites that answered before, through any outbound, count: one that
@@ -218,7 +219,7 @@ through the outbound itself. The answer is `URLTestHistory.ServerIpInfo`, beside
 | `ipv6_declared` | object, tag to bool | | Outbounds whose IPv6 the link declared (`ipv6=1`, `ipv6=0`); known from the start. |
 | `measure_jitter` | bool | `false` | After each outbound's URL test answers, one more connection through it carries six HEAD requests to the same URL one after another; the mean difference between consecutive round trips, the first left out for its handshake, is the outbound's jitter (saved with its results), for a [balancer](balancer.en.md) with `jitter_weight`. When it cannot be measured (the server closes the connection), the last jitter stays. Off by default: a connection and a few requests more per test. |
 | `transfer_check` | object | | After each cycle in which an outbound answered, the fastest few working members of every group, and the one its selection leads to, must carry an upload, a download or both, of the sizes set, through an endpoint (a real speed test); see [transfer check](#transfer-check). Off when unset, without endpoints, or with both sizes `0`. |
-| `failure_check` | object | | Mark an outbound failed at once, until its next test, when its connections to several sites fail; see [failure check](#failure-check). Off when unset. |
+| `failure_check` | object | | Test an outbound at once, with the sites that failed through it, when its connections to several sites fail, and mark it failed if they still do; see [failure check](#failure-check). Off when unset. |
 | `ipv6_probe` | | | Retired, no effect. |
 | `workers` | int | `10` | Tests that run at once. |
 | `url_test_timeout` | duration | `5s` | Longest time for one test of the cycle, and for one IP information request. |
@@ -301,11 +302,16 @@ connection and closes it unanswered opens all of them. Only a host that answered
 run, through any outbound, counts: five sites that worked and fail now say the outbound is down,
 while sites that never answered may be down, or blocked at their end, themselves. When
 `failures` such hosts fail within `window` of the first, and no connection through the outbound was answered meanwhile, the
-outbound is marked failed at once, if its last result in this run answered and is at least
-`min_interval` old: a failed result with the reason as its error, which the groups leave at
-once, as after any failed test. No ping decides it, since such a server passes its URL test
-(hiddify-app #2991). The mark stays until the outbound's next regular test, one `interval`
-later; its IP information, IPv6 and jitter stay as they were.
+outbound is suspect, if its last result in this run answered and is at least `min_interval` old.
+It is marked unavailable for now, with the reason as its error, tentative as a staged test's miss
+is: the app shows it, while the groups keep its last result, so a balancer does not close its
+connections. It is tested at once: its URL test, and then up to three of the sites that failed,
+each with a TLS handshake to its port 443 through the outbound, where any byte back is an answer.
+It works if the URL test and one of the sites answer; otherwise it is marked failed with why, and
+the groups leave it (a balancer closes its connections) as after any failed test. A ping alone
+would not decide it, since a server that closes every connection unanswered passes its URL test
+(hiddify-app #2991); a mark without a test closed the working connections of a balancer's member
+whenever a few sites failed at once, until its next test an `interval` later.
 
 ```json
 {
@@ -325,11 +331,11 @@ later; its IP information, IPv6 and jitter stay as they were.
 |---|---|---|---|
 | `failures` | int | `5` | How many different hosts, each answered before, must fail through an outbound. |
 | `window` | duration | `30s` | How long the failures are counted for, from the first. |
-| `min_interval` | duration | `30s` | How long after its last test, or mark, an outbound may be marked failed again. |
+| `min_interval` | duration | `30s` | How long after its last test an outbound may be tested for its failures again. |
 
 What the app ends itself (a browser's losing Happy Eyeballs leg, a page left) does not count,
 nor does a connection the app said nothing on (a preconnect the destination dropped). The log
-says `MONITORING result <tag>: failed: N sites failed through it in Ns, last: <error>`.
+says `MONITORING <tag>: N sites failed through it in Ns, last: <error>: unavailable for now, testing it`, and then the test's result.
 
 A hot reload changes `interval`, `idle_timeout`, `measure_jitter`, `transfer_check` and
 `failure_check` on the running monitoring, with `keep_top`; the other fields need a restart. The transfer check, turned
