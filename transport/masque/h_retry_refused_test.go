@@ -48,7 +48,7 @@ func TestH_ConnectRetriesServerWithoutMASQUE(t *testing.T) {
 		legs := &hLegs{behavior: map[bool]string{http2: "ok"}, badRequests: map[bool]int{http2: 2}}
 		tunnel, connected, asked := hRetryTunnel(t, legs, mode, 0)
 		start := time.Now()
-		conn, err := tunnel.connect()
+		conn, err := tunnel.connect(tunnel.ctx)
 		require.NoError(t, err, mode)
 		require.Equal(t, http2, conn.http2)
 		require.Less(t, time.Since(start), time.Second, "no wait between the tries")
@@ -63,7 +63,7 @@ func TestH_ConnectRetriesServerWithoutMASQUE(t *testing.T) {
 func TestH_ConnectRetriesLimit(t *testing.T) {
 	legs := &hLegs{behavior: map[bool]string{true: "bad-request"}}
 	tunnel, connected, _ := hRetryTunnel(t, legs, ModeHTTP2, 0)
-	_, err := tunnel.connect()
+	_, err := tunnel.connect(tunnel.ctx)
 	require.True(t, IsServerWithoutMASQUE(err))
 	require.Len(t, legs.reset(), 1+DefaultRefusedRetries)
 	require.Equal(t, 1, tunnel.failures[true])
@@ -71,7 +71,7 @@ func TestH_ConnectRetriesLimit(t *testing.T) {
 
 	tunnel.options.RefusedRetries = 5
 	tunnel.failures[true] = 0
-	_, err = tunnel.connect()
+	_, err = tunnel.connect(tunnel.ctx)
 	require.Error(t, err)
 	require.Len(t, legs.reset(), 6)
 	require.Equal(t, 1, tunnel.failures[true])
@@ -81,7 +81,7 @@ func TestH_ConnectRetriesLimit(t *testing.T) {
 func TestH_ConnectRetriesOff(t *testing.T) {
 	legs := &hLegs{behavior: map[bool]string{true: "ok"}, badRequests: map[bool]int{true: 1}}
 	tunnel, _, _ := hRetryTunnel(t, legs, ModeHTTP2, -1)
-	_, err := tunnel.connect()
+	_, err := tunnel.connect(tunnel.ctx)
 	require.True(t, IsServerWithoutMASQUE(err))
 	require.Len(t, legs.reset(), 1)
 }
@@ -90,7 +90,7 @@ func TestH_ConnectRetriesOff(t *testing.T) {
 func TestH_ConnectRetriesOnlyServerWithoutMASQUE(t *testing.T) {
 	legs := &hLegs{behavior: map[bool]string{true: "fail"}}
 	tunnel, _, _ := hRetryTunnel(t, legs, ModeHTTP2, 0)
-	_, err := tunnel.connect()
+	_, err := tunnel.connect(tunnel.ctx)
 	require.Error(t, err)
 	require.Len(t, legs.reset(), 1)
 }
@@ -99,7 +99,7 @@ func TestH_ConnectRetriesOnlyServerWithoutMASQUE(t *testing.T) {
 func TestH_ConnectRetriesAuto(t *testing.T) {
 	legs := &hLegs{behavior: map[bool]string{false: "fail", true: "ok"}, badRequests: map[bool]int{true: 3}}
 	tunnel, connected, asked := hRetryTunnel(t, legs, ModeAuto, 0)
-	conn, err := tunnel.connect()
+	conn, err := tunnel.connect(tunnel.ctx)
 	require.NoError(t, err)
 	require.True(t, conn.http2)
 	require.Equal(t, []bool{false, true, true, true, true}, legs.reset())

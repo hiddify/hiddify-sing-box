@@ -25,6 +25,8 @@ func RegisterOutbound(registry *outbound.Registry) {
 	outbound.Register[option.SudokuOutboundOptions](registry, C.TypeSudoku, NewOutbound)
 }
 
+var _ adapter.InterfaceUpdateListener = (*Outbound)(nil) //H
+
 type Outbound struct {
 	outbound.Adapter
 	logger    logger.ContextLogger
@@ -167,7 +169,7 @@ func (h *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	return nil
 }
 
-func (h *Outbound) InterfaceUpdated() {
+func (h *Outbound) InterfaceUpdated(ctx context.Context) { //H: without the context nothing ever called it
 	err := h.client.ResetConnections()
 	if err != nil {
 		h.logger.Error(E.Cause(err, "reset connections"))

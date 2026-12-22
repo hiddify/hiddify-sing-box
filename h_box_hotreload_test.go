@@ -458,3 +458,30 @@ func TestH_HotReloadAddsWIFIRule(t *testing.T) {
 	require.True(t, result.RouteRules)
 	require.True(t, instance.Network().NeedWIFIState(), "the new rule needs the Wi-Fi state")
 }
+
+// The final outbound can be an endpoint. Replaced by a hot reload that leaves the final as it is, the
+// new one is the default: the closed one was, until a restart.
+func TestH_HotReloadReplacesFinalEndpoint(t *testing.T) {
+	config := func(address string) string {
+		return `{
+			"log": {"disabled": true},
+			"outbounds": [{"type": "direct", "tag": "direct"}],
+			"endpoints": [{"type": "wireguard", "tag": "tunnel", "address": "` + address + `/32",
+				"private_key": "YNXtAzepDqRv9H52osJVDQnznT5AM11eCC3ESpwSt04="}],
+			"route": {"final": "tunnel"}
+		}`
+	}
+	ctx := include.Context(context.Background())
+	instance, err := box.New(box.Options{Context: ctx, Options: hParseOptions(t, ctx, config("10.0.0.1"))})
+	require.NoError(t, err)
+	t.Cleanup(func() { instance.Close() })
+	require.NoError(t, instance.Start())
+	old := instance.Outbound().Default()
+
+	newOptions := hParseOptions(t, ctx, config("10.0.0.2"))
+	result, err := instance.HotReloadWithResult(context.Background(), &newOptions)
+	require.NoError(t, err)
+	require.False(t, result.RouteFinal)
+	require.NotSame(t, old, hOutbound(t, instance, "tunnel"))
+	require.Same(t, hOutbound(t, instance, "tunnel"), instance.Outbound().Default())
+}

@@ -2,6 +2,7 @@ package rule
 
 import (
 	"context"
+	"sync"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing/service"
@@ -30,6 +31,7 @@ var _ RuleItem = (*IPv6UnavailableItem)(nil)
 type IPv6UnavailableItem struct {
 	ctx        context.Context
 	outbound   string
+	resolve    sync.Once // connections match at once: the services below are looked up by the first
 	capability adapter.IPv6Capability
 	router     adapter.Router
 	outbounds  adapter.OutboundManager
@@ -48,11 +50,13 @@ func (r *IPv6UnavailableItem) Match(metadata *adapter.InboundContext) bool {
 		return false
 	}
 	// the monitoring and the router register after the rules are made
-	if r.capability == nil {
+	r.resolve.Do(func() {
 		r.capability = service.FromContext[adapter.IPv6Capability](r.ctx)
-		if r.capability == nil {
-			return false
-		}
+		r.router = service.FromContext[adapter.Router](r.ctx)
+		r.outbounds = service.FromContext[adapter.OutboundManager](r.ctx)
+	})
+	if r.capability == nil {
+		return false
 	}
 	if supported, known := r.capability.OutboundIPv6(r.outbound); known && supported {
 		return false
@@ -66,12 +70,8 @@ func (r *IPv6UnavailableItem) Match(metadata *adapter.InboundContext) bool {
 // a reject or a DNS hijack before this item's own rule would have ended the match already.
 func (r *IPv6UnavailableItem) routedVia(metadata *adapter.InboundContext) bool {
 	if r.router == nil {
-		r.router = service.FromContext[adapter.Router](r.ctx)
-		r.outbounds = service.FromContext[adapter.OutboundManager](r.ctx)
-		if r.router == nil {
-			// no router to ask (a bare rule): the named outbound is the one it judges
-			return true
-		}
+		// no router to ask (a bare rule): the named outbound is the one it judges
+		return true
 	}
 	lookahead := *metadata
 	lookahead.IPv6RouteLookahead = true

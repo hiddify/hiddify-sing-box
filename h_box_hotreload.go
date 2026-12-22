@@ -721,7 +721,9 @@ func (s *Box) applyHotReload(ctx context.Context, plan *hotReloadPlan) error {
 		// rules at the start needed it
 		s.network.HReloadWIFIRules(ctx, newRoute.Rules, newDNS.Rules)
 	}
-	if plan.result.RouteFinal {
+	// also when the outbounds changed under the same final: the default holds the instance, and
+	// replacing an endpoint does not tell the outbound manager, so it kept the closed one
+	if plan.result.RouteFinal || !plan.result.Outbounds.IsEmpty() {
 		if err := s.outbound.SetDefaultTag(newRoute.Final); err != nil {
 			return err
 		}

@@ -48,7 +48,7 @@ func (w *WARPEndpoint) rotatePorts(done <-chan struct{}, config *C.WARPConfig, a
 			wait = failoverInterval // answering: check again later
 			continue
 		}
-		if !w.detourReady() { // the port is not to blame: give it its time once the detour is back
+		if w.paused() || !w.detourReady() { // the port is not to blame without a network or a detour: give it its time once they are back
 			connectedAt = time.Now()
 			wait = firstHandshakeWait
 			continue

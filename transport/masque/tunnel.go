@@ -11,7 +11,6 @@ import (
 	"time"
 
 	connectip "github.com/Diniboy1123/connect-ip-go"
-	"github.com/sagernet/quic-go/http3"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
@@ -30,11 +29,10 @@ type Tunnel struct {
 	tunDevice    Device
 	tunnelDevice TunnelDevice
 
-	udpConn net.PacketConn
-	tr      *http3.Transport
-	ipConn  *connectip.Conn
-
-	mtx sync.Mutex
+	// h_connection.go: held for the fields alone, never while something waits for the network
+	mtx     sync.Mutex
+	conn    *connection     // the connection in use
+	attempt *connectAttempt // the connect under way
 
 	// h_connect.go
 	endpointAccess sync.Mutex
@@ -42,8 +40,7 @@ type Tunnel struct {
 	autoAccess     sync.Mutex
 	http2Until     time.Time
 	http2Step      int
-	activeHTTP2    atomic.Bool // the current connection is HTTP/2
-	connected      atomic.Bool // H: a connection to the server is up; read without the lock, which a connect holds
+	connected      atomic.Bool // H: a connection to the server is up; read without the lock
 
 	lastError atomic.Pointer[error] // H: why the last connect failed, nil once one worked; see LastError
 }
@@ -110,19 +107,9 @@ func (e *Tunnel) ListenPacket(ctx context.Context, destination M.Socksaddr) (net
 }
 
 func (e *Tunnel) Close() error {
-	// cancel first: a connect in progress holds the lock until the context ends
-	e.cancel()
-	e.mtx.Lock()
-	defer e.mtx.Unlock()
-	if e.ipConn != nil {
-		e.ipConn.Close()
-		if e.udpConn != nil {
-			e.udpConn.Close()
-		}
-		if e.tr != nil {
-			e.tr.Close()
-		}
-		e.ipConn = nil
+	e.cancel() // ends a connect under way; what it still makes, it closes itself
+	if conn, _ := e.detach(); conn != nil {
+		conn.close()
 	}
 	return e.tunDevice.Close()
 }
@@ -140,14 +127,14 @@ func (e *Tunnel) maintainTunnel() {
 				e.logger.ErrorContext(e.ctx, fmt.Errorf("failed to read from TUN device: %v", err))
 				continue
 			}
-			ipConn, err := e.getIpConn()
+			conn, err := e.connection()
 			if err != nil {
 				return
 			}
-			icmp, err := ipConn.WritePacket(buf[:n])
+			icmp, err := conn.ipConn.WritePacket(buf[:n])
 			if err != nil {
 				if errors.As(err, new(*connectip.CloseError)) {
-					if ok := e.closeIpConn(ipConn); ok {
+					if ok := e.drop(conn); ok {
 						e.logger.ErrorContext(e.ctx, fmt.Errorf("connection closed while writing to IP connection: %w", err))
 					}
 					continue
@@ -169,14 +156,14 @@ func (e *Tunnel) maintainTunnel() {
 	go func() {
 		buf := make([]byte, e.options.MTU) //H: a packet as large as the MTU, not cut at 1280
 		for e.ctx.Err() == nil {
-			ipConn, err := e.getIpConn()
+			conn, err := e.connection()
 			if err != nil {
 				return
 			}
-			n, err := ipConn.ReadPacket(buf, true)
+			n, err := conn.ipConn.ReadPacket(buf, true)
 			if err != nil {
-				if e.activeHTTP2.Load() || errors.As(err, new(*connectip.CloseError)) {
-					if ok := e.closeIpConn(ipConn); ok {
+				if conn.http2 || errors.As(err, new(*connectip.CloseError)) {
+					if ok := e.drop(conn); ok {
 						e.logger.ErrorContext(e.ctx, fmt.Errorf("connection closed while reading from IP connection: %v", err))
 					}
 					continue
@@ -190,59 +177,4 @@ func (e *Tunnel) maintainTunnel() {
 		}
 	}()
 	<-e.ctx.Done()
-}
-
-func (e *Tunnel) getIpConn() (*connectip.Conn, error) {
-	e.mtx.Lock()
-	defer e.mtx.Unlock()
-	if e.ctx.Err() != nil {
-		return nil, e.ctx.Err()
-	}
-	if e.ipConn != nil {
-		return e.ipConn, nil
-	}
-	timer := time.NewTimer(0)
-	defer timer.Stop()
-	for failures := 1; ; failures++ { //H
-		conn, err := e.connect()
-		if err == nil {
-			e.udpConn = conn.udpConn
-			e.tr = conn.tr
-			e.ipConn = conn.ipConn
-			e.activeHTTP2.Store(conn.http2)
-			e.connected.Store(true) //H
-			e.lastError.Store(nil)  //H
-			e.logger.InfoContext(e.ctx, "connected to MASQUE server over ", map[bool]string{true: "HTTP/2", false: "HTTP/3"}[conn.http2])
-			return conn.ipConn, nil
-		}
-		if e.ctx.Err() != nil {
-			return nil, e.ctx.Err()
-		}
-		e.logger.ErrorContext(e.ctx, E.Cause(err, "connect MASQUE tunnel"))
-		e.lastError.Store(&err)                                           //H
-		timer.Reset(reconnectBackoff(e.options.ReconnectDelay, failures)) //H
-		select {
-		case <-e.ctx.Done():
-			return nil, e.ctx.Err()
-		case <-timer.C:
-		}
-	}
-}
-
-func (e *Tunnel) closeIpConn(ipConn *connectip.Conn) bool {
-	e.mtx.Lock()
-	defer e.mtx.Unlock()
-	if ipConn == e.ipConn {
-		e.connected.Store(false) //H
-		e.ipConn.Close()
-		if e.udpConn != nil {
-			e.udpConn.Close()
-		}
-		if e.tr != nil {
-			e.tr.Close()
-		}
-		e.ipConn = nil
-		return true
-	}
-	return false
 }

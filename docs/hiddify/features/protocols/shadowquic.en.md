@@ -93,7 +93,7 @@ Server:
 | `alpn` | list | none | The TLS ALPN, as the server expects it (usually `h3`). |
 | `congestion_control` | string | `bbr` | `bbr`, `cubic` or `new_reno`. Any other value stops the config from loading. |
 | `udp_over_stream` | bool | `false` | UDP in QUIC streams instead of QUIC datagrams. |
-| `zero_rtt_handshake` | bool | `false` | Resume the session with 0-RTT: one round trip less, but the first packets of a resumed connection can be replayed. |
+| `zero_rtt_handshake` | bool | `false` | Resume the TLS session of an earlier connection. No data is sent before the handshake ends, so it saves no round trip yet. |
 | `network` | string | both | `tcp`, `udp`, or empty for both. |
 | Dialer fields | | | The usual outbound dialer fields, such as `detour` and `bind_interface`. |
 

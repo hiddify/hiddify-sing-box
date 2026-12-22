@@ -39,9 +39,11 @@ type Outbound struct {
 
 	candidateResolvers []ResolverS
 	resolvers          []dnstt.Resolver
-	tunnels            []*dnstt.Tunnel
-	mutlitunnel        *dnstt.Tunnel
-	mu                 sync.Mutex
+	tunnels            []*tunnelSlot // single_resolver: one for each resolver, made at its first use
+	shared             tunnelSlot    // the tunnel over all the resolvers
+	live               map[*sharedTunnel]struct{}
+	newTunnel          func(resolvers []dnstt.Resolver) (dnsTunnel, error)
+	mu                 sync.Mutex // the resolvers and tunnels; never held while one connects, see h_tunnel.go
 	cache              adapter.CacheFile
 	uotClient          *uot.Client
 	ready              readyState
@@ -130,9 +132,17 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 
 		candidateResolvers: resolvers,
 		resolvers:          make([]dnstt.Resolver, 0),
-		tunnels:            make([]*dnstt.Tunnel, 0),
+		tunnels:            make([]*tunnelSlot, 0),
+		live:               make(map[*sharedTunnel]struct{}),
 
 		options: options,
+	}
+	out.newTunnel = func(resolvers []dnstt.Resolver) (dnsTunnel, error) {
+		tunnel, err := out.createDnsttTunnel(resolvers)
+		if err != nil {
+			return nil, err // not a nil *Tunnel in the interface
+		}
+		return tunnel, nil
 	}
 
 	if options.SmartPool.IsEnabled() {
@@ -152,7 +162,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		}
 		out.pool = pool
 		out.resolvers = []dnstt.Resolver{{ResolverType: dnstt.ResolverTypeUDP, ResolverAddr: pool.Addr()}}
-		out.tunnels = []*dnstt.Tunnel{nil}
+		out.tunnels = []*tunnelSlot{nil}
 		logger.InfoContext(ctx, "dnstt smart_pool listening on ", pool.Addr())
 	}
 
@@ -219,11 +229,7 @@ func (w *Outbound) DisplayType() string {
 
 func (c *Outbound) Close() error {
 	c.cancel()
-	for _, t := range c.tunnels {
-		if t != nil {
-			t.Close()
-		}
-	}
+	c.closeTunnels()
 	if c.pool != nil {
 		_ = c.pool.Close()
 	}

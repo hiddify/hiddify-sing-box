@@ -71,10 +71,16 @@ func (m *OutboundMonitoring) settle(task *testTask, state *outboundState, histor
 		cycleID:     task.cycleID,
 		priority:    task.priority,
 	}
-	if err != nil {
-		state.answeredConn.Store(false)
+	recorded := m.withCurrent(state, func(current *outboundState) {
+		if err != nil {
+			current.answeredConn.Store(false)
+		}
+		m.applyResult(outcome)
+	})
+	if !recorded { // a reload removed or replaced it: this is the old instance's result
+		m.handResult(task, outcome)
+		return
 	}
-	m.applyResult(outcome)
 	m.keepTopNoted(task.outboundTag)
 	if task.priority { // asked for, so wanted now: past the debounce, as a selection is
 		m.flushSelectionEvents(task.outboundTag)

@@ -20,6 +20,11 @@ import (
 	"github.com/sagernet/sing/common/network"
 )
 
+// clientKeepAlivePeriod keeps a quiet connection from reaching the QUIC idle timeout (30 seconds
+// here and on the server by default), which ends every TCP connection and UDP session on it:
+// ShadowQUIC has no heartbeat of its own. As juicity's. //H
+const clientKeepAlivePeriod = 10 * time.Second
+
 type ClientOptions struct {
 	Context           context.Context
 	Dialer            network.Dialer
@@ -105,6 +110,7 @@ func NewClient(options ClientOptions) (*Client, error) {
 	quicConfig := &quic.Config{
 		DisablePathMTUDiscovery: !(runtime.GOOS == "windows" || runtime.GOOS == "linux" || runtime.GOOS == "android" || runtime.GOOS == "darwin"),
 		EnableDatagrams:         !options.UDPOverStream,
+		KeepAlivePeriod:         clientKeepAlivePeriod, //H
 	}
 	client := &Client{
 		ctx:               options.Context,
@@ -236,12 +242,11 @@ func (c *Client) offerNew(ctx context.Context) (*clientQUICConnection, error) {
 	if err != nil {
 		return nil, err
 	}
-	var quicConn *quic.Conn
-	if c.zeroRTTHandshake {
-		quicConn, err = quic.Dial(ctx, bufio.NewUnbindPacketConn(udpConn), udpConn.RemoteAddr(), c.tlsConfig, c.quicConfig)
-	} else {
-		quicConn, err = quic.DialEarly(ctx, bufio.NewUnbindPacketConn(udpConn), udpConn.RemoteAddr(), c.tlsConfig, c.quicConfig)
-	}
+	// H: always the full handshake, so a stream is opened only on a connection whose server proved the
+	// password. zeroRTTHandshake only resumes the TLS session (ClientSessionCache): data before the
+	// handshake (quic.DialEarly) needs more than that, as a server that no longer knows the session
+	// rejects it and leaves a connection on which every new stream fails.
+	quicConn, err := quic.Dial(ctx, bufio.NewUnbindPacketConn(udpConn), udpConn.RemoteAddr(), c.tlsConfig, c.quicConfig)
 	if err != nil {
 		udpConn.Close()
 		return nil, err
@@ -373,6 +378,7 @@ type clientQUICConnection struct {
 	sendID     uint16
 	sendIDs    map[uint16]struct{}
 	receiveIDs map[uint16]*controlMessage
+	pending    pendingPackets //H: datagrams whose id is not named yet, see h_client_pending.go
 }
 
 func (c *clientQUICConnection) active() bool {
@@ -388,13 +394,13 @@ func (c *clientQUICConnection) active() bool {
 
 func (c *clientQUICConnection) acquireStream() bool {
 	c.access.Lock()
+	defer c.access.Unlock() //H: also when the connection is closed, or everything on it hangs
 	select {
 	case <-c.connDone:
 		return false
 	default:
 	}
 	c.streams++
-	c.access.Unlock()
 	return true
 }
 

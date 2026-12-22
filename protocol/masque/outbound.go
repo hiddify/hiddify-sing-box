@@ -484,12 +484,16 @@ func (w *Outbound) InterfaceUpdated(ctx context.Context) {
 	if tunnel == nil {
 		return
 	}
-	go func() {
-		if scanner := w.currentScanner(); scanner != nil { //H
-			scanner.DetectNetwork(true)
-		}
-		tunnel.ResetConnection()
-	}()
+	scanner := w.currentScanner() //H
+	if scanner != nil {           //H
+		scanner.forgetNetwork() //H: whatever needs the name meanwhile waits for the new one
+	} //H
+	// before the network is named: by then the tunnel may have connected over the new network, and
+	// that connection would be the one dropped
+	tunnel.ResetConnection()
+	if scanner != nil { //H
+		go scanner.DetectNetwork() //H
+	} //H
 }
 
 // hasPeer reports whether the warp endpoint fixed the server, its port, or both.

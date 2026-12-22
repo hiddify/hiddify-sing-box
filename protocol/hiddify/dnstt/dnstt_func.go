@@ -14,13 +14,14 @@ import (
 )
 
 func (c *Outbound) addResolver(resolver dnstt.Resolver) {
+	var unused *sharedTunnel
 	c.mu.Lock()
 	if c.pool != nil {
 		// Smart pool mode: register the resolver as a pool upstream.
 		// c.resolvers stays at the single virtual resolver set up in
 		// NewOutbound, so the existing tunnel keeps running — the pool
 		// rotates upstreams behind it. No need to invalidate
-		// c.mutlitunnel here (unlike the legacy path, which has to
+		// the tunnel here (unlike the legacy path, which has to
 		// rebuild the tunnel when its resolver list changes).
 		_ = c.pool.Add(resolverURL(resolver))
 	} else {
@@ -28,9 +29,12 @@ func (c *Outbound) addResolver(resolver dnstt.Resolver) {
 		c.resolvers = append(c.resolvers, resolver)
 		c.tunnels = append(c.tunnels, nil)
 		// }
-		c.mutlitunnel = nil
+		unused = c.renewLocked(&c.shared)
 	}
 	c.mu.Unlock()
+	if unused != nil {
+		unused.close()
+	}
 	if c.ready.set(stateReady) {
 		c.logger.InfoContext(c.ctx, "initial resolver ", resolver.ResolverAddr)
 		monitoring.Get(c.ctx).TestNow(c.Tag())
@@ -50,24 +54,7 @@ func resolverURL(r dnstt.Resolver) string {
 }
 
 func (c *Outbound) openStreamImp(ctx context.Context) (net.Conn, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.mutlitunnel == nil {
-		newtunnel, err := c.createDnsttTunnel(ctx, c.resolvers)
-		if err != nil {
-			return nil, err
-		}
-		c.mutlitunnel = newtunnel
-	}
-	conn, err := c.mutlitunnel.OpenStream()
-	if err != nil {
-		// the tunnel does not reconnect by itself: once its session is closed or stuck, every
-		// stream fails on it, so drop it and the next one builds a new tunnel
-		c.mutlitunnel.Close()
-		c.mutlitunnel = nil
-		return nil, err
-	}
-	return conn, nil
+	return c.openStreamOn(ctx, &c.shared)
 }
 func (c *Outbound) OpenStream(ctx context.Context) (net.Conn, error) {
 	var err error
@@ -77,44 +64,44 @@ func (c *Outbound) OpenStream(ctx context.Context) (net.Conn, error) {
 		if err == nil {
 			return conn, nil
 		}
+		if ctx.Err() != nil || c.ctx.Err() != nil {
+			break
+		}
 	}
 	return nil, err
 }
 func (c *Outbound) OpenStreamSingleResolver(ctx context.Context) (net.Conn, error) {
 	// dnsttConfig := streamSettings.ProtocolSettings.(*Config)
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	// c.tunnel_index = (c.tunnel_index + 1) % len(c.tunnels)
+	c.mu.Lock()
+	tries := max(5, len(c.tunnels))
+	c.mu.Unlock()
 	var lasterr error
-	for i := 0; i < max(5, len(c.tunnels)); i++ {
+	for range tries {
+		c.mu.Lock()
 		tunnel_index := rand.Intn(len(c.resolvers)) // 0 <= x < n
-		tunnel := c.tunnels[tunnel_index]
-		if tunnel == nil {
-			if newtunnel, err := c.createDnsttTunnel(ctx, []dnstt.Resolver{c.resolvers[tunnel_index]}); err != nil {
-				lasterr = err
-				c.logger.DebugContext(ctx, "tunnel [", tunnel_index, "]  failed resolver ", c.resolvers[tunnel_index].ResolverAddr)
-			} else {
-				c.tunnels[tunnel_index] = newtunnel
-				tunnel = newtunnel
-				c.logger.InfoContext(ctx, "tunnel [", tunnel_index, "] resolver ", c.resolvers[tunnel_index].ResolverAddr)
-
-				// return tunnel, nil
-			}
+		slot := c.tunnels[tunnel_index]
+		if slot == nil {
+			slot = &tunnelSlot{resolvers: []dnstt.Resolver{c.resolvers[tunnel_index]}}
+			c.tunnels[tunnel_index] = slot
 		}
-		if tunnel != nil {
-			if conn, err := tunnel.OpenStream(); err == nil {
-				// return &LoggingConn{Conn: stream, outbound: h, tunnel_index: h.tunnel_index}, nil
-				return conn, nil
-			} else {
-				lasterr = err
-			}
-			tunnel.Close()
-			c.tunnels[tunnel_index] = nil
+		c.mu.Unlock()
+		conn, err := c.openStreamOn(ctx, slot)
+		if err == nil {
+			return conn, nil
 		}
+		lasterr = err
+		if ctx.Err() != nil || c.ctx.Err() != nil {
+			break
+		}
+		c.logger.DebugContext(ctx, "tunnel [", tunnel_index, "]  failed resolver ", slot.resolvers[0].ResolverAddr, ": ", err)
 	}
 	return nil, lasterr
 }
-func (c *Outbound) createDnsttTunnel(ctx context.Context, resolver []dnstt.Resolver) (*dnstt.Tunnel, error) {
+func (c *Outbound) createDnsttTunnel(resolver []dnstt.Resolver) (created *dnstt.Tunnel, err error) {
+	if c.ctx.Err() != nil {
+		return nil, net.ErrClosed
+	}
 	tServer, err := newTunnelServer(c.options)
 	if err != nil {
 		return nil, err
@@ -124,6 +111,11 @@ func (c *Outbound) createDnsttTunnel(ctx context.Context, resolver []dnstt.Resol
 	if err != nil {
 		return nil, fmt.Errorf("failed to create tunnel: %w", err)
 	}
+	defer func() {
+		if created == nil { // what was set up of it runs on otherwise: its workers, and its polling
+			tunnel.Close()
+		}
+	}()
 	if c.options.OpenStreamTimeout != nil {
 		tunnel.OpenStreamTimeout = c.options.OpenStreamTimeout.Build()
 	}

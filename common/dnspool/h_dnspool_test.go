@@ -239,4 +239,6 @@ func TestH_DnspoolPool(t *testing.T) {
 	require.Equal(t, PoolOptions{}, PoolOptionsFrom(nil))
 	from := PoolOptionsFrom(&option.SmartPoolOptions{Enabled: true, LoadBalance: "weighted", Deadline: badoption.Duration(time.Second), DownAfter: 3, Duplicate: 2})
 	require.Equal(t, PoolOptions{LoadBalance: "weighted", Deadline: time.Second, DownAfter: 3, Duplicate: 2}, from)
+	// it was read and never reached the pool
+	require.Equal(t, 2, managerOptions(log.NewNOPFactory().Logger(), "", from).Duplicate)
 }

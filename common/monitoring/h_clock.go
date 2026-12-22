@@ -11,15 +11,5 @@ func (m *OutboundMonitoring) ClockChanged() {
 	if m.ctx.Err() != nil || k.options == nil || !k.on {
 		return
 	}
-	for _, ping := range k.pings {
-		if ping != nil && ping.pick != 0 && pingAlive(ping.Delay) {
-			return
-		}
-	}
-	for _, ping := range k.pings {
-		if ping != nil {
-			ping.pick = 0
-		}
-	}
-	m.keepTopStepLocked(topOrder{restart: true})
+	m.keepTopStartOverLocked()
 }

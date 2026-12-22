@@ -114,6 +114,8 @@ It does not. It only decides which outbounds exist and which are used.
 - An outbound at rest that answers a test asked for by its tag (the user tests the list) is used
   at once, while there is a place for it. With every place taken, it takes the place of the
   slowest kept one when it answers faster; that one rests.
+- No new pick starts while the device sleeps, has no network, or made no connection for `idle_timeout`.
+  A wake or the next connection looks again at once. The first pick after the start is never held.
 - With every place taken, a pick goes through the ones at rest again every `refresh` (1 hour):
   the kept ones that answer stay and are not tested for it, and one found faster takes the place
   of the slowest. With `quick` it tests the ones never tested or not for 24 hours, the ones whose

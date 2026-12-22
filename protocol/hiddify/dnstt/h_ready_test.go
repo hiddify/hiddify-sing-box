@@ -49,10 +49,10 @@ func TestH_DnsttPublicKeyTrimmed(t *testing.T) {
 func TestH_DnsttDeadTunnelDropped(t *testing.T) {
 	t.Parallel()
 	out := newTestOutbound(t, validOptions())
-	out.mutlitunnel = &dnstt.Tunnel{} // no session: every stream fails on it
+	out.shared.tunnel = &sharedTunnel{tunnel: &dnstt.Tunnel{}} // no session: every stream fails on it
 	_, err := out.openStreamImp(context.Background())
 	require.Error(t, err)
-	require.Nil(t, out.mutlitunnel)
+	require.Nil(t, out.shared.tunnel)
 }
 
 // When every resolver fails its test the outbound is failed, saying why, and the tests stop with

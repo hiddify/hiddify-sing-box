@@ -4,13 +4,33 @@ import (
 	"context"
 	"net"
 
+	"github.com/sagernet/sing-box/common/dialer"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/protocol/socks"
 )
 
-func newClient(dialer N.Dialer, serverAddr M.Socksaddr, version socks.Version, username string, password string) *socks.Client {
-	return socks.NewClient(&relayDialer{Dialer: dialer, serverAddr: serverAddr}, serverAddr, version, username, password)
+// client is a SOCKS client whose UDP ASSOCIATE connects over one network only. With
+// network_strategy "spread" its TCP connection could take another link than its UDP, which stays
+// on the default one: the server then saw the UDP come from another address than the client's and
+// dropped it (Xray, Dante and others do; RFC 1928 lets them).
+type client struct {
+	*socks.Client
+}
+
+func newClient(outboundDialer N.Dialer, serverAddr M.Socksaddr, version socks.Version, username string, password string) *client {
+	return &client{socks.NewClient(&relayDialer{Dialer: outboundDialer, serverAddr: serverAddr}, serverAddr, version, username, password)}
+}
+
+func (c *client) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	if N.NetworkName(network) == N.NetworkUDP {
+		ctx = dialer.ContextWithoutSpread(ctx)
+	}
+	return c.Client.DialContext(ctx, network, destination)
+}
+
+func (c *client) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	return c.Client.ListenPacket(dialer.ContextWithoutSpread(ctx), destination)
 }
 
 // relayDialer dials the UDP relay of a UDP ASSOCIATE. Many SOCKS5 servers answer with an

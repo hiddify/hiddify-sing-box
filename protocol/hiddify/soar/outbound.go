@@ -54,7 +54,10 @@ func RegisterOutbound(registry *outbound.Registry) {
 	outbound.Register[option.SoarOptions](registry, C.TypeSoar, NewOutbound)
 }
 
-var _ adapter.Outbound = (*Outbound)(nil)
+var (
+	_ adapter.Outbound                = (*Outbound)(nil)
+	_ adapter.InterfaceUpdateListener = (*Outbound)(nil)
+)
 
 type Outbound struct {
 	outbound.Adapter
@@ -191,7 +194,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		return defaultDialer.ListenPacket(ctx, M.Socksaddr{})
 	}
 	config.ListenPacket = func(ctx context.Context, network, address string) (net.PacketConn, error) {
-		return listenOutside(ctx)
+		return newSplitPacketConn(ctx, nil, listenOutside)
 	}
 	config.DialTCP = func(ctx context.Context, network, address string) (net.Conn, error) {
 		return defaultDialer.DialContext(ctx, N.NetworkTCP, M.ParseSocksaddr(address))
@@ -322,7 +325,7 @@ func (h *Outbound) fillPool(ctx context.Context) {
 	history.Sort(h.candidates)
 	qtype := dnspool.QueryType(h.options.PreTestRecordType)
 	discovery := h.options.SmartPool.DiscoveryOptions()
-	added := h.pool.Fill(ctx, h.logger, dnspool.FillOptions{
+	h.pool.Fill(ctx, h.logger, dnspool.FillOptions{
 		Candidates: h.candidates,
 		Probe: func(ctx context.Context, address string) error {
 			response, err := dnspool.Probe(ctx, h.logger, address, h.options.PreTestDomain, qtype, h.options.DialerOptions)
@@ -336,9 +339,6 @@ func (h *Outbound) fillPool(ctx context.Context) {
 		HistoryKey:  poolHistoryKey,
 		OnFirst:     func() { h.poolOnce.Do(func() { close(h.poolReady) }) },
 	})
-	if ctx.Err() == nil && added == 0 {
-		h.logger.ErrorContext(ctx, "soar: none of the ", len(h.candidates), " resolvers answered the probe")
-	}
 }
 
 // PoolResolvers is the number of resolvers in the smart pool, 0 without one.
@@ -455,6 +455,11 @@ func (h *Outbound) DisplayType() string {
 		return str
 	}
 	return fmt.Sprint(str, " · ", active, " resolvers")
+}
+
+// InterfaceUpdated has the smart pool probe the resolvers that failed again, on the new network.
+func (h *Outbound) InterfaceUpdated(ctx context.Context) {
+	h.pool.NetworkChanged()
 }
 
 func (h *Outbound) Close() error {

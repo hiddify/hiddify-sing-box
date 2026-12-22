@@ -83,11 +83,11 @@ func (m *OutboundMonitoring) carriesSites(state *outboundState, history adapter.
 		}
 	}
 	if err != nil {
-		state.failedSites.Store(&sites)
+		m.withCurrent(state, func(current *outboundState) { current.failedSites.Store(&sites) })
 		m.logger.Warn("MONITORING result ", state.outbound.Tag(), ": failed: ", err)
 		return failed, err
 	}
-	state.failedSites.Store(nil)
+	m.withCurrent(state, func(current *outboundState) { current.failedSites.Store(nil) })
 	return history, nil
 }
 
@@ -118,16 +118,18 @@ func (m *OutboundMonitoring) othersAnswer(state *outboundState) bool {
 // dropCheck ends a failure check that proved nothing: the outbound keeps its result.
 func (m *OutboundMonitoring) dropCheck(task *testTask, state *outboundState) {
 	m.logger.Info("MONITORING ", task.outboundTag, ": failed its test, as the others did: the network's, kept")
-	state.mu.Lock()
-	state.priorityQueued = false
-	if state.tentative { // the miss before its second test (missedOnce)
-		state.history = state.confirmed
-		state.history.IsFromCache = false
-		state.tentative = false
-	}
-	groupTags := state.groupTags
-	state.mu.Unlock()
-	m.emitGroupEvent(groupTags)
+	m.withCurrent(state, func(current *outboundState) {
+		current.mu.Lock()
+		current.priorityQueued = false
+		if current.tentative { // the miss before its second test (missedOnce)
+			current.history = current.confirmed
+			current.history.IsFromCache = false
+			current.tentative = false
+		}
+		groupTags := current.groupTags
+		current.mu.Unlock()
+		m.emitGroupEvent(groupTags)
+	})
 	m.abandon(task, errNothingProved)
 }
 

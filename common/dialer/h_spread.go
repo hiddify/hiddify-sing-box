@@ -28,6 +28,15 @@ type hSpreadManager interface {
 	SpreadLinks() []linkspread.Link
 }
 
+type withoutSpreadKey struct{}
+
+// ContextWithoutSpread keeps the connections dialed with the context on the default link: the TCP
+// connection that controls a UDP association, as the UDP itself is never spread and servers take
+// it only from the address the TCP connection came from.
+func ContextWithoutSpread(ctx context.Context) context.Context {
+	return context.WithValue(ctx, withoutSpreadKey{}, true)
+}
+
 type hSpread struct {
 	manager hSpreadManager
 	// dialer is the default dialer without the binding to the default interface: on Linux an
@@ -37,6 +46,9 @@ type hSpread struct {
 
 // dial returns false when the connection is not one to spread.
 func (s *hSpread) dial(ctx context.Context, d *DefaultDialer, network string, destination M.Socksaddr, addresses []netip.Addr, fallbackDelay time.Duration) (net.Conn, bool, error) {
+	if ctx.Value(withoutSpreadKey{}) != nil {
+		return nil, false, nil
+	}
 	if N.NetworkName(network) != N.NetworkTCP || !common.All(addresses, linkspread.Spreadable) {
 		return nil, false, nil
 	}

@@ -23,7 +23,8 @@ What it does not do:
   everything into one connection (multiplex, gRPC, HTTP/2) gains little. To split single
   connections use [Bond](protocols/bond.en.md), which needs its own server.
 - UDP stays on the default network, and so do the protocols over it (Hysteria2, TUIC, WireGuard,
-  WARP): nothing tells whether a network carries UDP to a server.
+  WARP): nothing tells whether a network carries UDP to a server. The UDP of a SOCKS5 proxy keeps its
+  TCP connection on the default network too, as servers take both only from one address.
 - When the default network changes, all connections are reset, as without it.
 
 ## How it gets past filtering

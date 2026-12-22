@@ -228,6 +228,9 @@ func (c *Client) offerNew(ctx context.Context, overflow bool) (*clientQUICConnec
 		udpConn.Close()
 		return nil, E.Cause(err, "open connection")
 	}
+	// quic-go does not close a socket it was given: a connection that ended by itself (idle, closed by
+	// the server, a wrong password) left its socket, or its stream in a detour, open
+	context.AfterFunc(quicConn.Context(), func() { udpConn.Close() })
 	setCongestion(c.ctx, quicConn, c.congestionControl)
 	conn := &clientQUICConnection{
 		quicConn:  quicConn,

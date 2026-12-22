@@ -47,6 +47,7 @@ type leg struct {
 }
 
 type pendingBond struct {
+	count byte // legs of the connection, as its first leg said
 	legs  map[uint8]leg
 	timer *time.Timer
 }
@@ -123,7 +124,7 @@ func (h *Inbound) connHandler(ctx context.Context, conn net.Conn, metadata adapt
 	bond, loaded := h.pending[request.UUID]
 	if !loaded {
 		id := request.UUID
-		bond = &pendingBond{legs: make(map[uint8]leg, request.Count)}
+		bond = &pendingBond{count: request.Count, legs: make(map[uint8]leg, request.Count)}
 		bond.timer = time.AfterFunc(C.TCPConnectTimeout, func() {
 			h.access.Lock()
 			expired, stillPending := h.pending[id]
@@ -135,6 +136,10 @@ func (h *Inbound) connHandler(ctx context.Context, conn net.Conn, metadata adapt
 			}
 		})
 		h.pending[id] = bond
+	}
+	if request.Count != bond.count { // the legs are put in an array of count by their index
+		h.access.Unlock()
+		return E.New("bond: leg ", request.Index, " of ", request.Count, " in a connection of ", bond.count)
 	}
 	if _, duplicate := bond.legs[request.Index]; duplicate {
 		h.access.Unlock()

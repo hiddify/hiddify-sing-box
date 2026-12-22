@@ -197,3 +197,24 @@ func TestH_FailureCheckDoesNotWaitAfterAPing(t *testing.T) {
 	testedAgain(t, m, tests)
 	require.Equal(t, TimeoutDelay, lastResult(m).Delay)
 }
+
+// What the user sends direct is not opened through a proxy: sites that fail directly say nothing of
+// a server, so direct is not checked.
+func TestH_FailureCheckLeavesDirectAlone(t *testing.T) {
+	m, _, proxy, _, _ := proofMonitor(t, true)
+	proxy.Store(true)
+	var asked atomic.Int32
+	through := m.reg().outbounds["proxy"].outbound.(*fakeOutbound)
+	dial := through.dial
+	through.dial = func(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+		asked.Add(1)
+		return dial(ctx, network, destination)
+	}
+	for i := range 2 * defaultFailureCheckFailures {
+		m.ObserveDial("other", fmt.Sprint("bank", i, ".example"), errRefused)
+		m.ObserveLookupFailure("other", fmt.Sprint("shop", i, ".example"), errRefused)
+	}
+	time.Sleep(500 * time.Millisecond)
+	require.Zero(t, asked.Load(), "a site of direct was opened through the proxy")
+	require.EqualValues(t, 120, m.getUrlTest("other").Delay)
+}

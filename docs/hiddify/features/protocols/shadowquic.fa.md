@@ -93,7 +93,7 @@ with -tags with_shadowquic" شکست می‌خورد.
 | `alpn` | list | ندارد | ALPN ‏TLS، همان که سرور انتظار دارد (معمولاً `h3`). |
 | `congestion_control` | string | `bbr` | `bbr`، `cubic` یا `new_reno`. هر مقدار دیگر جلوی بارگذاری کانفیگ را می‌گیرد. |
 | `udp_over_stream` | bool | `false` | UDP در streamهای QUIC به‌جای datagramهای QUIC. |
-| `zero_rtt_handshake` | bool | `false` | ادامهٔ نشست با 0-RTT: یک رفت‌وبرگشت کمتر، ولی بسته‌های اول یک اتصال ادامه‌یافته را می‌شود دوباره پخش کرد. |
+| `zero_rtt_handshake` | bool | `false` | ادامهٔ نشست TLS اتصال قبلی. پیش از پایان handshake داده‌ای فرستاده نمی‌شود، پس هنوز رفت‌وبرگشتی کم نمی‌کند. |
 | `network` | string | هر دو | `tcp`، `udp` یا خالی برای هر دو. |
 | فیلدهای dialer | | | فیلدهای معمول dialer خروجی، مثل `detour` و `bind_interface`. |
 

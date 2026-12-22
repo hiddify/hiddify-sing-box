@@ -46,10 +46,9 @@ const (
 	// poolMaxResolvers is how many working resolvers the smart pool keeps; probing pauses once it
 	// has them and resumes when fewer work.
 	poolMaxResolvers = 10
-	// defaultPoolDuplicate is the pool's duplicate count without packet_duplication. The pool
-	// sends only the copies that carry data, so more is safe; measured (test/dnstunnel-bench),
-	// three copies gave 30 Mbit/s on one resolver 10 ms away against 21 with two, and the same on
-	// the loopback. MasterDnsVPN's own sample config duplicates three times as well.
+	// defaultPoolDuplicate is the pool's duplicate count without packet_duplication: three, as
+	// MasterDnsVPN's own sample config sends every packet. The pool sends only the copies that
+	// carry data, so more is safe.
 	defaultPoolDuplicate = 3
 	// poolProbeConcurrency is how many resolvers are probed at once.
 	poolProbeConcurrency = 100
@@ -59,7 +58,10 @@ func RegisterOutbound(registry *outbound.Registry) {
 	outbound.Register[option.MasterDNSOptions](registry, C.TypeMasterDNS, NewOutbound)
 }
 
-var _ adapter.Outbound = (*Outbound)(nil)
+var (
+	_ adapter.Outbound                = (*Outbound)(nil)
+	_ adapter.InterfaceUpdateListener = (*Outbound)(nil)
+)
 
 type Outbound struct {
 	outbound.Adapter
@@ -388,7 +390,7 @@ func (h *Outbound) fillPool(ctx context.Context) {
 	history.Sort(h.candidates)
 	qtype := dnspool.QueryType(h.options.PreTestRecordType)
 	discovery := h.options.SmartPool.DiscoveryOptions()
-	added := h.pool.Fill(ctx, h.logger, dnspool.FillOptions{
+	h.pool.Fill(ctx, h.logger, dnspool.FillOptions{
 		Candidates: h.candidates,
 		Probe: func(ctx context.Context, address string) error {
 			response, err := dnspool.Probe(ctx, h.logger, address, h.options.PreTestDomain, qtype, h.options.DialerOptions)
@@ -405,9 +407,6 @@ func (h *Outbound) fillPool(ctx context.Context) {
 		HistoryKey:  poolHistoryKey,
 		OnFirst:     func() { h.poolOnce.Do(func() { close(h.poolReady) }) },
 	})
-	if ctx.Err() == nil && added == 0 {
-		h.logger.ErrorContext(ctx, "masterdns: none of the ", len(h.candidates), " resolvers answered the probe")
-	}
 }
 
 // probeTunnel sends the client's smallest upload and download MTU tests through one resolver.
@@ -537,6 +536,11 @@ func (h *Outbound) DisplayType() string {
 		return str
 	}
 	return fmt.Sprint(str, " · ", active, " resolvers")
+}
+
+// InterfaceUpdated has the smart pool probe the resolvers that failed again, on the new network.
+func (h *Outbound) InterfaceUpdated(ctx context.Context) {
+	h.pool.NetworkChanged()
 }
 
 func (h *Outbound) Close() error {

@@ -2,7 +2,9 @@ package rule
 
 import (
 	"context"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
@@ -117,4 +119,47 @@ func TestH_IPv6UnavailableItemOnlyRoutedVia(t *testing.T) {
 
 	direct := NewIPv6UnavailableItem(ctx, "direct")
 	require.False(t, direct.Match(v6(8443)), "direct carries IPv6")
+}
+
+// hSlowRegistry holds the first lookup of the outbound manager until it is released.
+type hSlowRegistry struct {
+	service.Registry
+	once    sync.Once
+	reached chan struct{}
+	release chan struct{}
+}
+
+func (r *hSlowRegistry) Get(serviceType any) any {
+	if _, isOutbounds := serviceType.(*adapter.OutboundManager); isOutbounds {
+		r.once.Do(func() {
+			close(r.reached)
+			<-r.release
+		})
+	}
+	return r.Registry.Get(serviceType)
+}
+
+// Connections match at once: while the first looks the services up, another saw the router without
+// the outbounds, and took a connection the rules send direct for one through the proxy.
+func TestH_IPv6UnavailableItemConcurrentFirstMatches(t *testing.T) {
+	registry := &hSlowRegistry{Registry: service.NewRegistry(), reached: make(chan struct{}), release: make(chan struct{})}
+	ctx := service.ContextWithRegistry(context.Background(), registry)
+	service.MustRegister[adapter.IPv6Capability](ctx, hIPv6Capability{"select": false})
+	service.MustRegister[adapter.Router](ctx, &hRulesRouter{})
+	service.MustRegister[adapter.OutboundManager](ctx, &hFinalOutbounds{final: &hTaggedOutbound{tag: "direct"}})
+	item := NewIPv6UnavailableItem(ctx, "select")
+	results := make(chan bool, 8)
+	match := func() {
+		results <- item.Match(&adapter.InboundContext{IPVersion: 6, Destination: M.ParseSocksaddr("[2001:db8::1]:443")})
+	}
+	go match()
+	<-registry.reached
+	for range cap(results) - 1 {
+		go match()
+	}
+	time.Sleep(100 * time.Millisecond)
+	close(registry.release)
+	for range cap(results) {
+		require.False(t, <-results, "it goes direct")
+	}
 }

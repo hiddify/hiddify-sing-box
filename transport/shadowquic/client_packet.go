@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/binary"
 	"net"
+	"os"
+	"time"
 
 	quic "github.com/metacubex/jls-quic-go"
 	"github.com/sagernet/sing/common/buf"
@@ -29,7 +31,7 @@ func (c *clientQUICConnection) loopDatagrams(ctx context.Context) {
 			c.close()
 			return
 		}
-		go c.handleDatagram(datagram)
+		c.handleDatagram(datagram) //H: it does not wait, see h_client_pending.go
 	}
 }
 
@@ -87,25 +89,12 @@ func (c *clientQUICConnection) handleDatagram(datagram []byte) {
 	if len(datagram) < 2 {
 		return
 	}
-	id := binary.BigEndian.Uint16(datagram[:2])
-	conn, address, err := c.waitReceiveID(id)
-	if err != nil {
-		return
-	}
-	select {
-	case conn.inputPackets <- packet{
-		data:    buf.As(datagram[2:]),
-		address: address,
-	}:
-	case <-conn.ctx.Done():
-		return
-	case <-c.connDone:
-		return
-	default:
-	}
+	c.deliverOrHold(binary.BigEndian.Uint16(datagram[:2]), datagram[2:]) //H
 }
 
 func (c *clientQUICConnection) waitReceiveID(id uint16) (*clientPacketConn, metadata.Socksaddr, error) {
+	timer := time.NewTimer(unknownIDTimeout) //H: a stream of a session that closed is never named
+	defer timer.Stop()                       //H
 	for {
 		c.access.Lock()
 		message, ok := c.receiveIDs[id]
@@ -128,6 +117,9 @@ func (c *clientQUICConnection) waitReceiveID(id uint16) (*clientPacketConn, meta
 		case <-ready:
 		case <-c.connDone:
 			return nil, metadata.Socksaddr{}, net.ErrClosed
+		case <-timer.C: //H
+			c.forgetUnnamed(id, message)                             //H
+			return nil, metadata.Socksaddr{}, os.ErrDeadlineExceeded //H
 		}
 	}
 }
@@ -151,7 +143,11 @@ func (c *clientQUICConnection) storeReceiveID(conn *clientPacketConn, id uint16,
 		c.receiveIDs[id] = message
 		close(message.ready)
 	}
+	held := c.takePendingLocked(id) //H
 	c.access.Unlock()
+	for _, payload := range held { //H
+		conn.deliver(payload, address) //H
+	} //H
 }
 
 func (c *clientQUICConnection) allocateSendID() (uint16, error) {

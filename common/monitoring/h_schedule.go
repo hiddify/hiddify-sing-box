@@ -70,6 +70,7 @@ func (m *OutboundMonitoring) SetSchedule(options option.MonitoringOptions) {
 	running := m.started && !m.closed
 	m.access.Unlock()
 	m.logger.Info("MONITORING schedule: every ", m.interval(), ", idle after ", m.idle(), ", jitter ", options.MeasureJitter, ", transfer check ", m.measures().transfer != nil, ", failure check ", m.failureCheck.Load() != nil)
+	m.keepTopEvaluate() // a longer idle timeout may let it go on
 	if transferChecked && m.measures().transfer == nil {
 		m.forgetTransfers(nil)
 	}

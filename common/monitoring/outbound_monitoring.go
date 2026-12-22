@@ -399,11 +399,12 @@ func (m *OutboundMonitoring) Start(stage adapter.StartStage, scope *adapter.Scop
 			go m.groupNotifierLoop(grp)
 		}
 
-		m.access.Lock()     //H
-		m.started = true    //H: read by Touch and NetworkChanged under access
-		m.access.Unlock()   //H
-		m.keepTopEvaluate() // H: the selectors have their selection now
-		m.testSelections()  // H: the selected proxies first, before the cycle Touch starts
+		m.access.Lock()             //H
+		m.started = true            //H: read by Touch and NetworkChanged under access
+		m.access.Unlock()           //H
+		m.keepTopFollowPause(scope) //H
+		m.keepTopEvaluate()         // H: the selectors have their selection now
+		m.testSelections()          // H: the selected proxies first, before the cycle Touch starts
 		m.Touch()
 	}
 
@@ -497,6 +498,7 @@ func (m *OutboundMonitoring) signalChange(outboundTag string, visited map[string
 	}
 }
 func (m *OutboundMonitoring) TestNow(outboundTag string) error {
+	m.keepTopAsked() //H
 	m.testParents(outboundTag, true)
 	return m.testNow(outboundTag, true, "asked for by the app") //H
 }
@@ -1062,6 +1064,9 @@ func (m *OutboundMonitoring) Touch() {
 	if !m.started || m.closed { //H
 		return
 	}
+	if !m.lastActive.Load().IsZero() && (m.mainTicker == nil || m.unused()) { //H: keep top rested meanwhile; not at the start
+		defer func() { go m.keepTopWoken() }() //H
+	} //H
 	if m.mainTicker != nil {
 		m.lastActive.Store(time.Now())
 		return

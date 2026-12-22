@@ -37,12 +37,15 @@ func (m *OutboundMonitoring) buildRegistry(previous *monitoringRegistry) (*monit
 		state := &outboundState{groupTags: []string{}, invalid: true, outbound: outbound, dependencies: outbound.Dependencies()}
 		if old, ok := previous.outbounds[outbound.Tag()]; ok {
 			old.mu.Lock()
-			state.history = old.history
 			state.lastURL = old.lastURL
 			if old.outbound == outbound {
-				state.invalid = old.invalid
-				state.from_cache = old.from_cache
+				state.takeLocked(old)
 			} else {
+				state.history = old.history
+				if old.tentative { // a miss of the old instance says nothing of the new one
+					state.history = old.confirmed
+					state.history.IsFromCache = false
+				}
 				state.from_cache = state.history.Delay != 0
 				state.history.IpInfoFromCache = state.history.IpInfo != nil
 				state.history.Transfer = nil                                            // the transfer check went through the old instance
@@ -146,6 +149,7 @@ func (m *OutboundMonitoring) Reload() error {
 		return err
 	}
 	m.registry.Store(registry)
+	carryLate(previous, registry)
 	m.keepTopReload(registry) // before the changed ones are tested: the ones that rest are not
 	if m.started {
 		for tag, grp := range registry.groups {

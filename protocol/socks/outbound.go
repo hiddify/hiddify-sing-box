@@ -30,7 +30,7 @@ type Outbound struct {
 	outbound.Adapter
 	dnsRouter adapter.DNSRouter
 	logger    logger.ContextLogger
-	client    *socks.Client
+	client    *client //H
 	resolve   bool
 	uotClient *uot.Client
 }

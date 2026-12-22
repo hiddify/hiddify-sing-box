@@ -25,9 +25,9 @@ It does not change traffic. It only changes what a user can read from a config.
 - The schema generator calls `IsSensitiveField` for every struct field it writes and adds
   `x-sensitive: true` to the property. A field of the same name is marked wherever it appears.
 - hiddify-core (`v2/confenc`) encrypts the values of the marked fields of each outbound and
-  endpoint as `"enc:..."` strings. Decryption ignores the list: every `enc:` value is opened
-  wherever it is, so a config written by a version with a different list still runs, in both
-  directions.
+  endpoint as `"enc:..."` strings, and opens an `enc:` value only in a marked field, so a value
+  moved to a field the app shows, such as `tag`, is refused. A config written by a version with a
+  longer list needs an app as new as that version.
 - Enum and tuning values (`alpn`, `min_version`, `cipher_suites`, `curve_preferences`,
   `multiplex`) are never in the list, so they stay editable.
 

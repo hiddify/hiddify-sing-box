@@ -26,9 +26,9 @@ type SmartPoolOptions struct {
 	// timeouts or network errors in a row make a resolver down (default 8).
 	ProbeInterval badoption.Duration `json:"probe_interval,omitempty"`
 	DownAfter     int                `json:"down_after,omitempty"`
-	// Duplicate sends each query to up to this many resolvers, the copies only to resolvers
-	// without a rate limit, and passes every answer to the tunnel: the tunnel server answers each
-	// copy with data of its own. Default 1 for dnstt; masterdns uses its packet_duplication (2).
+	// Duplicate is how many times each query may be sent, copies included: as many as bring data,
+	// to resolvers without a rate limit. Every answer reaches the tunnel, whose server answers each
+	// copy with data of its own. Default 1; masterdns uses its packet_duplication, else 3.
 	Duplicate int `json:"duplicate,omitempty"`
 	// Discovery steers how the outbound finds working resolvers among its candidates; nil keeps
 	// every default.

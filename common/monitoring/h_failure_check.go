@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
@@ -133,6 +134,11 @@ func (m *OutboundMonitoring) ObserveLookupFailure(outboundTag string, name strin
 // countFailure counts a failure of the site host through outboundTag, known if it answered before,
 // and has the outbound tested once enough sites failed.
 func (m *OutboundMonitoring) countFailure(check *failureCheck, outboundTag string, host string, known bool, err error) {
+	// direct has no server that could be down, and what goes direct is not to be opened through a
+	// proxy, as the comparison does
+	if state := m.getState(outboundTag); state != nil && state.outbound.Type() == C.TypeDirect {
+		return
+	}
 	// the app or the router gave up on it, not the outbound. Not E.IsClosedOrCanceled: it also
 	// takes timeouts and resets (ECONNRESET, EOF), the way a dead or blocked server fails
 	if E.IsMulti(err, context.Canceled, net.ErrClosed, os.ErrClosed, io.ErrClosedPipe) {

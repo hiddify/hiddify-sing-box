@@ -542,7 +542,7 @@ func (a *serverAssociation) WritePacket(buffer *buf.Buffer, destination M.Socksa
 	packet := make([]byte, 2+buffer.Len())
 	binary.BigEndian.PutUint16(packet, id)
 	copy(packet[2:], buffer.Bytes())
-	return wrapQUICError(a.parent.quicConn.SendDatagram(packet))
+	return wrapQUICError(packetTooBig(a.parent.quicConn.SendDatagram(packet)))
 }
 
 func (a *serverAssociation) Close() error {

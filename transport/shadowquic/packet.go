@@ -161,7 +161,7 @@ func (c *clientPacketConn) WritePacket(buffer *buf.Buffer, destination metadata.
 
 	bufferLen := buffer.Len()
 	if bufferLen > 0xffff {
-		return &quic.DatagramTooLargeError{MaxDatagramPayloadSize: 0xffff}
+		return packetTooBig(&quic.DatagramTooLargeError{MaxDatagramPayloadSize: 0xffff}) //H
 	}
 
 	select {
@@ -228,7 +228,7 @@ func (c *clientPacketConn) WritePacket(buffer *buf.Buffer, destination metadata.
 	} else {
 		header := buf.With(buffer.ExtendHeader(2))
 		common.Must(binary.Write(header, binary.BigEndian, id))
-		return c.parent.quicConn.SendDatagram(buffer.Bytes())
+		return packetTooBig(c.parent.quicConn.SendDatagram(buffer.Bytes())) //H
 	}
 }
 

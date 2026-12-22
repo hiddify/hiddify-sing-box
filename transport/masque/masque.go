@@ -92,8 +92,12 @@ func ConnectTunnel(ctx context.Context, dialer N.Dialer, tlsConfig aTLS.Config, 
 		DisableCompression: true,
 	}
 	hconn := tr.NewClientConn(conn)
+	answered := closeUnanswered(ctx, conn) //H: connect-ip-go waits for the answer without the context
 	ipConn, rsp, err := connectip.Dial(ctx, hconn, template, "cf-connect-ip", additionalHeaders, true)
-	err = statusFromResponse(rsp, err) //H: the answer's status, for IsRejected and the retries
+	err = statusFromResponse(rsp, err)       //H: the answer's status, for IsRejected and the retries
+	if endErr := answered(); endErr != nil { //H: conn is closed, also when the answer came just then
+		err = endErr //H
+	} //H
 	if err != nil {
 		_ = tr.Close()
 		_ = conn.CloseWithError(0, "connect-ip dial failed")

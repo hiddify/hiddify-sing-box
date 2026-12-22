@@ -116,18 +116,24 @@ func newMASQUEScanner(ctx context.Context, logger log.ContextLogger, key string,
 	_, lastHTTP3 := scanner.store.LastWay(wayKey(false))
 	_, lastHTTP2 := scanner.store.LastWay(wayKey(true))
 	if lastHTTP3 || lastHTTP2 {
-		go scanner.DetectNetwork(false) // the last way is checked first, the network named meanwhile
+		go scanner.DetectNetwork() // the last way is checked first, the network named meanwhile
 	} else {
-		scanner.DetectNetwork(false)
+		scanner.DetectNetwork()
 	}
 	return scanner, nil
 }
 
-// DetectNetwork names the network (see edgescan.Store.Network); changed, after a network change.
-func (s *masqueScanner) DetectNetwork(changed bool) {
-	if changed {
-		s.store.NetworkChanged()
-	}
+// forgetNetwork drops the network's name after a network change: the next that needs it waits for
+// the new one (see currentNetwork).
+func (s *masqueScanner) forgetNetwork() {
+	s.store.NetworkChanged()
+	s.access.Lock()
+	s.network = warpscan.NetworkInfo{}
+	s.access.Unlock()
+}
+
+// DetectNetwork names the network (see edgescan.Store.Network).
+func (s *masqueScanner) DetectNetwork() {
 	network := s.store.Network(s.ctx, s.logger, s.traceDialer)
 	s.access.Lock()
 	s.network = network
@@ -140,7 +146,7 @@ func (s *masqueScanner) currentNetwork() warpscan.NetworkInfo {
 	network := s.network
 	s.access.Unlock()
 	if network.Name == "" {
-		s.DetectNetwork(false) // joins the naming that runs (see edgescan.Store.Network)
+		s.DetectNetwork() // joins the naming that runs (see edgescan.Store.Network)
 		s.access.Lock()
 		network = s.network
 		s.access.Unlock()

@@ -270,7 +270,7 @@ func TestH_AutoPrefersLegWithData(t *testing.T) {
 		return nil
 	}
 	tunnel.SetFailover(nil, func(net.Addr, bool) net.Addr { return nil })
-	conn, err := tunnel.connect()
+	conn, err := tunnel.connect(tunnel.ctx)
 	require.NoError(t, err)
 	require.True(t, conn.http2)
 	require.Equal(t, []bool{false, true}, legs.reset())
@@ -288,6 +288,6 @@ func TestH_DataCheckOffByDefault(t *testing.T) {
 		t.Fatal("the data check ran")
 		return nil
 	}
-	_, err := tunnel.connect()
+	_, err := tunnel.connect(tunnel.ctx)
 	require.NoError(t, err)
 }

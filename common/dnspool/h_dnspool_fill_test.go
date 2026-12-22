@@ -65,6 +65,7 @@ func TestH_DnspoolFill(t *testing.T) {
 			Want:        2,
 			Concurrency: 1,
 			Recheck:     50 * time.Millisecond,
+			Retry:       time.Hour, // the dead ones are not probed again here
 			History:     history,
 			Cache:       cache,
 			HistoryKey:  "k",
@@ -87,14 +88,19 @@ func TestH_DnspoolFill(t *testing.T) {
 	resp, err := Probe(ctx, logger, pool.Addr(), "found.test", dns.TypeA, option.DialerOptions{})
 	require.NoError(t, CheckAnswer(pool.Addr(), resp, err))
 
-	// every candidate used: Fill returns
+	// the dead candidates are kept for a later retry, so Fill runs until ctx ends
+	select {
+	case <-done:
+		t.Fatal("Fill gave the failed candidates up")
+	case <-time.After(200 * time.Millisecond):
+	}
+	cancel()
 	select {
 	case added := <-done:
 		require.Equal(t, 3, added)
 	case <-time.After(5 * time.Second):
-		t.Fatal("Fill did not return after the candidates were used up")
+		t.Fatal("Fill did not return after cancel")
 	}
-	cancel()
 	require.Equal(t, -3, history.Score(dead1))
 	require.Equal(t, 1, history.Score(spare))
 	require.Equal(t, 1, LoadHistory(cache, "k").ResolverRate[spare])

@@ -86,7 +86,7 @@ func TestH_AutoFallsBackFromSilentHTTP3(t *testing.T) {
 	legs := &hLegs{behavior: map[bool]string{false: "stall", true: "ok"}}
 	tunnel := hAutoTunnel(t, legs)
 	start := time.Now()
-	conn, err := tunnel.connect()
+	conn, err := tunnel.connect(tunnel.ctx)
 	require.NoError(t, err)
 	require.True(t, conn.http2)
 	require.GreaterOrEqual(t, time.Since(start), autoFallbackDelay)
@@ -94,7 +94,7 @@ func TestH_AutoFallsBackFromSilentHTTP3(t *testing.T) {
 	require.True(t, tunnel.rememberedHTTP2())
 
 	// remembered: the next connect goes straight to HTTP/2
-	_, err = tunnel.connect()
+	_, err = tunnel.connect(tunnel.ctx)
 	require.NoError(t, err)
 	require.Equal(t, []bool{true}, legs.reset())
 }
@@ -104,7 +104,7 @@ func TestH_AutoFallsBackFromFailedHTTP3(t *testing.T) {
 	legs := &hLegs{behavior: map[bool]string{false: "fail", true: "ok"}}
 	tunnel := hAutoTunnel(t, legs)
 	start := time.Now()
-	conn, err := tunnel.connect()
+	conn, err := tunnel.connect(tunnel.ctx)
 	require.NoError(t, err)
 	require.True(t, conn.http2)
 	require.Less(t, time.Since(start), autoFallbackDelay)
@@ -114,7 +114,7 @@ func TestH_AutoFallsBackFromFailedHTTP3(t *testing.T) {
 func TestH_AutoMemory(t *testing.T) {
 	legs := &hLegs{behavior: map[bool]string{false: "fail", true: "ok"}}
 	tunnel := hAutoTunnel(t, legs)
-	_, err := tunnel.connect()
+	_, err := tunnel.connect(tunnel.ctx)
 	require.NoError(t, err)
 	require.Equal(t, 1, tunnel.http2Step)
 	firstUntil := tunnel.http2Until
@@ -122,7 +122,7 @@ func TestH_AutoMemory(t *testing.T) {
 	// the window passed: HTTP/3 is tried again, fails, HTTP/2 wins a longer window
 	tunnel.http2Until = time.Now().Add(-time.Second)
 	legs.reset()
-	_, err = tunnel.connect()
+	_, err = tunnel.connect(tunnel.ctx)
 	require.NoError(t, err)
 	require.Equal(t, []bool{false, true}, legs.reset())
 	require.Equal(t, 2, tunnel.http2Step)
@@ -131,7 +131,7 @@ func TestH_AutoMemory(t *testing.T) {
 	// HTTP/3 works again after the window: memory cleared
 	tunnel.http2Until = time.Now().Add(-time.Second)
 	legs.set(false, "ok")
-	conn, err := tunnel.connect()
+	conn, err := tunnel.connect(tunnel.ctx)
 	require.NoError(t, err)
 	require.False(t, conn.http2)
 	require.Equal(t, 0, tunnel.http2Step)
@@ -142,12 +142,12 @@ func TestH_AutoMemory(t *testing.T) {
 func TestH_AutoRememberedHTTP2Fails(t *testing.T) {
 	legs := &hLegs{behavior: map[bool]string{false: "fail", true: "ok"}}
 	tunnel := hAutoTunnel(t, legs)
-	_, err := tunnel.connect()
+	_, err := tunnel.connect(tunnel.ctx)
 	require.NoError(t, err)
 	legs.reset()
 	legs.set(true, "fail")
 	legs.set(false, "ok")
-	conn, err := tunnel.connect()
+	conn, err := tunnel.connect(tunnel.ctx)
 	require.NoError(t, err)
 	require.False(t, conn.http2)
 	require.Equal(t, []bool{true, false}, legs.reset())
@@ -157,7 +157,7 @@ func TestH_AutoRememberedHTTP2Fails(t *testing.T) {
 func TestH_AutoBothFail(t *testing.T) {
 	legs := &hLegs{behavior: map[bool]string{false: "fail", true: "fail"}}
 	tunnel := hAutoTunnel(t, legs)
-	_, err := tunnel.connect()
+	_, err := tunnel.connect(tunnel.ctx)
 	require.Error(t, err)
 }
 
@@ -177,13 +177,13 @@ func TestH_TunnelFailover(t *testing.T) {
 		return replacement
 	})
 	for range failoverAfter {
-		_, err := tunnel.connect()
+		_, err := tunnel.connect(tunnel.ctx)
 		require.Error(t, err)
 	}
 	require.Len(t, asked, 1)
 	require.Equal(t, replacement, tunnel.options.Endpoint)
 	legs.set(false, "ok")
-	_, err := tunnel.connect()
+	_, err := tunnel.connect(tunnel.ctx)
 	require.NoError(t, err)
 	require.Equal(t, []net.Addr{replacement}, connected)
 }

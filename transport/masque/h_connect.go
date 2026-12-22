@@ -2,7 +2,6 @@ package masque
 
 import (
 	"context"
-	"errors"
 	"net"
 	"net/http"
 	"sync"
@@ -44,6 +43,8 @@ type connection struct {
 	tr      *http3.Transport
 	ipConn  *connectip.Conn
 	http2   bool
+	// cancel ends the context the connection was made with: a detour's connection may live on it
+	cancel context.CancelFunc
 }
 
 func (c *connection) close() {
@@ -55,6 +56,9 @@ func (c *connection) close() {
 	}
 	if c.tr != nil {
 		c.tr.Close()
+	}
+	if c.cancel != nil {
+		c.cancel()
 	}
 }
 
@@ -99,7 +103,7 @@ func (e *Tunnel) connectLeg(ctx context.Context, http2 bool) (*connection, net.A
 	} else {
 		udpConn, tr, ipConn, rsp, err = connectTunnel(ctx, e.legDialer(http2), tlsConfig, quicConfig, connectURI, endpoint, http2)
 	}
-	conn := &connection{udpConn, tr, ipConn, http2}
+	conn := &connection{udpConn: udpConn, tr: tr, ipConn: ipConn, http2: http2}
 	if err != nil {
 		conn.close()
 		return nil, endpoint, err
@@ -119,21 +123,22 @@ func (e *Tunnel) connectLeg(ctx context.Context, http2 bool) (*connection, net.A
 	return conn, endpoint, nil
 }
 
-// connect opens a tunnel in the configured mode and reports the outcome of each endpoint.
-func (e *Tunnel) connect() (*connection, error) {
+// connect opens a tunnel in the configured mode and reports the outcome of each endpoint. It ends
+// with ctx, the attempt's (see h_connection.go).
+func (e *Tunnel) connect(ctx context.Context) (*connection, error) {
 	switch e.mode() {
 	case ModeHTTP2:
-		return e.connectReported(true)
+		return e.connectReported(ctx, true)
 	case ModeAuto:
-		return e.connectAuto()
+		return e.connectAuto(ctx)
 	default:
-		return e.connectReported(false)
+		return e.connectReported(ctx, false)
 	}
 }
 
-func (e *Tunnel) connectReported(http2 bool) (*connection, error) {
-	conn, endpoint, elapsed, err := e.connectLegRetrying(e.ctx, http2) // a server without MASQUE is tried again at once
-	e.report(endpoint, http2, elapsed, err)
+func (e *Tunnel) connectReported(ctx context.Context, http2 bool) (*connection, error) {
+	conn, endpoint, elapsed, err := e.connectLegRetrying(ctx, http2) // a server without MASQUE is tried again at once
+	e.report(ctx, endpoint, http2, elapsed, err)
 	return conn, err
 }
 
@@ -148,18 +153,21 @@ type legResult struct {
 // connectAuto starts HTTP/3, and HTTP/2 after autoFallbackDelay or as soon as HTTP/3 fails;
 // the first leg to connect wins. A late success of the other leg is closed. An HTTP/2 win is
 // remembered for the next connects for a while (see autoMemoryWindows).
-func (e *Tunnel) connectAuto() (*connection, error) {
+func (e *Tunnel) connectAuto(attemptCtx context.Context) (*connection, error) {
 	if e.rememberedHTTP2() {
-		conn, err := e.connectReported(true)
+		conn, err := e.connectReported(attemptCtx, true)
 		if err == nil {
 			return conn, nil
+		}
+		if attemptCtx.Err() != nil { // given up: HTTP/2 did not fail
+			return nil, attemptCtx.Err()
 		}
 		e.autoAccess.Lock()
 		e.http2Until = time.Time{}
 		e.autoAccess.Unlock()
 		e.logger.InfoContext(e.ctx, "MASQUE: remembered HTTP/2 failed, trying HTTP/3 first again: ", err)
 	}
-	ctx, cancel := context.WithCancel(e.ctx)
+	ctx, cancel := context.WithCancel(attemptCtx)
 	defer cancel()
 	results := make(chan legResult, 2)
 	startLeg := func(http2 bool) {
@@ -175,9 +183,9 @@ func (e *Tunnel) connectAuto() (*connection, error) {
 	var errs []error
 	for {
 		select {
-		case <-e.ctx.Done():
+		case <-attemptCtx.Done():
 			go drainLegs(results, pending)
-			return nil, e.ctx.Err()
+			return nil, attemptCtx.Err()
 		case <-timer.C:
 			if started == 1 {
 				e.logger.InfoContext(e.ctx, "MASQUE: no HTTP/3 connection after ", autoFallbackDelay, ", trying HTTP/2")
@@ -189,7 +197,7 @@ func (e *Tunnel) connectAuto() (*connection, error) {
 			pending--
 			if result.err != nil {
 				errs = append(errs, result.err)
-				e.report(result.endpoint, result.http2, result.elapsed, result.err)
+				e.report(attemptCtx, result.endpoint, result.http2, result.elapsed, result.err)
 				if started == 1 {
 					startLeg(true)
 					started++
@@ -201,7 +209,7 @@ func (e *Tunnel) connectAuto() (*connection, error) {
 				}
 				continue
 			}
-			e.report(result.endpoint, result.http2, result.elapsed, nil)
+			e.report(attemptCtx, result.endpoint, result.http2, result.elapsed, nil)
 			e.rememberWinner(result.http2)
 			go drainLegs(results, pending)
 			return result.conn, nil
@@ -240,8 +248,8 @@ func (e *Tunnel) rememberWinner(http2 bool) {
 
 // report passes the outcome of a connect to the endpoint's owner (scores), and after
 // failoverAfter failures in a row asks it for another endpoint.
-func (e *Tunnel) report(endpoint net.Addr, http2 bool, elapsed time.Duration, err error) {
-	if endpoint == nil || errors.Is(err, context.Canceled) && e.ctx.Err() != nil {
+func (e *Tunnel) report(ctx context.Context, endpoint net.Addr, http2 bool, elapsed time.Duration, err error) {
+	if endpoint == nil || err != nil && ctx.Err() != nil { // given up (a close, a network change): not the endpoint's fault
 		return
 	}
 	e.endpointAccess.Lock()
@@ -269,7 +277,7 @@ func (e *Tunnel) report(endpoint net.Addr, http2 bool, elapsed time.Duration, er
 		return
 	}
 	next := nextEndpoint(endpoint, http2)
-	if next == nil {
+	if next == nil || ctx.Err() != nil { // or it was looked for on the network before
 		return
 	}
 	e.endpointAccess.Lock()
@@ -281,17 +289,6 @@ func (e *Tunnel) report(endpoint net.Addr, http2 bool, elapsed time.Duration, er
 	}
 	e.endpointAccess.Unlock()
 	e.logger.InfoContext(e.ctx, "MASQUE: switched endpoint ", endpoint, " -> ", next)
-}
-
-// ResetConnection drops the current connection, so the next use connects again (after a network
-// change, the old path may be gone).
-func (e *Tunnel) ResetConnection() {
-	e.mtx.Lock()
-	ipConn := e.ipConn
-	e.mtx.Unlock()
-	if ipConn != nil {
-		e.closeIpConn(ipConn)
-	}
 }
 
 // SetOnRejected sets the callback for a connect the server refused because of the device (see

@@ -11,8 +11,9 @@ import "sort"
 // Enums and tuning values (alpn, min_version, cipher_suites, mux, ports...)
 // are left out on purpose, so an encrypted config stays editable.
 //
-// To add or remove a sensitive field, edit this list. A config encrypted by
-// a version with another list still loads: decryption does not use it.
+// To add or remove a sensitive field, edit this list. hiddify-core opens an encrypted value
+// only in a field of this list: a config encrypted by a version with a longer list is refused
+// by an older app, with a message to update it.
 var sensitiveFields = map[string]bool{
 	// where the server is
 	"server": true, "servers": true, "server_name": true, "address": true, "local_address": true,

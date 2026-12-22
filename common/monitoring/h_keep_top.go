@@ -224,6 +224,7 @@ func (m *OutboundMonitoring) keepTopEvaluateLocked() {
 		return
 	}
 	defer m.keepTopArmLocked()
+	resting := m.keepTopResting() // no new pick, see h_keep_top_rest.go
 	searchChanged := m.keepTopWatchSearchersLocked(time.Now())
 	pinned := m.keepTopPinnedLocked()
 	var order topOrder
@@ -252,7 +253,7 @@ func (m *OutboundMonitoring) keepTopEvaluateLocked() {
 			}
 		}
 		switch {
-		case dead == len(k.kept):
+		case dead == len(k.kept) && !resting:
 			step, order.restart = true, true
 			m.logger.Info("KEEP TOP every kept outbound timed out, looking for others")
 		case k.options.Answering:
@@ -271,13 +272,13 @@ func (m *OutboundMonitoring) keepTopEvaluateLocked() {
 				step, order.keep = true, keep
 				m.logger.Info("KEEP TOP ", dropped, " of the ", len(k.kept), " kept outbounds stopped answering, they rest")
 			}
-		case deadOthers > 0:
+		case deadOthers > 0 && !resting:
 			// one of the fastest few stopped answering: another takes its place
 			step, order.restart, order.fill = true, true, true
 			k.had = alive
 			m.logger.Info("KEEP TOP ", deadOthers, " of the ", len(k.kept), " kept outbounds stopped answering, looking for others in their place")
 		}
-		if !step && !k.recheckAt.IsZero() && !now.Before(k.recheckAt) {
+		if !step && !resting && !k.recheckAt.IsZero() && !now.Before(k.recheckAt) {
 			if room, resting := m.keepTopRoomLocked(); room > 0 && len(resting) > 0 {
 				step, order.restart, order.fill = true, true, true
 				k.had = alive
@@ -285,7 +286,7 @@ func (m *OutboundMonitoring) keepTopEvaluateLocked() {
 				m.logger.Info("KEEP TOP ", room, " more may be kept: testing the ", len(resting), " at rest again")
 			}
 		}
-		if !step && !k.refreshAt.IsZero() && !now.Before(k.refreshAt) {
+		if !step && !resting && !k.refreshAt.IsZero() && !now.Before(k.refreshAt) {
 			k.refreshAt = time.Time{}
 			if room, _ := m.keepTopRoomLocked(); room <= 0 {
 				step, order.restart, order.refresh = true, true, true
@@ -486,7 +487,7 @@ func (m *OutboundMonitoring) keepTopStageOverLocked(now time.Time) bool {
 	if !moved {
 		return false
 	}
-	if k.round == 0 || !now.Before(k.hold) {
+	if k.round == 0 || !now.Before(k.hold) && !m.keepTopResting() {
 		return true
 	}
 	for _, tag := range k.loaded {
@@ -507,6 +508,7 @@ func (m *OutboundMonitoring) keepTopStageOverLocked(now time.Time) bool {
 // its batch, else the end of its hold.
 func (m *OutboundMonitoring) keepTopArmLocked() {
 	k := &m.keepTop
+	resting := m.keepTopResting() // keepTopWoken goes on, not a timer
 	var at time.Time
 	if k.on && k.picking {
 		wait := keepTopStageWait(len(k.batch))
@@ -522,15 +524,18 @@ func (m *OutboundMonitoring) keepTopArmLocked() {
 		} else if !next.IsZero() && (at.IsZero() || next.Before(at)) {
 			at = next
 		}
-		if at.IsZero() && k.round > 0 {
+		if at.IsZero() && k.round > 0 && !resting {
 			at = k.hold
 		}
 	}
-	at = m.keepTopRecheckLocked(at)
-	if k.on && !k.picking && k.kept != nil && !k.refreshAt.IsZero() && (at.IsZero() || k.refreshAt.Before(at)) {
+	recheckAt := m.keepTopRecheckLocked(at)
+	if !resting {
+		at = recheckAt
+	}
+	if k.on && !k.picking && k.kept != nil && !k.refreshAt.IsZero() && !resting && (at.IsZero() || k.refreshAt.Before(at)) {
 		at = k.refreshAt
 	}
-	if k.on && len(k.searching) > 0 {
+	if k.on && len(k.searching) > 0 && !resting {
 		// how the ones that search are doing is not told: it is looked at
 		if poll := time.Now().Add(keepTopSearchPoll); at.IsZero() || poll.Before(at) {
 			at = poll

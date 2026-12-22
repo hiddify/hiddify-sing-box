@@ -99,7 +99,7 @@ servers that support it.
 | `pretest_domain` | string | `"www.google.com"` | With `smart_pool`: the name queried to check that a resolver answers, before the tunnel probes. |
 | `pretest_record_type` | string | `"a"` | With `smart_pool`: the record type of that query: `a`, `aaaa`, `cname`, `mx`, `ns`, `ptr`, `soa`, `srv` or `txt`. |
 | `balancing` | string | `"round-robin"` | How the resolver of each query is chosen: `random`, `round-robin`, `least-loss`, `lowest-latency`, `hybrid`, `loss-then-latency`, `least-loss-top-random` or `least-loss-top-round-robin`, or the number 1 to 8 of `RESOLVER_BALANCING_STRATEGY`. `least-loss` suits lossy links with many resolvers. |
-| `packet_duplication` | int | `2` | How many times each packet is sent, over different resolvers (1 to 10). More is more reliable and uses more bandwidth. |
+| `packet_duplication` | int | `2` | How many times each packet is sent, over different resolvers (1 to 10). More is more reliable and uses more bandwidth. With `smart_pool` the pool sends the copies, see `duplicate` there. |
 | `setup_packet_duplication` | int | `2` | The same for the packets that open a connection (up to 12). |
 | `upload_compression` | string | `"off"` | `off`, `zstd`, `lz4` or `zlib`. |
 | `download_compression` | string | `"off"` | `off`, `zstd`, `lz4` or `zlib`. |

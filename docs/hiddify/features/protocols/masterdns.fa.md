@@ -99,7 +99,7 @@ base64 داد (`base_encode`).
 | `pretest_domain` | string | `"www.google.com"` | با `smart_pool`: نامی که پیش از آزمون‌های تونل برای بررسی پاسخ دادن resolver پرسیده می‌شود. |
 | `pretest_record_type` | string | `"a"` | با `smart_pool`: نوع رکورد آن پرسش: `a`، `aaaa`، `cname`، `mx`، `ns`، `ptr`، `soa`، `srv` یا `txt`. |
 | `balancing` | string | `"round-robin"` | انتخاب resolver هر پرسش: `random`، `round-robin`، `least-loss`، `lowest-latency`، `hybrid`، `loss-then-latency`، `least-loss-top-random` یا `least-loss-top-round-robin`، یا شمارهٔ ۱ تا ۸ از `RESOLVER_BALANCING_STRATEGY`. `least-loss` برای لینک‌های پرافت با resolverهای زیاد مناسب است. |
-| `packet_duplication` | int | `2` | هر بسته چند بار، از resolverهای متفاوت، فرستاده شود (۱ تا ۱۰). بیشتر یعنی مطمئن‌تر و پرمصرف‌تر. |
+| `packet_duplication` | int | `2` | هر بسته چند بار، از resolverهای متفاوت، فرستاده شود (۱ تا ۱۰). بیشتر یعنی مطمئن‌تر و پرمصرف‌تر. با `smart_pool` نسخه‌ها را مجموعه می‌فرستد، `duplicate` آنجا را ببینید. |
 | `setup_packet_duplication` | int | `2` | همان برای بسته‌هایی که اتصال را باز می‌کنند (تا ۱۲). |
 | `upload_compression` | string | `"off"` | `off`، `zstd`، `lz4` یا `zlib`. |
 | `download_compression` | string | `"off"` | `off`، `zstd`، `lz4` یا `zlib`. |

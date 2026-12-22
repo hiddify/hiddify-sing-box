@@ -24,11 +24,13 @@ type PoolOptions struct {
 	PerAttempt    time.Duration
 	ProbeInterval time.Duration
 	DownAfter     int
-	Duplicate     int // resolvers each query is sent to, copies included (see multidns.Options)
-	// FailFast answers a query that finds every resolver at its rate cap with SERVFAIL at once
-	// instead of holding it up to 300 ms for a token (multidns.Options.PacingMaxWait). For a
-	// tunnel whose client times its own retransmissions by the round trip (DNSTT's KCP) a held
-	// query inflates the round trip and shrinks its window; a failed one is retransmitted.
+	// Duplicate is how many times each query may be sent, copies included
+	// (multidns.Options.Duplicate): as many as bring data, and every answer reaches the tunnel.
+	Duplicate int
+	// FailFast never holds a query that finds every resolver at its rate cap
+	// (multidns.Options.PacingMaxWait -1): it is sent past the cap at once. For a tunnel whose
+	// client times its own retransmissions by the round trip (DNSTT's KCP) a held query inflates
+	// the round trip and shrinks its window. The multidns release in use never holds one.
 	FailFast bool
 	// FixedAttemptTimeout keeps each try at PerAttempt instead of the adaptive timeout
 	// (multidns.Options.DisableAdaptiveTimeout: the mean latency plus four deviations, from
@@ -61,12 +63,13 @@ func managerOptions(logger log.ContextLogger, tag string, options PoolOptions) m
 		DownAfterFailures:      options.DownAfter,
 		LoadBalance:            LBFromString(options.LoadBalance),
 		PacingMaxWait:          pacingMaxWait(options.FailFast),
+		Duplicate:              options.Duplicate,
 		DisableAdaptiveTimeout: options.FixedAttemptTimeout,
 		Logger:                 NewLoggerAdapter(logger, tag),
 	}
 }
 
-// pacingMaxWait is multidns' wait for capacity: its default, or none.
+// pacingMaxWait is multidns' wait for capacity: its default (none in the release in use), or none.
 func pacingMaxWait(failFast bool) time.Duration {
 	if failFast {
 		return -1
@@ -97,6 +100,8 @@ type Pool struct {
 	manager *multidns.Manager
 	addr    string
 	dial    multidns.DialFunc
+
+	networkChanged chan struct{} // see NetworkChanged
 }
 
 // StartPool starts a pool listening on a free local port. It is bound when this returns. dial,
@@ -106,7 +111,7 @@ func StartPool(logger log.ContextLogger, tag string, options PoolOptions, dial m
 	if err != nil {
 		return nil, E.Cause(err, "start resolver pool")
 	}
-	return &Pool{manager: manager, addr: addr, dial: dial}, nil
+	return &Pool{manager: manager, addr: addr, dial: dial, networkChanged: make(chan struct{}, 1)}, nil
 }
 
 // Addr is the local "127.0.0.1:port" the tunnel sends its queries to.

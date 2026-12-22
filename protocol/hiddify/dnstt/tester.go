@@ -129,9 +129,7 @@ func (h *Outbound) testTunnelResolver(resolver dnstt.Resolver) (rate int, err er
 	// 	return fmt.Errorf("no A record found in response from resolver %s", resolver.ResolverAddr)
 	// }
 
-	ctx, cancel := context.WithTimeout(h.ctx, 5*time.Second)
-	defer cancel()
-	tunnel, err := h.createDnsttTunnel(ctx, []dnstt.Resolver{resolver})
+	tunnel, err := h.createDnsttTunnel([]dnstt.Resolver{resolver})
 	if err != nil {
 		h.logger.WarnContext(h.ctx, "failed to establish tunnel to resolver ", resolver.ResolverAddr, ": ", err)
 		return -2, err
