@@ -19,6 +19,7 @@ import (
 	"github.com/sagernet/sing-box/experimental"
 	"github.com/sagernet/sing-box/experimental/clashapi/trafficontrol"
 	"github.com/sagernet/sing-box/experimental/clashmode"
+	"github.com/sagernet/sing-box/hiddify/redact" //H
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	tun "github.com/sagernet/sing-tun"
@@ -395,7 +396,7 @@ func getLogs(ctx context.Context, logFactory log.ObservableFactory) func(w http.
 			buf.Reset()
 			err = json.NewEncoder(buf).Encode(Log{
 				Type:    log.FormatLevel(logEntry.Level),
-				Payload: logEntry.Message,
+				Payload: redact.String(logEntry.Message), //H an encrypted config is not told
 			})
 			if err != nil {
 				break
