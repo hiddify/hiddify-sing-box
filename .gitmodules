@@ -10,6 +10,7 @@
 [submodule "replace/wireguard-go"]
 	path = replace/wireguard-go
 	url = https://github.com/hiddify/wireguard-go.git
+	branch = main
 [submodule "replace/sing-vmess"]
 	path = replace/sing-vmess
 	url = https://github.com/hiddify/sing-vmess.git
@@ -33,11 +34,11 @@
 [submodule "replace/MasterDnsVPN"]
 	path = replace/MasterDnsVPN
 	url = https://github.com/hiddify/MasterDnsVPN
-	branch = hiddify
+	branch = main
 [submodule "replace/soar"]
 	path = replace/soar
 	url = https://github.com/hiddify/soar
-	branch = hiddify
+	branch = main
 [submodule "replace/sing"]
 	path = replace/sing
 	url = https://github.com/hiddify/sing.git
