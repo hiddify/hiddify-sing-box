@@ -219,6 +219,10 @@ do about it. Items marked **Required** break or misbehave until they are handled
   level itself. A line logged with `log.ContextWithoutPlatformWriters(ctx)` goes to the file and
   the console but not to the platform: for the platform's own lines, which it already shows.
   hiddify-core sends these lines to the app as `LogType.SINGBOX` (hiddify-app#2732).
+- **Log rotation.** `log.output_max_size` (with `output_keep`, 3 by default) gives each run its own
+  file and keeps the earlier ones zipped beside it, `box-<UTC time>.zip`, all together under that
+  size. Without it the file grows without end, as upstream: hiddify-core sets it, and reads the zips
+  for a diagnostics report. See [Log rotation](features/log-rotation.en.md).
 - **The monitoring's interval, idle timeout and jitter measuring are hot reloaded.** A config
   that changes `experimental.monitoring.interval`, `idle_timeout` or `measure_jitter` hot reloads
   (`HotReloadResult.MonitoringSchedule`), set on the running monitoring

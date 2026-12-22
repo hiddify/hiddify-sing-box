@@ -12615,6 +12615,20 @@
         },
         "timestamp": {
           "type": "boolean"
+        },
+        "output_max_size": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "output_keep": {
+          "type": "integer"
         }
       },
       "additionalProperties": false

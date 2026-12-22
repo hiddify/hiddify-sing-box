@@ -6,6 +6,7 @@ import (
 	"reflect"
 
 	"github.com/sagernet/sing-box/schema"
+	"github.com/sagernet/sing/common/byteformats" //H
 	E "github.com/sagernet/sing/common/exceptions"
 	F "github.com/sagernet/sing/common/format"
 	"github.com/sagernet/sing/common/json"
@@ -73,6 +74,9 @@ type LogOptions struct {
 	Output       string `json:"output,omitempty"`
 	Timestamp    bool   `json:"timestamp,omitempty"`
 	DisableColor bool   `json:"-"`
+
+	OutputMaxSize *byteformats.MemoryBytes `json:"output_max_size,omitempty"` //H: all files of output together; unset: one file that grows
+	OutputKeep    int                      `json:"output_keep,omitempty"`     //H: how many earlier files are kept, zipped; 3 when unset
 }
 
 type StubOptions struct{}

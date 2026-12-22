@@ -115,6 +115,8 @@ its changes small and close to upstream so it can follow every sing-box release.
 - [Sleep, wake and Wi-Fi rules](docs/hiddify/features/sleep-wake-wifi.en.md): on desktop Linux the
   network is paused and reset around a sleep, from logind's signal, and a Wi-Fi rule added by hot
   reload starts the Wi-Fi monitor.
+- [Log rotation](docs/hiddify/features/log-rotation.en.md): each run writes its own log file, the last
+  ones are kept zipped, and all of them together stay under one size.
 
 ### Performance
 

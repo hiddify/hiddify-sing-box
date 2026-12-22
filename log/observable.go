@@ -23,6 +23,9 @@ type defaultFactory struct {
 	writer            io.Writer
 	file              *os.File
 	filePath          string
+	maxSize           int64         //H
+	keep              int           //H
+	rotatingFile      *rotatingFile //H
 	platformWriters   atomic.Pointer[[]PlatformWriter]
 	needConsole       bool
 	needObservable    bool
@@ -75,7 +78,13 @@ func NewDefaultFactory(
 
 func (f *defaultFactory) Start() error {
 	var err error
-	if f.filePath != "" {
+	if f.filePath != "" && f.maxSize > 0 && rotates(f.ctx, f.filePath) { //H
+		f.rotatingFile, err = openRotatingFile(f.ctx, f.filePath, f.maxSize, f.keep) //H
+		if err == nil {                                                              //H
+			f.writer = f.rotatingFile //H
+		} //H
+		f.needConsole = f.writer != io.Discard //H
+	} else if f.filePath != "" { //H
 		logFile, openErr := filemanager.OpenFile(f.ctx, f.filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		if openErr != nil {
 			err = openErr
@@ -105,6 +114,7 @@ func (f *defaultFactory) Close() error {
 	f.startAccess.Unlock()
 	return common.Close(
 		common.PtrOrNil(f.file),
+		common.PtrOrNil(f.rotatingFile), //H
 		f.subscriber,
 	)
 }

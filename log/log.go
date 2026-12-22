@@ -58,6 +58,9 @@ func New(options Options) (Factory, error) {
 		options.PlatformWriter,
 		options.Observable,
 	)
+	if rotated, isDefault := factory.(*defaultFactory); isDefault && logOptions.OutputMaxSize != nil { //H
+		rotated.maxSize, rotated.keep = int64(logOptions.OutputMaxSize.Value()), logOptions.OutputKeep //H
+	} //H
 	if logOptions.Level != "" {
 		logLevel, err := ParseLevel(logOptions.Level)
 		if err != nil {

@@ -22,6 +22,7 @@ an English and a Persian version.
 - [Flatpak and AppImage in process rules](features/linux-app-rules.en.md): on desktop Linux, `package_name` matches a Flatpak app by its app id and `process_path` an AppImage by its `.AppImage` file.
 - [Route probe](features/route-probe.en.md): the router tells which rule and outbound a connection would get, and a DNS trace which DNS rules and servers were used, without opening it.
 - [Sleep, wake and Wi-Fi rules](features/sleep-wake-wifi.en.md): on desktop Linux the network is paused and reset around a sleep from logind's signal, as on Windows, and a Wi-Fi rule added by hot reload starts the Wi-Fi monitor.
+- [Log rotation](features/log-rotation.en.md): each run writes its own log file, the last ones are kept zipped, and all of them together stay under `output_max_size`.
 
 ## Protocols
 
