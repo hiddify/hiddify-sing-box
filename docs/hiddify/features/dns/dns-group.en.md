@@ -30,7 +30,7 @@ The group has four modes:
 | Mode | What it does |
 |---|---|
 | `parallel` (default) | Asks every server at once and returns the first good answer. |
-| `sequential` | Asks the servers one at a time until one gives a good answer, the best scored first. A server that answers moves up and one that fails moves down, and each server gets a bounded share of the query's time. |
+| `sequential` | Asks the servers in order until one gives a good answer, the best scored first: the next one at once when a server fails, and after 500 ms when it is silent, while it goes on. A server that answers moves up and one that fails moves down, and each server gets a bounded share of the query's time. |
 | `stable` | Asks only its current server. When that server fails, asks the others at once; the first to answer becomes the current server. |
 | `fastest` | Like `stable`, but keeps the current server only for `win_ttl`. Then it asks every server at once again and the fastest becomes the current server. |
 
@@ -57,6 +57,8 @@ In `sequential` mode:
   another server answers that query. A query that no server answers says more about the network
   than about the servers, so it changes no score. A server that answers without an address, such
   as NXDOMAIN, keeps its score.
+- A silent server is scored when its own time ends, also after the query ended. One that answers after
+  all was only slow: it keeps its place, and the server behind it, whose answer was used, gains nothing.
 - A server whose detour is not ready is not asked, so the query does not wait for it: WARP still
   connecting or registering, Psiphon without a tunnel, any outbound or endpoint whose status is not
   ready. For a group (selector, urltest, fallback, balancer) the outbound it uses now must be

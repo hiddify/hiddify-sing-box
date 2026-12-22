@@ -2,6 +2,8 @@ package transport
 
 import (
 	"context"
+	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -31,7 +33,8 @@ const defaultSequentialMemberFloor = 2 * time.Second
 type groupSequential struct {
 	memberTimeout time.Duration
 
-	scores rating.Table[string]
+	scores     rating.Table[string]
+	generation atomic.Uint32 // counts the resets: a query of the network before teaches nothing
 }
 
 func newGroupSequential(options option.GroupDNSServerOptions) *groupSequential {
@@ -41,6 +44,7 @@ func newGroupSequential(options option.GroupDNSServerOptions) *groupSequential {
 }
 
 func (s *groupSequential) reset() {
+	s.generation.Add(1)
 	s.scores.Reset()
 }
 
@@ -155,29 +159,170 @@ func (t *GroupTransport) exchangeSequential(ctx context.Context, transportManage
 		callback(nil, E.New("no DNS server of ", t.Tag(), " has a ready detour"))
 		return
 	}
-	var failed []string
-	for i, tag := range order {
-		memberContext, cancel := context.WithTimeout(ctx, t.sequential.budget(ctx, len(order)-i))
-		result := t.exchangeOne(memberContext, transportManager, tag, message)
-		cancel()
-		if result.err != nil && ctx.Err() != nil {
-			t.finishCanceled(ctx, &collector, callback)
-			return
+	generation := t.sequential.generation.Load()
+	query := sequentialQuery{group: t, transportManager: transportManager, order: order, passedOver: passedOver, message: message}
+	query.results = make(chan sequentialResult, len(order))
+	// what the query taught is scored before its answer is given when it is known by then, and
+	// once the servers still asked have ended otherwise
+	finish := func(answer func()) {
+		if query.pending() {
+			go query.learn(generation)
+		} else {
+			query.learn(generation)
 		}
-		if result.err != nil && memberContext.Err() != nil {
-			result.err = E.Cause(result.err, "waiting for ", tag)
+		answer()
+	}
+	hedge := time.NewTimer(0)
+	defer hedge.Stop()
+	for len(query.asked) < len(order) || query.running > 0 {
+		var next <-chan time.Time
+		if len(query.asked) < len(order) {
+			next = hedge.C
 		}
-		response, outcome := collector.classify(ctx, result, false)
-		switch outcome {
-		case groupAccepted:
-			t.sequential.record(tag, failed, passedOver[i])
-			callback(response, nil)
+		select {
+		case <-ctx.Done():
+			finish(func() { t.finishCanceled(ctx, &collector, callback) })
 			return
-		case groupFailed:
-			if t.detourReady(transportManager, tag) { // it may have gone down during the query
-				failed = append(failed, tag)
+		case <-next:
+			query.ask(ctx)
+			hedge.Reset(sequentialHedgeDelay)
+		case result := <-query.results:
+			query.running--
+			if result.err != nil && ctx.Err() != nil {
+				finish(func() { t.finishCanceled(ctx, &collector, callback) })
+				return
+			}
+			response, outcome := collector.classify(ctx, result.groupResult, false)
+			query.settle(result.index, outcome)
+			if outcome == groupAccepted {
+				finish(func() { callback(response, nil) })
+				return
+			}
+			if query.running == 0 {
+				hedge.Reset(0) // nothing to wait for: the next server at once
 			}
 		}
 	}
-	callback(collector.finish())
+	finish(func() { callback(collector.finish()) })
+}
+
+// sequentialHedgeDelay is how long the servers asked are waited for before the next one is asked
+// too. It is above the round trip of a slow proxy, so a server that works is seldom doubled, and
+// far below a test's time: with one server at a time a dead address took three waits of two
+// seconds (its UDP, TCP and TLS), more than the five a URL test has, so the address behind it was
+// never asked and every proxy given by name failed.
+const sequentialHedgeDelay = 500 * time.Millisecond
+
+type sequentialState uint8
+
+const (
+	sequentialAsked    sequentialState = iota
+	sequentialAnswered                 // with an answer that can be used
+	sequentialEmpty                    // without an address: says nothing
+	sequentialFailed
+)
+
+type sequentialResult struct {
+	groupResult
+	index int
+}
+
+// sequentialQuery is one query to a sequential group: the servers asked so far, each on its own
+// time, and what became of them.
+type sequentialQuery struct {
+	group            *GroupTransport
+	transportManager adapter.DNSTransportManager
+	order            []string
+	message          *mDNS.Msg
+	results          chan sequentialResult
+	asked            []sequentialState
+	cancels          []context.CancelFunc
+	running          int
+	passedOver       []bool // by server, see groupSequential.record
+}
+
+// ask asks the next server. It has its share of the time, and is not cancelled with the query: how
+// it ends is what the group learns, see learn.
+func (q *sequentialQuery) ask(ctx context.Context) {
+	index := len(q.asked)
+	tag := q.order[index]
+	memberContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), q.group.sequential.budget(ctx, len(q.order)-index))
+	q.asked = append(q.asked, sequentialAsked)
+	q.cancels = append(q.cancels, cancel)
+	q.running++
+	go func() {
+		result := q.group.exchangeOne(memberContext, q.transportManager, tag, q.message)
+		if result.err != nil && memberContext.Err() != nil {
+			result.err = E.Cause(result.err, "waiting for ", tag)
+		}
+		cancel()
+		q.results <- sequentialResult{result, index}
+	}()
+}
+
+func (q *sequentialQuery) settle(index int, outcome groupOutcome) {
+	switch outcome {
+	case groupAccepted:
+		q.asked[index] = sequentialAnswered
+	case groupFallback:
+		q.asked[index] = sequentialEmpty
+	case groupFailed:
+		q.asked[index] = sequentialFailed
+		if !q.group.detourReady(q.transportManager, q.order[index]) { // it went down during the query
+			q.asked[index] = sequentialEmpty
+		}
+	}
+}
+
+// winner is the first server, in the order asked, that answered; -1 when none has.
+func (q *sequentialQuery) winner() int {
+	return slices.Index(q.asked, sequentialAnswered)
+}
+
+// pending reports whether a server whose end decides the scores is still asked: one ahead of the
+// server that answered, or any while none has.
+func (q *sequentialQuery) pending() bool {
+	if winner := q.winner(); winner >= 0 {
+		return slices.Contains(q.asked[:winner], sequentialAsked)
+	}
+	return slices.Contains(q.asked, sequentialAsked)
+}
+
+// learn scores the query once the servers asked before the one that answered have ended too, after
+// the query itself did. One that answers after all was only slow: the server behind it gains
+// nothing over it, so the user's own server keeps its place. One that ends silent failed. A query
+// that ended first, a test out of time, teaches the group the same way.
+func (q *sequentialQuery) learn(generation uint32) {
+	winner := q.winner()
+	if winner >= 0 {
+		for _, cancel := range q.cancels[winner:] {
+			cancel() // behind it: of no more use
+		}
+	}
+	collector := groupCollector{transport: q.group}
+	for q.pending() {
+		result := <-q.results
+		_, outcome := collector.classify(q.group.ctx, result.groupResult, false)
+		if winner >= 0 && result.index > winner {
+			continue
+		}
+		q.settle(result.index, outcome)
+		if outcome == groupAccepted && winner < 0 {
+			winner = result.index
+		}
+	}
+	if winner < 0 || q.group.sequential.generation.Load() != generation {
+		return // none answered, or it was learnt on another network
+	}
+	var failed []string
+	onlySlow := q.passedOver[winner]
+	for index, state := range q.asked[:winner] {
+		switch state {
+		case sequentialFailed:
+			failed = append(failed, q.order[index])
+		case sequentialAnswered:
+			onlySlow = true
+		}
+	}
+	q.group.sequential.record(q.order[winner], failed, onlySlow)
 }
