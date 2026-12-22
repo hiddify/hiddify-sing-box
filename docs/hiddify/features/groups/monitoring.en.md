@@ -109,7 +109,11 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
   other. A failed lookup leaves the IP information as it was, and the next working test asks again.
 - When the network changes, every outbound is tested again 2 seconds after the last change.
   A test broken by the network reset runs again.
-- A test that has not returned after three times `url_test_timeout` plus 2 seconds (an outbound
+- When a cycle's test of an outbound that worked fails while a [balancer](balancer.en.md) has open
+  connections through it, it is made a second time, 1 second later, before it counts: the
+  balancer closes those connections when the test fails, and one lost ping is no reason to. The
+  outbound shows as unavailable for now meanwhile. One without open connections is not tested twice.
+- A test that has not returned after five times `url_test_timeout` plus 4 seconds (an outbound
   whose dial ignores its deadline, as one into a native library may) counts as failed, and its
   worker goes on. Otherwise a few such outbounds would hold every worker, and the cycle, for
   good, and nothing would be tested again.

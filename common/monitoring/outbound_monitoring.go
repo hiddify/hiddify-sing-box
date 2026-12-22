@@ -712,10 +712,12 @@ func (m *OutboundMonitoring) executeTask(task *testTask) {
 		state.mu.Unlock()
 		m.logger.Info("MONITORING test ", task.outboundTag, ": ", task.reason, testKind(task, known, knownFromCache))       //H
 		interim := func(history adapter.URLTestHistory, tentative bool) { m.applyInterim(task, state, history, tentative) } //H
-		networkSeq := m.networkSeq.Load()
-		if len(task.sites) > 0 { //H: a URL test that answers is not the result yet, see checkSites
+		if len(task.sites) > 0 {                                                                                            //H: a URL test that answers is not the result yet, see checkSites
 			interim = nil //H
 		} //H
+		testedAgain := false //H
+	again: //H
+		networkSeq := m.networkSeq.Load()
 		delay, err := m.tester(m.ctx, task.outboundTag, interim, task.staged, worked)
 		for err != nil && m.networkSeq.Load() != networkSeq { //H: a network reset broke the test
 			m.logger.Info("outbound ", task.outboundTag, " test broken by a network reset, testing again")
@@ -727,6 +729,13 @@ func (m *OutboundMonitoring) executeTask(task *testTask) {
 			}
 			delay, err = m.tester(m.ctx, task.outboundTag, interim, task.staged, worked)
 		}
+		if err != nil && worked && !testedAgain && m.asksAgain(task) { //H: one miss does not close its connections
+			testedAgain = true                     //H
+			if !m.missedOnce(task, err, interim) { //H: closed meanwhile
+				return //H
+			} //H
+			goto again //H
+		} //H
 		if err == nil && len(task.sites) > 0 { //H
 			delay, err = m.checkSites(task, state.outbound, delay) //H
 		} //H

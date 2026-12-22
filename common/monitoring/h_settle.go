@@ -26,9 +26,8 @@ func (m *OutboundMonitoring) handResult(task *testTask, outcome testOutcome) {
 }
 
 // testHardLimit is how long a worker waits for one test: the URL test with its own deadline (the
-// IP lookup runs apart from it, see h_exit_ipinfo.go), and one more test after a network reset. An
-// outbound whose dial ignores
-// its deadline would otherwise hold the worker, and the cycle waiting for the result, for good;
+// IP lookup runs apart from it, see h_exit_ipinfo.go), and one more test after a network reset; and
+// both once more for a regular test (h_test_again.go). An outbound whose dial ignores its deadline would otherwise hold the worker, and the cycle waiting for the result, for good;
 // a few of them, and nothing is tested again.
 func (m *OutboundMonitoring) testHardLimit(task *testTask) time.Duration {
 	test := m.urlTestTimeout
@@ -42,6 +41,9 @@ func (m *OutboundMonitoring) testHardLimit(task *testTask) time.Duration {
 	limit := 2*test + m.urlTestTimeout + 2*networkResetWait
 	if m.measures().jitter { // the jitter probe after the test has its own urlTestTimeout
 		limit += m.urlTestTimeout
+	}
+	if !task.staged { // a second test of one that carries connections, see h_test_again.go
+		limit += 2*test + testAgainWait + networkResetWait
 	}
 	return factor * limit
 }

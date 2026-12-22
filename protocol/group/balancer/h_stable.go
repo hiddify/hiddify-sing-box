@@ -83,6 +83,13 @@ func (s *Balancer) memberGroup(tag string) *interrupt.Group {
 	return s.interruptGroup
 }
 
+// CarriesConnections reports whether connections of the group are open through its member tag:
+// they are closed when it is found down, so monitoring tests it a second time first.
+func (s *Balancer) CarriesConnections(tag string) bool {
+	group, loaded := s.members[tag]
+	return loaded && group.Len() > 0
+}
+
 // update gives the strategy the new results, closes the connections of the members that
 // died since the last update, and tells monitoring when the selection moved.
 func (s *Balancer) update(history map[string]*adapter.URLTestHistory) {
