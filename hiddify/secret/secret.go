@@ -4,7 +4,9 @@
 // `HiddifyCli config pubkey`); only a build that holds the private key opens it. The private key is
 // embedded at build time from the hiddify-core CI secret HIDDIFY_PRIVATE_KEY:
 //
-//	-ldflags "-X github.com/sagernet/sing-box/hiddify/secret.privateKey=<base64url X25519 key>"
+//	-ldflags "-X github.com/sagernet/sing-box/hiddify/secret.privateKey=<key>"
+//
+// where <key> is the output of ScramblePrivateKey, or the plain base64url X25519 key.
 //
 // Users: hiddify-core's confenc (configs encrypted for the app) and the embedded Psiphon config.
 //
@@ -23,8 +25,8 @@
 // An envelope (SealEnvelope, OpenEnvelope, in envelope.go) needs both the private key and an
 // opening password.
 //
-// The private key ships inside the binary, so this keeps data out of plain sight; it does not stop
-// someone who extracts the key from the binary.
+// The private key ships inside the binary, scrambled (scramble.go), so this keeps data out of plain
+// sight; it does not stop someone who extracts the key from the binary.
 package secret
 
 import (
@@ -122,6 +124,9 @@ func appPrivateKey() (*ecdh.PrivateKey, error) {
 	}
 	raw, err := DecodeB64(privateKey)
 	if err != nil {
+		return nil, err
+	}
+	if raw, err = unscramble(raw); err != nil {
 		return nil, err
 	}
 	return ecdh.X25519().NewPrivateKey(raw)
