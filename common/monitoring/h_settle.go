@@ -66,6 +66,9 @@ func (m *OutboundMonitoring) settle(task *testTask, state *outboundState, histor
 		cycleID:     task.cycleID,
 		priority:    task.priority,
 	}
+	if err != nil {
+		state.answeredConn.Store(false)
+	}
 	m.applyResult(outcome)
 	m.keepTopNoted(task.outboundTag)
 	if task.priority { // asked for, so wanted now: past the debounce, as a selection is

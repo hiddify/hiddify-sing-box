@@ -184,7 +184,6 @@ func requireClosed(t *testing.T, conn net.Conn, msg string) {
 // not cut because another server got faster.
 func TestH_BalancerInterruptsOnlyDeadMember(t *testing.T) {
 	f := newStable(t, option.BalancerOutboundOptions{Strategy: StrategyLowestDelay, InterruptExistConnections: true})
-	f.lb.settled.Store(true)
 	f.lb.update(map[string]*adapter.URLTestHistory{"a": his(30), "b": his(100)})
 	require.Equal(t, "a", f.lb.Now())
 	onA := f.dial(t)
@@ -205,7 +204,6 @@ func TestH_BalancerInterruptsOnlyDeadMember(t *testing.T) {
 
 	// without interrupt_exist_connections, the inbound connections of a dead member stay
 	f = newStable(t, option.BalancerOutboundOptions{Strategy: StrategyLowestDelay})
-	f.lb.settled.Store(true)
 	f.lb.update(map[string]*adapter.URLTestHistory{"a": his(30), "b": his(100)})
 	onA = f.dial(t)
 	f.lb.update(map[string]*adapter.URLTestHistory{"a": timeout(), "b": his(100)})
@@ -226,43 +224,24 @@ func TestH_BalancerKeepsConnectionsThroughATentativeMiss(t *testing.T) {
 	miss.Tentative = true
 	f.lb.update(map[string]*adapter.URLTestHistory{"a": miss, "b": cached(300)})
 	requireOpen(t, onA, "a tentative miss does not close the member's connections")
-	f.lb.settle(map[string]*adapter.URLTestHistory{"a": miss, "b": his(250)})
-	requireOpen(t, onA, "nor does the settle while the member's test still runs")
 
 	f.lb.update(map[string]*adapter.URLTestHistory{"a": timeout(), "b": his(250)})
 	requireClosed(t, onA, "the test ending failed closes them")
 }
 
-// The first tests after start may move the selection several times; the connections made
-// before them are moved once, when the settle window ends, and never again for speed.
-func TestH_BalancerSettlesOnce(t *testing.T) {
-	f := newStable(t, option.BalancerOutboundOptions{Strategy: StrategyLowestDelay, InterruptExistConnections: true})
-	require.Equal(t, "a", f.lb.Now())
-	early := f.dial(t)
-
-	f.lb.update(map[string]*adapter.URLTestHistory{"a": his(200), "b": his(20)})
-	require.Equal(t, "b", f.lb.Now())
-	requireOpen(t, early, "no interrupt before the settle window ends")
-	onB := f.dial(t)
-
-	f.lb.settle(map[string]*adapter.URLTestHistory{"a": his(200), "b": his(20)})
-	requireClosed(t, early, "the settle moves the connections of the members that are not selected")
-	requireOpen(t, onB, "the connections of the selected member stay")
-	require.True(t, f.lb.settled.Load())
-
-	f.lb.update(map[string]*adapter.URLTestHistory{"a": his(10), "b": his(200)})
-	require.Equal(t, "a", f.lb.Now())
-	requireOpen(t, onB, "after the settle, a faster member never closes connections")
-
-	// nothing is closed when no member has a fresh result yet
-	f = newStable(t, option.BalancerOutboundOptions{Strategy: StrategyRoundRobin, InterruptExistConnections: true})
-	early = f.dial(t)
-	f.lb.settle(map[string]*adapter.URLTestHistory{"a": cached(100), "b": cached(5000)})
-	requireOpen(t, early, "no result of this run, nothing to settle on")
-	require.False(t, f.lb.settled.Load())
-	slow := map[string]*adapter.URLTestHistory{"a": his(100), "b": his(5000)}
-	f.lb.update(slow)
-	f.lb.settle(slow)
-	require.True(t, f.lb.settled.Load())
-	requireClosed(t, early, "a member outside the acceptable delay is left at the settle")
+// The first tests after start move the selection off the provisional first choice; the connections
+// opened on it stay for as long as it works, whatever the strategy uses since. They were closed once,
+// 30 seconds after start. One that failed only in the previous run is not dead either.
+func TestH_BalancerNeverClosesForSpeed(t *testing.T) {
+	for _, strategy := range []string{StrategyLowestDelay, StrategyRoundRobin} {
+		f := newStable(t, option.BalancerOutboundOptions{Strategy: strategy, InterruptExistConnections: true})
+		early := f.dial(t)
+		f.lb.update(map[string]*adapter.URLTestHistory{"a": {Delay: monitoring.TimeoutDelay, IsFromCache: true}, "b": his(20)})
+		requireOpen(t, early, "a failure of the previous run closes nothing")
+		f.lb.update(map[string]*adapter.URLTestHistory{"a": his(5000), "b": his(20)})
+		require.Equal(t, "b", f.lb.Now())
+		requireOpen(t, early, "slow, and no longer used, but it works")
+		f.lb.update(map[string]*adapter.URLTestHistory{"a": timeout(), "b": his(20)})
+		requireClosed(t, early, "its test failed")
+	}
 }

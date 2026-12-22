@@ -153,22 +153,6 @@ func TestH_BalancerScoredJitterAndTransfer(t *testing.T) {
 	require.EqualValues(t, 260, result["fails"].Delay)
 }
 
-// The settle keeps the connections of the members the strategy uses, by the score it ranks them
-// by. It read the delays as measured: the member that failed the transfer check, the fastest by
-// its ping, was then the only one in use, and the connections of the member the strategy had
-// moved to were closed.
-func TestH_BalancerSettleByScore(t *testing.T) {
-	yes, no := true, false
-	f := newStable(t, option.BalancerOutboundOptions{Strategy: StrategyRoundRobin, InterruptExistConnections: true})
-	history := map[string]*adapter.URLTestHistory{"a": hisTransfer(10, &no), "b": hisTransfer(500, &yes)}
-	f.lb.update(history)
-	first, second := f.dial(t), f.dial(t) // round robin: one through each member
-	f.lb.settle(history)
-	require.True(t, f.lb.settled.Load())
-	requireOpen(t, first, "both members are within the acceptable delay by their score")
-	requireOpen(t, second, "both members are within the acceptable delay by their score")
-}
-
 // With transfer_weight a member counts as its delay plus the time its transfer check took
 // (hiddify-app #2939): the member with the lowest ping that moves the check's sizes slowly no
 // longer wins over a faster carrier. A member with no time counts as the slowest measured one;

@@ -6,13 +6,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/interrupt"
 	"github.com/sagernet/sing-box/common/monitoring"
-	N "github.com/sagernet/sing/common/network"
 )
-
-// settleWindow is how long after start the first tests may move the selection before the
-// connections opened on the provisional choice (the cache, or the first member) are moved
-// once. After that, a faster member only takes new connections.
-const settleWindow = 30 * time.Second
 
 // defaultTolerance is the lowest-delay tolerance when the option is unset, as in the URL test
 // group: a member must be faster by more than this many milliseconds to take the selection.
@@ -67,11 +61,12 @@ func Rank(his *adapter.URLTestHistory) uint16 {
 }
 
 // memberDead says whether a member's last test failed. A member that has no result yet is
-// not dead: its connections may be fine, and it is tested soon. Nor is one whose test missed only
+// not dead: its connections may be fine, and it is tested soon; nor one that failed in the
+// previous run only. Nor is one whose test missed only
 // its first mark (Tentative): an attempt may still answer, and on a slow network it does, so its
 // connections are closed only when the test ends failed (hiddify-app #2637).
 func memberDead(his *adapter.URLTestHistory) bool {
-	return his != nil && his.Delay >= monitoring.TimeoutDelay && !his.Tentative
+	return his != nil && his.Delay >= monitoring.TimeoutDelay && !his.Tentative && !his.IsFromCache
 }
 
 // memberGroup is the interrupt group of the member's connections, so a member that dies closes
@@ -90,8 +85,24 @@ func (s *Balancer) CarriesConnections(tag string) bool {
 	return loaded && group.Len() > 0
 }
 
+// anyWorks reports whether a member has a result of this run that worked.
+func anyWorks(history map[string]*adapter.URLTestHistory) bool {
+	for _, his := range history {
+		if his != nil && !his.IsFromCache && his.Delay > 0 && his.Delay < monitoring.TimeoutDelay {
+			return true
+		}
+	}
+	return false
+}
+
 // update gives the strategy the new results, closes the connections of the members that
 // died since the last update, and tells monitoring when the selection moved.
+//
+// A member's connections are closed only when the member does not work, never because another one
+// is better. Until v6.1.1 they were also closed once, 30 seconds after start, on every member that
+// the first tests had left: the downloads and calls started in the first seconds were cut on
+// servers that carried them well. What that was for, connections left on a first choice (of the
+// cache, or the first member) that is dead, is found by its test (see monitoring/h_carrying.go).
 func (s *Balancer) update(history map[string]*adapter.URLTestHistory) {
 	history = scored(history, s.options.JitterWeight, s.options.TransferWeight) // jitter and transfer check, see h_score.go
 	changed := false
@@ -103,8 +114,18 @@ func (s *Balancer) update(history map[string]*adapter.URLTestHistory) {
 	if !holdsDuringCycle(cycleRunning, cycleStart, s.strategyFn, history) { // see h_cycle_hold.go
 		changed = s.strategyFn.UpdateOutboundsInfo(history)
 	}
+	works := anyWorks(history)
 	for tag, group := range s.members {
-		dead := memberDead(history[tag])
+		his := history[tag]
+		if s.monitor != nil && group.Len() > 0 {
+			if his == nil { // at rest, but its connections go on: its result still counts
+				his = s.monitor.MemberResult(s.Tag(), tag)
+			}
+			if works && (his == nil || his.IsFromCache || his.Delay == 0) {
+				s.monitor.TestCarrying(tag) // another works; whether this one does is not known
+			}
+		}
+		dead := memberDead(his)
 		if dead && !s.dead[tag] {
 			s.logger.Info("member ", tag, " is down, closing its connections")
 			group.Interrupt(s.interruptExternalConnections)
@@ -125,61 +146,6 @@ func (s *Balancer) update(history map[string]*adapter.URLTestHistory) {
 // few seconds. Their connections move to the next member anyway.
 func signalsSelection(strategy string) bool {
 	return strategy == StrategyLowestDelay
-}
-
-// settle moves, once, the connections of the members the first tests left out: it closes the
-// connections of every member the strategy no longer uses. It waits until some member has a
-// result of this run; until then there is nothing better to move to.
-func (s *Balancer) settle(history map[string]*adapter.URLTestHistory) {
-	if s.settled.Load() {
-		return
-	}
-	history = scored(history, s.options.JitterWeight, s.options.TransferWeight) // as update ranks them: the members in use are the strategy's
-	keep := s.usedMembers(history)
-	if keep == nil {
-		return
-	}
-	s.settled.Store(true)
-	for tag, group := range s.members {
-		if his := history[tag]; his != nil && his.Tentative {
-			continue // its test still runs: update closes its connections if it ends failed
-		}
-		if !keep[tag] {
-			group.Interrupt(s.interruptExternalConnections)
-		}
-	}
-}
-
-// usedMembers names the members the strategy uses now: the selected one for lowest-delay,
-// the members within the acceptable delay otherwise. It is nil while no member has a result
-// of this run.
-func (s *Balancer) usedMembers(history map[string]*adapter.URLTestHistory) map[string]bool {
-	fresh := false
-	for _, his := range history {
-		if his != nil && !his.IsFromCache && his.Delay > 0 && his.Delay < monitoring.TimeoutDelay {
-			fresh = true
-			break
-		}
-	}
-	if !fresh {
-		return nil
-	}
-	used := make(map[string]bool, len(s.members))
-	if lowest, isLowest := s.strategyFn.(*LowestDelay); isLowest {
-		for _, network := range []string{N.NetworkTCP, N.NetworkUDP} {
-			if selected := lowest.Select(adapter.InboundContext{}, network, false); selected != nil {
-				used[selected.Tag()] = true
-			}
-		}
-		return used
-	}
-	sorted := sortOutboundsByDelay(convertOutbounds(s.availbleOutbounds), history)
-	for network, index := range getAcceptableIndex(sorted, history, acceptableRatio(s.options)) {
-		for _, member := range sorted[network][:index+1] {
-			used[member.Tag()] = true
-		}
-	}
-	return used
 }
 
 // SendsThroughOne reports whether the group sends every connection through one member at a time:

@@ -10,34 +10,18 @@ import (
 // a few packets, may answer a moment later.
 const testAgainWait = time.Second
 
-// connectionCarrier is a group that closes the connections it opened through a member when the
-// member's test fails: a balancer.
-type connectionCarrier interface {
-	CarriesConnections(tag string) bool
-}
-
-// asksAgain reports whether a failed test of an outbound that worked is made a second time before
-// it counts: a cycle's test of an outbound that carries a group's connections, which the group
-// closes when the test fails. One ping of url_test_timeout decided until then, so a few lost
-// packets cut every download and call through a server that was carrying them. One that carries
-// nothing has nothing to lose, and a second test of each would double a cycle of timeouts. A test
-// that was asked for has its own longer time (stagedURLTest), and a failure check comes after
-// failures that were seen already.
-func (m *OutboundMonitoring) asksAgain(task *testTask) bool {
-	if task.staged || len(task.sites) > 0 {
+// asksAgain reports whether a failed test is made a second time before it counts: a regular test of
+// an outbound that worked, by its last test or by a connection through it that was answered, and
+// that carries a group's connections, which the group closes when the test fails. One ping of
+// url_test_timeout decided until then, so a few lost packets cut every download and call through a
+// server that was carrying them. One that carries nothing has nothing to lose, and a second test of
+// each would double a cycle of timeouts. A test that was asked for has its own longer time
+// (stagedURLTest), and a failure check comes after failures that were seen already.
+func (m *OutboundMonitoring) asksAgain(task *testTask, state *outboundState, worked bool) bool {
+	if task.staged || len(task.sites) > 0 || !worked && !state.answeredConn.Load() {
 		return false
 	}
-	reg := m.reg()
-	for tag := range reg.groups {
-		state, loaded := reg.outbounds[tag]
-		if !loaded {
-			continue
-		}
-		if carrier, isCarrier := state.outbound.(connectionCarrier); isCarrier && carrier.CarriesConnections(task.outboundTag) {
-			return true
-		}
-	}
-	return false
+	return m.carriesConnections(task.outboundTag)
 }
 
 // missedOnce shows the outbound as unavailable for now, as a staged test's early miss: the groups

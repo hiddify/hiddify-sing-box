@@ -41,17 +41,17 @@ connection is not retried on another member.
 
 Every connection is tracked under the member it went through. A member that becomes faster
 only takes the new connections: nothing is closed for speed, so a call or a download through
-a working server goes on. Connections are closed in two cases only:
+a working server goes on, also one opened right after start on the provisional first choice. The
+connections of a member are closed in one case only: the member itself does not work, by the result
+of a test of this run. Those of the other members stay.
 
-- A member whose test fails has its connections closed; those of the other members stay.
-- Once after start: the first tests may move the selection several times while the
-  connections opened on the provisional choice are still on it. 30 seconds after start, when
-  some member has a result of this run, the connections of the members the group no longer
-  uses (not selected for `lowest-delay`, outside the acceptable delay otherwise) are closed
-  once. Until a result of this run exists, this waits for the next update.
+A member that carries connections is therefore tested for as long as it does, also when the group
+no longer chooses it, or [keep top](keep-top.en.md) put it to rest: in every cycle, and at once when
+another member works and this one has no result of this run. One missed test of a member that worked
+is made a second time before it counts (see [monitoring](monitoring.en.md)).
 
 `interrupt_exist_connections` says whether the connections that came in from inbounds are
-closed too in these cases; connections opened inside sing-box always are.
+closed too in this case; connections opened inside sing-box always are.
 
 ### During a test cycle
 

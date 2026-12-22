@@ -71,7 +71,8 @@ It does not. It only decides which outbounds exist and which are used.
 
 - It manages the lazy outbounds and endpoints, and only them. The ones it does not use **rest**: the cycles do
   not test them and no balancer sees their results, so nothing dials through them and they are
-  never created. The app still sees them, with their last ping.
+  never created. One that still carries connections is tested until they end, and they are closed if
+  it fails. The app still sees them, with their last ping.
 - It finds the fastest a few at a time, a stage: the best `count` found so far plus the next
   `batch` still to test. As each ping comes in, the one that does not answer, or is too slow for
   the top, goes back to rest, and the next one takes its place in the batch, so a proxy that

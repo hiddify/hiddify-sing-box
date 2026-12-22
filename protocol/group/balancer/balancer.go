@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/netip"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -59,7 +58,6 @@ type Balancer struct {
 	interruptGroup    *interrupt.Group
 	members           map[string]*interrupt.Group // the connections of each member
 	dead              map[string]bool             // the members whose last test failed
-	settled           atomic.Bool                 // the connections of the first choice were moved
 }
 
 func NewLoadBalance(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.BalancerOutboundOptions) (adapter.Outbound, error) {
@@ -158,9 +156,6 @@ func (s *Balancer) worker() {
 		return
 	}
 	defer s.monitor.UnsubscribeGroup(s.Tag(), observer)
-	settle := time.NewTimer(settleWindow)
-	defer settle.Stop()
-	settling := false
 
 	for {
 		select {
@@ -169,19 +164,11 @@ func (s *Balancer) worker() {
 
 		case <-s.ctx.Done():
 			return
-		case <-settle.C:
-			settling = true
-			s.settle(s.monitor.OutboundsHistory(s.Tag()))
 		case _, ok := <-observer:
 			if !ok {
 				return
 			}
-			outbounds := s.monitor.OutboundsHistory(s.Tag())
-			s.update(outbounds)
-			if settling {
-				s.settle(outbounds)
-			}
-
+			s.update(s.monitor.OutboundsHistory(s.Tag()))
 		}
 	}
 }

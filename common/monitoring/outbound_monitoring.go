@@ -731,7 +731,7 @@ func (m *OutboundMonitoring) executeTask(task *testTask) {
 			}
 			delay, err = m.tester(m.ctx, task.outboundTag, interim, task.staged, worked)
 		}
-		if err != nil && worked && !testedAgain && m.asksAgain(task) { //H: one miss does not close its connections
+		if err != nil && !testedAgain && m.asksAgain(task, state, worked) { //H: one miss does not close its connections
 			testedAgain = true                     //H
 			if !m.missedOnce(task, err, interim) { //H: closed meanwhile
 				return //H
@@ -1033,7 +1033,7 @@ func (m *OutboundMonitoring) collectCycleTargets() []string {
 		if _, ok := registry.groups[tag]; ok { //H
 			continue
 		}
-		if m.parked(tag, state) { //H: tested when it is taken out of rest
+		if m.parked(tag, state) && !m.carriesConnections(tag) { //H: tested when it is taken out of rest; one that still carries connections in every cycle, see h_carrying.go
 			continue //H
 		} //H
 		state.mu.Lock()
@@ -1295,6 +1295,7 @@ type outboundState struct {
 	testDone       chan struct{} // H: closed when the running test is over, see joinRunningTest
 	enqueuedCycle  uint64
 	from_cache     bool
+	answeredConn   atomic.Bool // H: a connection through it was answered since it last failed a test
 	// H: history is a staged test's early miss, not a result; confirmed is the last result
 	tentative bool
 	confirmed adapter.URLTestHistory

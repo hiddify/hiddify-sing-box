@@ -90,6 +90,11 @@ type dialFailures struct {
 // destination if that answered before, through any outbound, and the failures of check.failures
 // different destinations within check.window mark the outbound failed (markFailing).
 func (m *OutboundMonitoring) ObserveDial(outboundTag string, destination string, err error) {
+	if err == nil {
+		if state := m.getState(outboundTag); state != nil && !state.answeredConn.Load() {
+			state.answeredConn.Store(true) // see asksAgain
+		}
+	}
 	check := m.failureCheck.Load()
 	if check == nil || outboundTag == "" {
 		return
