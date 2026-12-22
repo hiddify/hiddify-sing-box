@@ -1,6 +1,7 @@
 package masque
 
 import (
+	"context"
 	"io"
 	"net"
 	"net/http"
@@ -49,21 +50,33 @@ type http2Transport struct {
 }
 
 func (t *http2Transport) RoundTrip(request *http.Request) (*http.Response, error) {
-	response, err := t.RoundTripper.RoundTrip(request)
+	// The request is the tunnel, and lives until it is closed; its context is the connect's, and
+	// ends with it. It cancels the request only until the answer is here.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(request.Context()))
+	stop := context.AfterFunc(request.Context(), cancel)
+	response, err := t.RoundTripper.RoundTrip(request.WithContext(ctx))
+	if !stop() && err == nil { // the connect ended as the answer came
+		t.conns.close()
+		_ = response.Body.Close()
+		err = context.Cause(request.Context())
+	}
 	if err != nil {
+		cancel()
 		t.conns.close()
 		return nil, err
 	}
-	response.Body = &http2Body{ReadCloser: response.Body, conns: t.conns}
+	response.Body = &http2Body{ReadCloser: response.Body, conns: t.conns, cancel: cancel}
 	return response, nil
 }
 
 type http2Body struct {
 	io.ReadCloser
-	conns *http2Conns
+	conns  *http2Conns
+	cancel context.CancelFunc
 }
 
 func (b *http2Body) Close() error {
 	b.conns.close()
+	b.cancel()
 	return b.ReadCloser.Close()
 }

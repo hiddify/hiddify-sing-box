@@ -4,6 +4,7 @@ package masque
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -126,6 +127,35 @@ func TestH_HTTP2CloseWhileWriteIsStuck(t *testing.T) {
 	case <-dialer.conns[0].closed:
 	case <-time.After(time.Second):
 		t.Fatal("the TCP connection was left open")
+	}
+}
+
+// The context of a connect ends when the connect does (connectAuto cancels it once a leg won):
+// the tunnel it made goes on.
+func TestH_HTTP2OutlivesConnectContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	_, _, ipConn, _, err := ConnectTunnel(ctx, N.SystemDialer, hClientTLS(t), DefaultQuicConfig(0, 0), DefaultConnectURI, hEchoH2Server(t), true)
+	require.NoError(t, err)
+	defer ipConn.Close()
+	cancel()
+	time.Sleep(50 * time.Millisecond)
+	packet := hIPv4Packet()
+	received := make(chan error, 1)
+	go func() {
+		buffer := make([]byte, 2048)
+		n, readErr := ipConn.ReadPacket(buffer, true)
+		if readErr == nil && n != len(packet) {
+			readErr = io.ErrShortBuffer
+		}
+		received <- readErr
+	}()
+	_, err = ipConn.WritePacket(packet)
+	require.NoError(t, err)
+	select {
+	case err = <-received:
+		require.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("no packet came back")
 	}
 }
 
