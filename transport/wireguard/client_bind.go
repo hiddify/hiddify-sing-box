@@ -73,9 +73,12 @@ func (c *ClientBind) Open(port uint16) (fns []conn.ReceiveFunc, actualPort uint1
 	if c.aborted {              //H
 		return nil, 0, net.ErrClosed //H
 	} //H
+	// H: a bind whose context ended cannot be opened again. Checked before done: a bind that is
+	// not open has both closed, and a select over the two takes either.
+	if err = c.ctx.Err(); err != nil { //H
+		return nil, 0, err //H
+	} //H
 	select {
-	case <-c.ctx.Done(): // H: a bind whose context ended cannot be opened again
-		return nil, 0, c.ctx.Err()
 	case <-c.done:
 		c.done = make(chan struct{})
 	default:
