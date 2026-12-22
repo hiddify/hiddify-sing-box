@@ -75,7 +75,8 @@ It does not. It only decides which outbounds exist and which are used.
 - It finds the fastest a few at a time, a stage: the best `count` found so far plus the next
   `batch` still to test. As each ping comes in, the one that does not answer, or is too slow for
   the top, goes back to rest, and the next one takes its place in the batch, so a proxy that
-  takes its whole timeout does not hold the others.
+  takes its whole timeout does not hold the others. While none has answered yet, one silent for
+  1.5 s gives its place to the next too and stays under test, up to three times `batch` at once.
 - The order is the order of the monitoring's cycles: by last ping, fastest first, the ones never
   tested in every other place, the ones that failed last. Of the failed, the ones that answered
   at some time come first. The pings of the last run are in the cache file, so the next run

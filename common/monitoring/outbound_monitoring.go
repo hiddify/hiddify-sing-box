@@ -107,6 +107,7 @@ type OutboundMonitoring struct {
 	mainTicker *time.Ticker
 
 	normalQueue chan *testTask
+	silentTests chan struct{} //H: the open tests that no worker waits for, see h_silent.go
 
 	// H: outbounds and groups, replaced as a whole when outbounds are hot reloaded
 	registry     atomic.Pointer[monitoringRegistry]
@@ -349,7 +350,8 @@ func NewOutboundMonitoring(ctx context.Context, logger log.ContextLogger, option
 		onDemand:       onDemand, //H
 
 		normalQueue: make(chan *testTask, 10000),
-		ipLookups:   make(chan struct{}, ipLookupSlots), //H: see h_exit_ipinfo.go
+		silentTests: make(chan struct{}, (silentFactor-1)*options.Workers), //H
+		ipLookups:   make(chan struct{}, ipLookupSlots),                    //H: see h_exit_ipinfo.go
 	}
 	m.registry.Store(newMonitoringRegistry())
 	m.storeSchedule(options)                                     //H: interval, idle timeout, jitter
@@ -643,7 +645,7 @@ func (m *OutboundMonitoring) workerLoop() {
 		case <-m.ctx.Done():
 			return
 		case task := <-m.normalQueue:
-			m.executeTask(task)
+			m.executeSearching(task) //H
 		}
 	}
 }

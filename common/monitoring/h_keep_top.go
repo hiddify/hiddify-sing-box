@@ -69,6 +69,7 @@ type keepTopState struct {
 	hold    time.Time            // with round above 0: the next stage waits until then, or an answer
 	loaded  []string             // the outbounds in use: the others rest
 	batch   []string             // the ones of loaded the stage tests
+	window  int                  // how many the stage may test: batch, and more while none answers (h_silent.go)
 	batchAt map[string]time.Time // when each of batch came into it
 	timer   *time.Timer          // the deadline of a test of the batch, the end of the hold, or recheckAt
 	// After the pick, while fewer are kept than may be and others rest (h_keep_top_refill.go):
@@ -457,6 +458,9 @@ func (m *OutboundMonitoring) keepTopStageOverLocked(now time.Time) bool {
 		}
 		return nil
 	}
+	if window, _ := m.keepTopWindowLocked(k.keepTopBatch(), now); window > k.window {
+		return true // silent ones do not hold the next
+	}
 	wait := keepTopStageWait(len(k.batch))
 	moved, late := len(k.batch) == 0, 0
 	for _, tag := range k.batch {
@@ -512,6 +516,11 @@ func (m *OutboundMonitoring) keepTopArmLocked() {
 					at = deadline
 				}
 			}
+		}
+		if window, next := m.keepTopWindowLocked(k.keepTopBatch(), time.Now()); window > k.window {
+			at = time.Now()
+		} else if !next.IsZero() && (at.IsZero() || next.Before(at)) {
+			at = next
 		}
 		if at.IsZero() && k.round > 0 {
 			at = k.hold
@@ -800,8 +809,21 @@ func (m *OutboundMonitoring) keepTopStepLocked(order topOrder) {
 	if k.refreshing {
 		input.retry = keepTopRefresh(options)
 	}
-	if input.batch == 0 {
-		input.batch = keepTopBatchDefault
+	input.batch = k.keepTopBatch()
+	k.window = input.batch
+	if len(loading) > 0 && input.batch > 0 {
+		// more while the ones under test are silent; and what is under test stays, also once one
+		// answered and the window is batch again
+		k.picking, k.batch = true, loading
+		k.window, _ = m.keepTopWindowLocked(input.batch, now)
+		k.picking, k.batch = false, nil
+		testing := 0
+		for _, tag := range loading {
+			if ping := k.pings[tag]; ping == nil || ping.pick != k.pick {
+				testing++
+			}
+		}
+		input.batch = max(k.window, testing)
 	}
 	plan := planKeepTop(input)
 	again := ""

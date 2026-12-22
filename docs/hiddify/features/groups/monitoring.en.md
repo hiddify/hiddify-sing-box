@@ -54,6 +54,9 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
   every other place among the ones that answered (10 ms, new, 12 ms, new, ...), and the ones
   that failed, in this run or the last one, come last. So the first cycle tests last run's fastest member first, and a group on that member confirms it before the others arrive,
   and a large subscription's new members are not left until after a cycle of timeouts.
+- While no outbound works, a test that has been silent for 1.5 s keeps running to its deadline but no
+  longer holds its worker: the next one starts beside it, up to three times `workers` tests at once.
+  So servers that answer nothing, at the front of a long list, do not delay the first that works.
 - When no connection has gone through sing-box for `idle_timeout`, testing stops. The next
   connection starts it again.
 - An outbound that is not ready yet, for example Psiphon still connecting, or whose detour has no
