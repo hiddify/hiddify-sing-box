@@ -676,8 +676,10 @@ func (r *NetworkManager) updateInterface(ctx context.Context, defaultInterface *
 	r.interfaceUpdateAccess.Unlock()
 	if resetNetwork {
 		r.ResetNetwork(ctx)
+		// H: only for a change: the start comes here too, for the state it begins with, and every
+		// outbound was then tested a second time two seconds into the first round
+		r.networkChanged()
 	}
-	r.networkChanged()
 }
 
 func (r *NetworkManager) notifyWindowsPowerEvent(event int) {
