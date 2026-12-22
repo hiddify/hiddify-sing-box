@@ -14,7 +14,10 @@ import (
 // each kind, and drop the oldest past maxReportsSize.
 const (
 	maxReports     = 32
-	maxReportsSize = 64 << 20
+	maxReportsSize = 10 << 20
+	// A crash prints its cause first and every goroutine after it, which a leak makes tens of
+	// megabytes: its beginning is kept.
+	maxCrashLogSize = 2 << 20
 )
 
 const crashReportsDirectoryName = "crash_reports"

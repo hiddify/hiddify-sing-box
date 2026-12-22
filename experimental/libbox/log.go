@@ -41,6 +41,7 @@ func archiveCrashReport(path string, crashReportsDir string) {
 	}
 	initReportDir(destPath)
 
+	content = content[:min(len(content), maxCrashLogSize)] //H
 	writeReportFile(destPath, "go.log", content)
 	metadata := crashReportMetadata{
 		reportMetadata: baseReportMetadata(),

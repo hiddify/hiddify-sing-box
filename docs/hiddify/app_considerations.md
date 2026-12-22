@@ -223,6 +223,8 @@ do about it. Items marked **Required** break or misbehave until they are handled
   file and keeps the earlier ones zipped beside it, `box-<UTC time>.zip`, all together under that
   size. Without it the file grows without end, as upstream: hiddify-core sets it, and reads the zips
   for a diagnostics report. See [Log rotation](features/log-rotation.en.md).
+- **Crash reports take less.** A crash's `go.log` is kept up to 2 MB, from its beginning (the cause
+  comes first, then every goroutine), and each kind of report up to 10 MB in all, not 64.
 - **The monitoring's interval, idle timeout and jitter measuring are hot reloaded.** A config
   that changes `experimental.monitoring.interval`, `idle_timeout` or `measure_jitter` hot reloads
   (`HotReloadResult.MonitoringSchedule`), set on the running monitoring

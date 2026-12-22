@@ -55,3 +55,19 @@ func TestH_CrashReportsArePruned(t *testing.T) {
 	// the oldest went first
 	require.Equal(t, start.Add(9*time.Hour).Format("2006-01-02T15-04-05"), reports[0].Name())
 }
+
+// With every goroutine of a leak a crash log is tens of megabytes; the cause is at its beginning.
+func TestH_CrashReportKeepsTheBeginning(t *testing.T) {
+	hReportPaths(t)
+	crashLog := filepath.Join(sWorkingPath, "CrashReport-test.log")
+	content := append([]byte("panic: the cause\n"), make([]byte, 3*maxCrashLogSize)...)
+	require.NoError(t, os.WriteFile(crashLog, content, 0o600))
+	reportsDir := filepath.Join(sWorkingPath, "crash_reports")
+	archiveCrashReport(crashLog, reportsDir)
+	reports, err := os.ReadDir(reportsDir)
+	require.NoError(t, err)
+	require.Len(t, reports, 1)
+	archived, err := os.ReadFile(filepath.Join(reportsDir, reports[0].Name(), "go.log"))
+	require.NoError(t, err)
+	require.Equal(t, content[:maxCrashLogSize], archived)
+}
