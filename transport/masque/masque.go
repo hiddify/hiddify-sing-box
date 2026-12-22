@@ -131,11 +131,15 @@ func newHTTP2Client(dialer N.Dialer, baseTLSConfig aTLS.Config, endpoint *net.TC
 	}
 	tlsConfig := baseTLSConfig.Clone()
 	tlsConfig.SetNextProtos([]string{"h2"})
+	conns := &http2Conns{}                                                          //H: closed with the tunnel (h_http2_conn.go)
 	dialTLS := func(ctx context.Context, tlsConfig aTLS.Config) (net.Conn, error) { //H: the config to dial with
 		conn, err := dialer.DialContext(ctx, "tcp", M.SocksaddrFrom(endpoint.AddrPort().Addr().Unmap(), endpoint.AddrPort().Port())) //H: plain IPv4 through a detour too, as for HTTP/3
 		if err != nil {
 			return nil, err
 		}
+		if err = conns.add(conn); err != nil { //H
+			return nil, err //H
+		} //H
 		tlsConn, err := tlsConfig.Client(conn)
 		if err != nil {
 			_ = conn.Close()
@@ -148,7 +152,7 @@ func newHTTP2Client(dialer N.Dialer, baseTLSConfig aTLS.Config, endpoint *net.TC
 		return tlsConn, nil
 	}
 	return &http.Client{
-		Transport: &http2.Transport{
+		Transport: &http2Transport{conns: conns, RoundTripper: &http2.Transport{ //H
 			DialTLSContext: func(ctx context.Context, network, _ string, _ *tls.Config) (net.Conn, error) {
 				conn, err := dialTLS(ctx, tlsConfig)
 				var rejection *tls.ECHRejectionError
@@ -159,6 +163,6 @@ func newHTTP2Client(dialer N.Dialer, baseTLSConfig aTLS.Config, endpoint *net.TC
 				}
 				return conn, err
 			},
-		},
+		}},
 	}, nil
 }
