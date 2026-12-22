@@ -13,6 +13,7 @@ import (
 	connectip "github.com/Diniboy1123/connect-ip-go"
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/quic-go/http3"
+	"github.com/sagernet/sing-box/hiddify/h2frame" //H
 	"github.com/sagernet/sing/common/bufio"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -163,9 +164,12 @@ func newHTTP2Client(dialer N.Dialer, baseTLSConfig aTLS.Config, endpoint *net.TC
 				if errors.As(err, &rejection) {
 					// The peer does not accept the offered ECH config (WARP does not). Drop it and
 					// retry once rather than failing the tunnel, with a copy: dials run at once. //H
-					return dialTLS(ctx, withoutECH(tlsConfig))
+					conn, err = dialTLS(ctx, withoutECH(tlsConfig)) //H
 				}
-				return conn, err
+				if err != nil { //H
+					return nil, err //H
+				} //H
+				return h2frame.NewConn(conn), nil //H: the tunnel held an upload buffer of up to 512 KB
 			},
 		}},
 	}, nil

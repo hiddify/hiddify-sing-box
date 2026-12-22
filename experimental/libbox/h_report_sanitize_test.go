@@ -44,3 +44,24 @@ func TestH_SanitizeReportHidesDomains(t *testing.T) {
 		require.Equal(t, expected, string(sanitizeReportText([]byte(input))), input)
 	}
 }
+
+// A key in JSON kept as a JSON string has its quotes escaped, and went out as it was: reports
+// with the WARP configs of the settings showed their private keys (hiddify-app #3023).
+func TestH_SanitizeReportHidesKeys(t *testing.T) {
+	const key = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWY="
+	for input, expected := range map[string]string{
+		`"warp": "{\"private-key\":\"` + key + `\",\"mtu\":1280,\"client-id\":\"Ab1c\"}"`: `"warp": "{\"private-key\":\"<redacted>\",\"mtu\":1280,\"client-id\":\"<redacted>\"}"`,
+		`{\\\"private_key\\\": \\\"ab\\/cd\\\", \\\"mtu\\\": 1}`:                          `{\\\"private_key\\\": \\\"<redacted>\\\", \\\"mtu\\\": 1}`,
+		`"access_token": "abc", "app_proxy_secret":"x"`:                                   `"access_token": "<redacted>", "app_proxy_secret":"<redacted>"`,
+		`pre_shared_key=abc`:      `pre_shared_key=<redacted>`,
+		`password=a\b; next`:      `password=<redacted>; next`,
+		`"token": "abc"`:          `"token": "<redacted>"`,
+		`peer ` + key + ` failed`: `peer <key> failed`,
+		`a: ["` + key + `"]`:      `a: ["<key>"]`,
+		"-----BEGIN PRIVATE KEY-----\nQUJD\n-----END PRIVATE KEY-----\nnext": "<key>\nnext",
+		`"-----BEGIN EC PRIVATE KEY-----\nQUJD`:                              `"<key>`,
+		`monkey=1 keyboard: us, key_share x25519`:                            `monkey=1 keyboard: us, key_share x25519`,
+	} {
+		require.Equal(t, expected, string(sanitizeReportText([]byte(input))), input)
+	}
+}

@@ -36,8 +36,14 @@ var reportScrubbers = []struct {
 	{regexp.MustCompile(`(?i)\b(https?|wss?)://([^/\s"'<>?#]+)[^\s"'<>]*`), "$1://<host>"},
 	{regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`), "<uuid>"},
 	{regexp.MustCompile(`(?i)\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b`), "<email>"},
-	// secrets written as key=value or "key": "value"
-	{regexp.MustCompile(`(?i)\b(password|passwd|token|auth[_-]?token|secret|private[_-]?key|preshared[_-]?key|psk|key|cookie|license|uuid)(["']?\s*[:=]\s*["']?)[^\s"',;&]+`), "$1$2<redacted>"},
+	// private keys in PEM, their line breaks written out or escaped, also when the text ends in one
+	{regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`), "<key>"},
+	// secrets written as key=value, "key": "value", or \"key\":\"value\" in JSON kept as a JSON
+	// string, however deep: the WARP configs in the settings gave their private keys away
+	// (hiddify-app #3023)
+	{regexp.MustCompile(`(?i)(\b|_)(password|passwd|token|auth[_-]?token|secret|private[_-]?key|pre[_-]?shared[_-]?key|psk|key|cookie|license|uuid|client[_-]?id)((?:\\*["'])?\s*[:=]\s*(?:\\*["'])?)(?:\\+[^\s"'\\]|[^\s"',;&\\])+`), "$1$2$3<redacted>"},
+	// what still looks like a key of 32 bytes or more in base64, whatever it is called
+	{regexp.MustCompile(`[A-Za-z0-9+/]{42,}={1,2}`), "<key>"},
 	{regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`), "<ipv4>"},
 	// MAC addresses, as the BSSID of a Wi-Fi network, before IPv6, whose candidates they look like
 	{regexp.MustCompile(`(?i)\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b`), "<mac>"},
