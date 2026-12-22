@@ -45,6 +45,11 @@ func (m *OutboundMonitoring) testHardLimit(task *testTask) time.Duration {
 	if !task.staged { // a second test of one that carries connections, see h_test_again.go
 		limit += 2*test + testAgainWait + networkResetWait
 	}
+	if state, ok := m.reg().outbounds[task.outboundTag]; ok {
+		if sites, _ := sitesOf(task, state); len(sites) > 0 { // through it, then through others
+			limit += 2 * m.urlTestTimeout
+		}
+	}
 	return factor * limit
 }
 

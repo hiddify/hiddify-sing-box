@@ -122,7 +122,7 @@ func hRunConnection(t *testing.T, ctx context.Context, manager *ConnectionManage
 	app(appConn)
 	select {
 	case <-closed:
-	case <-time.After(5 * time.Second):
+	case <-time.After(hAnswerWait + 5*time.Second):
 		t.Fatal("onClose not called")
 	}
 }
@@ -180,6 +180,26 @@ func TestH_DialObserverHearsAConnectionClosedUnanswered(t *testing.T) {
 	require.Equal(t, "proxy", dials[0].tag)
 	require.Equal(t, "site.example", dials[0].destination)
 	require.ErrorIs(t, dials[0].err, hErrNoAnswer)
+}
+
+// A server that takes the connection and stays silent is a failure too, while the app still waits:
+// the app is the one that ends it, which says nothing. An answer that comes later still counts.
+func TestH_DialObserverHearsASilentServer(t *testing.T) {
+	ctx, manager, recorder := hDialManager(t)
+	hRunConnection(t, ctx, manager, &hDialOutbound{server: func(remote net.Conn) {
+		defer remote.Close()
+		remote.Read(make([]byte, 64))
+		time.Sleep(hAnswerWait + 500*time.Millisecond)
+		remote.Write([]byte("world"))
+	}}, func(conn net.Conn) {
+		conn.Write([]byte("hello"))
+		conn.Read(make([]byte, 64))
+		conn.Close()
+	})
+	dials := recorder.all()
+	require.Len(t, dials, 2)
+	require.ErrorIs(t, dials[0].err, hErrSilent)
+	require.NoError(t, dials[1].err)
 }
 
 // What is no failure of the outbound: the app ended the connection first (a Happy Eyeballs

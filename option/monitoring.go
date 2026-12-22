@@ -53,8 +53,9 @@ type MonitoringOptions struct {
 type FailureCheckOptions struct {
 	// Failures is how many different destinations (hosts) must fail through an outbound (not
 	// open, or be closed before any answer while the app waited), within window and with no
-	// connection through it answered meanwhile, for it to be tested for them; 5 when 0. Only hosts
-	// that answered before, through any outbound, count.
+	// connection through it answered meanwhile, for it to be tested for them; 5 when 0. When not
+	// that many of them answered before, through any outbound, they may be down themselves, and the
+	// outbound is compared with others.
 	Failures int `json:"failures,omitempty"`
 	// Window is how long the failures are counted for, from the first; 30s when 0.
 	Window badoption.Duration `json:"window,omitempty"`

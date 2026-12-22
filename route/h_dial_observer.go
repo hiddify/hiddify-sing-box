@@ -5,9 +5,11 @@ import (
 	"errors"
 	"net"
 	"sync/atomic"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing/common/bufio"
+	E "github.com/sagernet/sing/common/exceptions"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/service"
 )
@@ -22,6 +24,14 @@ func (m *ConnectionManager) hStartDialObserver() {
 // hErrNoAnswer: the outbound ended a connection before any byte came back, while the app had
 // spoken and still waited.
 var hErrNoAnswer = errors.New("closed before any answer")
+
+// hErrSilent: no byte came back within hAnswerWait of the app's first one, and the app still waited.
+var hErrSilent = E.New("no answer in ", hAnswerWait)
+
+// hAnswerWait is how long a connection may stay unanswered before it counts as failed. A dead
+// exit is as often silent as it hangs up, and then the app is the one that ends the connection,
+// which says nothing. It stays open: an answer that comes later counts too, and clears the failure.
+const hAnswerWait = 6 * time.Second
 
 // hObserveDial tells the dial observer how a connection through this went: err is why it failed
 // (to open, or closed before any answer), nil once the destination answered through it. this is
@@ -48,13 +58,15 @@ func (m *ConnectionManager) hObserveDial(this N.Dialer, metadata *adapter.Inboun
 // before their server has even seen the request, so a server that takes every connection and
 // closes it unanswered opens all of them (hiddify-app #2991). The connection counts as answered
 // when the destination's first byte comes back, and as failed when the outbound ends it before
-// that, after the app sent something and before the app ended its own side.
+// that, after the app sent something and before the app ended its own side, or when nothing came
+// back within hAnswerWait.
 type hAnswerWatch struct {
 	m        *ConnectionManager
 	this     N.Dialer
 	metadata *adapter.InboundContext
 	sent     atomic.Bool
 	answered atomic.Bool
+	over     atomic.Bool // ended, or already counted as failed
 }
 
 // hWatchAnswer wraps remote, the connection to the destination through this, so the counts of
@@ -80,7 +92,15 @@ func (w *hAnswerWatch) read(n int64) {
 
 func (w *hAnswerWatch) wrote(n int64) {
 	if n > 0 && !w.sent.Load() {
-		w.sent.Store(true)
+		if !w.sent.Swap(true) {
+			time.AfterFunc(hAnswerWait, w.stillSilent)
+		}
+	}
+}
+
+func (w *hAnswerWatch) stillSilent() {
+	if !w.answered.Load() && !w.over.Swap(true) {
+		w.m.hObserveDial(w.this, w.metadata, hErrSilent)
 	}
 }
 
@@ -88,7 +108,7 @@ func (w *hAnswerWatch) wrote(n int64) {
 // appEnded says the copy from the app had ended first. A connection never answered fails here,
 // unless the app said nothing (a preconnect the destination dropped) or ended it itself.
 func (w *hAnswerWatch) downloadEnded(err error, appEnded bool) {
-	if w == nil || w.answered.Load() || appEnded || !w.sent.Load() {
+	if w == nil || w.over.Swap(true) || w.answered.Load() || appEnded || !w.sent.Load() {
 		return
 	}
 	if err == nil {

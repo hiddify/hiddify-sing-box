@@ -16,9 +16,10 @@ const testAgainWait = time.Second
 // url_test_timeout decided until then, so a few lost packets cut every download and call through a
 // server that was carrying them. One that carries nothing has nothing to lose, and a second test of
 // each would double a cycle of timeouts. A test that was asked for has its own longer time
-// (stagedURLTest), and a failure check comes after failures that were seen already.
+// (stagedURLTest), and a failure check of sites known to work comes after failures
+// that were seen already.
 func (m *OutboundMonitoring) asksAgain(task *testTask, state *outboundState, worked bool) bool {
-	if task.staged || len(task.sites) > 0 || !worked && !state.answeredConn.Load() {
+	if task.staged || len(task.sites) > 0 && !task.needProof || !worked && !state.answeredConn.Load() {
 		return false
 	}
 	return m.carriesConnections(task.outboundTag)

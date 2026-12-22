@@ -175,7 +175,7 @@ func TestH_FailureCheckKeepsAnOutboundWhoseSitesAnswer(t *testing.T) {
 	require.Empty(t, result.Error)
 }
 
-// What is not marked for its failures: X// that opened between them, closed or canceled connections, an outbound whose last result did
+// What is not marked for its failures: one that opened between them, closed or canceled connections, an outbound whose last result did
 // not answer or is too recent, and any outbound with the check off.
 func TestH_FailureCheckLeavesAlone(t *testing.T) {
 	cases := []struct {

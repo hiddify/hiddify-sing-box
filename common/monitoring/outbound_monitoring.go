@@ -714,8 +714,9 @@ func (m *OutboundMonitoring) executeTask(task *testTask) {
 		state.mu.Unlock()
 		m.logger.Info("MONITORING test ", task.outboundTag, ": ", task.reason, testKind(task, known, knownFromCache))       //H
 		interim := func(history adapter.URLTestHistory, tentative bool) { m.applyInterim(task, state, history, tentative) } //H
-		if len(task.sites) > 0 {                                                                                            //H: a URL test that answers is not the result yet, see checkSites
-			interim = nil //H
+		sites, needProof := sitesOf(task, state)                                                                            //H: a URL test that answers is not the result yet, see carriesSites
+		if len(sites) > 0 {                                                                                                 //H
+			interim = tentativeOnly(interim) //H
 		} //H
 		testedAgain := false //H
 	again: //H
@@ -738,8 +739,8 @@ func (m *OutboundMonitoring) executeTask(task *testTask) {
 			} //H
 			goto again //H
 		} //H
-		if err == nil && len(task.sites) > 0 { //H
-			delay, err = m.checkSites(task, state.outbound, delay) //H
+		if err == nil && len(sites) > 0 { //H
+			delay, err = m.carriesSites(state, delay, sites, needProof) //H
 		} //H
 		m.settle(task, state, delay, err, worked) //H
 	}()
@@ -1267,7 +1268,8 @@ type testTask struct {
 	waits       int    // H: times it waited for the outbound or its detour to be ready
 	reason      string // H: why the test runs, for the MONITORING log
 
-	sites []string // H: hosts that failed through it, which must answer too, see h_failure_check.go
+	sites     []string // H: hosts that failed through it, which must answer too, see h_failure_check.go
+	needProof bool     // H: they may be down themselves, see h_failure_proof.go
 }
 
 type testOutcome struct {
@@ -1295,7 +1297,8 @@ type outboundState struct {
 	testDone       chan struct{} // H: closed when the running test is over, see joinRunningTest
 	enqueuedCycle  uint64
 	from_cache     bool
-	answeredConn   atomic.Bool // H: a connection through it was answered since it last failed a test
+	answeredConn   atomic.Bool              // H: a connection through it was answered since it last failed a test
+	failedSites    atomic.Pointer[[]string] // H: the sites it failed a test for, asked for by its next tests, see h_failure_proof.go
 	// H: history is a staged test's early miss, not a result; confirmed is the last result
 	tentative bool
 	confirmed adapter.URLTestHistory

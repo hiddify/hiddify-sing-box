@@ -23,14 +23,15 @@ import (
 // the destination's first byte came back, failed when it could not be opened, or when the outbound
 // closed it before any answer although the app had spoken (route/h_dial_observer.go). When
 // connections to several different sites fail through an outbound within a short time, and none
-// was answered meanwhile, the outbound is suspect. Only sites that answered before, through any
-// outbound in this run, count: one that never did may be down, or blocked at its end, whatever the
-// outbound.
+// was answered meanwhile, the outbound is suspect. Sites that answered before, through any outbound
+// in this run, say so by themselves. One that never did may be down, or blocked at its end,
+// whatever the outbound: when enough sites fail only with those counted, the outbound is tested
+// without a mark, and compared with others (h_failure_proof.go).
 //
 // A suspect outbound is marked unavailable for now, tentative as a staged test's miss is (see
 // confirmed): the app shows it, its open connections stay, and it is tested at once. The test
 // decides: the URL test, and then the sites that failed, each with a TLS handshake to its port 443
-// (checkSites). It fails, and the outbound is marked failed with that reason (a balancer closes its
+// (carriesSites). It fails, and the outbound is marked failed with that reason (a balancer closes its
 // connections then), unless the URL test answers and one of the sites answers through it again. A
 // ping alone would not do: a server that accepts every connection and closes it unanswered passes
 // its URL test (hiddify-app #2991: a member kept by a lowest-delay group answered every test in
@@ -81,14 +82,15 @@ func failureCheckOf(options option.MonitoringOptions) *failureCheck {
 // dialFailures are the failed connections of one outbound since its last one that answered.
 type dialFailures struct {
 	access sync.Mutex
-	since  time.Time           // the first failure counted
-	hosts  map[string]struct{} // the destinations that failed since then
+	since  time.Time       // the first failure counted
+	hosts  map[string]bool // the destinations that failed since then: whether each answered before
 }
 
 // ObserveDial implements [adapter.DialObserver]. A connection that was answered forgets the
 // outbound's failures and notes its destination as one that works; a failed one counts its
-// destination if that answered before, through any outbound, and the failures of check.failures
-// different destinations within check.window mark the outbound failed (markFailing).
+// destination. The failures of check.failures different destinations within check.window have the
+// outbound tested (testFailing): marked unavailable for now if that many answered before, through
+// any outbound; otherwise unmarked, and compared with others.
 func (m *OutboundMonitoring) ObserveDial(outboundTag string, destination string, err error) {
 	if err == nil {
 		if state := m.getState(outboundTag); state != nil && !state.answeredConn.Load() {
@@ -101,6 +103,12 @@ func (m *OutboundMonitoring) ObserveDial(outboundTag string, destination string,
 	}
 	if err == nil {
 		m.answered.add(destination)
+		if m.answersOnlyPing(destination) {
+			return // no more than its URL test says
+		}
+		if state := m.getState(outboundTag); state != nil && state.failedSites.Load() != nil {
+			state.failedSites.Store(nil)
+		}
 		if _, counted := m.dialFailures.Load(outboundTag); counted {
 			m.dialFailures.Delete(outboundTag)
 		}
@@ -111,42 +119,47 @@ func (m *OutboundMonitoring) ObserveDial(outboundTag string, destination string,
 	if E.IsMulti(err, context.Canceled, net.ErrClosed, os.ErrClosed, io.ErrClosedPipe) {
 		return
 	}
-	// only a site known to work counts: one that never answered may be down or blocked at its end,
-	// whatever the outbound
-	if !m.answered.has(destination) {
-		return
-	}
 	value, _ := m.dialFailures.LoadOrStore(outboundTag, &dialFailures{})
 	failures := value.(*dialFailures)
 	now := time.Now()
 	failures.access.Lock()
 	if failures.hosts == nil || now.Sub(failures.since) > check.window {
 		failures.since = now
-		failures.hosts = make(map[string]struct{})
+		failures.hosts = make(map[string]bool)
 	}
-	failures.hosts[destination] = struct{}{}
-	count := len(failures.hosts)
-	took := now.Sub(failures.since)
-	var sites []string
-	if count >= check.failures {
-		sites = make([]string, 0, count)
-		for host := range failures.hosts {
-			sites = append(sites, host)
+	failures.hosts[destination] = m.answered.has(destination)
+	var known, unknown []string
+	for host, answered := range failures.hosts {
+		if answered {
+			known = append(known, host)
+		} else {
+			unknown = append(unknown, host)
 		}
+	}
+	took := now.Sub(failures.since).Round(time.Second)
+	if len(known) >= check.failures {
 		failures.hosts = nil // counted again from the next failure
 	}
 	failures.access.Unlock()
-	if count >= check.failures {
-		m.markFailing(outboundTag, check, fmt.Sprint(count, " sites failed through it in ", took.Round(time.Second), ", last: ", err), sites)
+	switch {
+	case len(known) >= check.failures:
+		m.testFailing(outboundTag, check, fmt.Sprint(len(known), " sites failed through it in ", took, ", last: ", err), known, false)
+	case len(known)+len(unknown) >= check.failures:
+		// not counted again from here: the sites that answered before may still reach the number
+		m.testFailing(outboundTag, check, fmt.Sprint(len(known)+len(unknown), " sites failed through it in ", took, ", not all known to work, last: ", err), append(known, unknown...), true)
 	}
 }
 
-// markFailing marks outboundTag unavailable for now, tentative, with reason as its error, and tests
-// it at once, with sites, the hosts that failed through it (checkSites); the test's result is the
-// outbound's. It does so if the outbound's last result answered and is at least check.minInterval
-// old, and no test of it runs. The groups keep its last result until the test ends, so its open
-// connections stay; the catch-all group, which the app reads, shows it unavailable for now.
-func (m *OutboundMonitoring) markFailing(outboundTag string, check *failureCheck, reason string, sites []string) {
+// testFailing tests outboundTag at once with sites, the hosts that failed through it
+// (carriesSites); the test's result is the outbound's. Without needProof it is first marked
+// unavailable for now, tentative, with reason as its error: the groups keep its last result until
+// the test ends, so its open connections stay; the catch-all group, which the app reads, shows it
+// unavailable for now. With needProof the sites may be the ones that are down: it is not marked,
+// and not tested when there is no other outbound to compare it with.
+//
+// It does so if the outbound's last result answered and is at least check.minInterval old, and no
+// test of it runs.
+func (m *OutboundMonitoring) testFailing(outboundTag string, check *failureCheck, reason string, sites []string, needProof bool) {
 	m.access.Lock()
 	running := m.started && !m.closed
 	m.access.Unlock()
@@ -161,7 +174,7 @@ func (m *OutboundMonitoring) markFailing(outboundTag string, check *failureCheck
 	if _, isGroup := m.reg().groups[outboundTag]; isGroup {
 		return // a group carries its members' connections; the member is what failed
 	}
-	if m.Parked(outboundTag) {
+	if m.Parked(outboundTag) || needProof && len(m.othersWorking(state)) == 0 {
 		return
 	}
 	state.mu.Lock()
@@ -181,6 +194,19 @@ func (m *OutboundMonitoring) markFailing(outboundTag string, check *failureCheck
 	case since < check.minInterval:
 		state.mu.Unlock()
 		m.logger.Debug("MONITORING ", outboundTag, ": not tested for its failures (", reason, "): tested ", since.Round(time.Second), " ago")
+		return
+	}
+	if needProof {
+		state.mu.Unlock()
+		m.logger.Info("MONITORING ", outboundTag, ": ", reason, ": testing it against others")
+		m.enqueueTask(&testTask{
+			outboundTag: outboundTag,
+			cycleID:     m.cycleSeq.Load(),
+			priority:    true,
+			reason:      "failure check: " + reason,
+			sites:       sites,
+			needProof:   true,
+		})
 		return
 	}
 	// unavailable for now, as a staged test's miss at its mark (applyInterim): the groups keep the
@@ -216,10 +242,9 @@ const failureCheckSites = 3
 // checkSites is the end of a failure check's test, after its URL test answered with history: a few
 // of the sites that failed are reached through out again, at once, and the test answered if one of
 // them does. Otherwise it failed, with why.
-func (m *OutboundMonitoring) checkSites(task *testTask, out adapter.Outbound, history adapter.URLTestHistory) (adapter.URLTestHistory, error) {
+func (m *OutboundMonitoring) checkSites(out adapter.Outbound, history adapter.URLTestHistory, sites []string) (adapter.URLTestHistory, error) {
 	ctx, cancel := context.WithTimeout(m.ctx, m.timeoutFactor(out)*m.urlTestTimeout)
 	defer cancel()
-	sites := task.sites[:min(len(task.sites), failureCheckSites)]
 	results := make(chan error, len(sites))
 	for _, site := range sites {
 		go func() { results <- siteAnswers(ctx, out, site) }()
@@ -240,6 +265,7 @@ func (m *OutboundMonitoring) checkSites(task *testTask, out adapter.Outbound, hi
 // alert or a certificate that does not verify is an answer too: what is asked is whether the
 // outbound carries the site, not whether the site is what it says.
 func siteAnswers(ctx context.Context, out adapter.Outbound, host string) error {
+	defer adapter.AcquireOutbound(out)() // a lazy outbound stays over the connection
 	conn, err := out.DialContext(ctx, N.NetworkTCP, M.ParseSocksaddrHostPort(host, 443))
 	if err != nil {
 		return err
@@ -276,9 +302,9 @@ func (c *readCounter) Read(b []byte) (int, error) {
 // forgotten and learned again from the next answers.
 const answeredHostsLimit = 4096
 
-// answeredHosts are the destinations (hosts) that answered through some outbound in this run. A
-// failure counts only for one of them: five sites that worked before and fail now say the
-// outbound is down; five that never answered may be down, or blocked at their end, themselves.
+// answeredHosts are the destinations (hosts) that answered through some outbound in this run:
+// five of them that fail through an outbound say it is down; five that never answered may be down,
+// or blocked at their end, themselves.
 type answeredHosts struct {
 	access sync.Mutex
 	hosts  map[string]struct{}

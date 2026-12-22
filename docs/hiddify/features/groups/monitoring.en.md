@@ -93,8 +93,8 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
   this run answered is tested so; one that failed, was never tested, or has only a cached result waits for its cycle.
   Nor is one marked sooner than `min_interval` after its last test or mark. Many failed
   connections to one site count once: a site that is down, or blocked at the exit, does not make
-  the proxy look dead. Only sites that answered before, through any outbound, count: one that
-  never did may be down or blocked at its end. Connections closed or canceled by the app do not
+  the proxy look dead. Sites that never answered may be down themselves: when they are needed to
+  reach the number, the outbound is not marked but compared with other outbounds. Connections closed or canceled by the app do not
   count. See [failure check](#failure-check).
 - The log says why every test runs and what every lowest-delay group decides: lines prefixed
   `MONITORING` (test, result, cycle, the stages of a staged test) and `LOWEST` (the member kept
@@ -301,14 +301,13 @@ carried it (a balancer's or fallback's member, not the group) and the destinatio
 
 - **answered** when the destination's first byte came back through it;
 - **failed** when it could not be opened, or when the outbound closed it before any byte came
-  back, after the app had sent something and before the app ended its side.
+  back, after the app had sent something and before the app ended its side, or when no byte came
+  back within 6 seconds of the app's first one (an answer that comes later still counts).
 
 An open alone tells nothing: VLESS, VMess, Trojan, Shadowsocks and many other proxies open a
 connection at once, before their server has seen the request, so a server that takes every
-connection and closes it unanswered opens all of them. Only a host that answered before in this
-run, through any outbound, counts: five sites that worked and fail now say the outbound is down,
-while sites that never answered may be down, or blocked at their end, themselves. When
-`failures` such hosts fail within `window` of the first, and no connection through the outbound was answered meanwhile, the
+connection and closes it unanswered opens all of them. Five sites that answered before in this
+run, through any outbound, and fail now say the outbound is down. When `failures` such hosts fail within `window` of the first, and no connection through the outbound was answered meanwhile, the
 outbound is suspect, if its last result in this run answered and is at least `min_interval` old.
 It is marked unavailable for now, with the reason as its error, tentative as a staged test's miss
 is: the app shows it, while the groups keep its last result, so a balancer does not close its
@@ -319,6 +318,19 @@ the groups leave it (a balancer closes its connections) as after any failed test
 would not decide it, since a server that closes every connection unanswered passes its URL test
 (hiddify-app #2991); a mark without a test closed the working connections of a balancer's member
 whenever a few sites failed at once, until its next test an `interval` later.
+
+Sites that never answered may be down, or blocked at their end, themselves; or the outbound was bad
+from the start, answers its ping, and no site ever answered through it. When `failures` hosts fail
+only with such sites counted, the outbound is tested without a mark, and compared: if none of the
+three sites answers through it, they are tried through up to three other working outbounds (those
+that carried a connection first, then the fastest; no group, no `direct`). A site that answers there
+is not down, so the outbound is marked failed. If none answers there either, its result stands.
+Without another working outbound it is not tested. An answer from a test URL's own host clears no
+failures: it says no more than the URL test does.
+
+An outbound that failed for its sites keeps them: its later tests ask for them too, with the same
+comparison, so its next ping alone does not bring it back. It works again when one of them answers
+through it, when any other connection through it does, or when they answer nowhere.
 
 ```json
 {
@@ -336,13 +348,13 @@ whenever a few sites failed at once, until its next test an `interval` later.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `failures` | int | `5` | How many different hosts, each answered before, must fail through an outbound. |
+| `failures` | int | `5` | How many different hosts must fail through an outbound. |
 | `window` | duration | `30s` | How long the failures are counted for, from the first. |
 | `min_interval` | duration | `30s` | How long after its last test an outbound may be tested for its failures again. |
 
 What the app ends itself (a browser's losing Happy Eyeballs leg, a page left) does not count,
 nor does a connection the app said nothing on (a preconnect the destination dropped). The log
-says `MONITORING <tag>: N sites failed through it in Ns, last: <error>: unavailable for now, testing it`, and then the test's result.
+says `MONITORING <tag>: N sites failed through it in Ns, last: <error>: unavailable for now, testing it`, and then the test's result; for sites not known to work, `…: testing it against others`.
 
 A hot reload changes `interval`, `idle_timeout`, `measure_jitter`, `transfer_check` and
 `failure_check` on the running monitoring, with `keep_top`; the other fields need a restart. The transfer check, turned
