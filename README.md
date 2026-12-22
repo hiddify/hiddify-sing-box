@@ -110,6 +110,8 @@ its changes small and close to upstream so it can follow every sing-box release.
   `.AppImage` file.
 - [Route probe](docs/hiddify/features/route-probe.en.md): the router tells which rule and
   outbound a connection would get, and which DNS rules and servers it used, without opening it.
+- [Background clock](docs/hiddify/features/background-clock.en.md): a wrong device clock is corrected
+  from a time server without holding up the start, and remembered for the next run.
 - [Sleep, wake and Wi-Fi rules](docs/hiddify/features/sleep-wake-wifi.en.md): on desktop Linux the
   network is paused and reset around a sleep, from logind's signal, and a Wi-Fi rule added by hot
   reload starts the Wi-Fi monitor.

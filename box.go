@@ -499,7 +499,14 @@ func New(options Options) (*Box, error) {
 
 	router.AppendTracker(monitor)
 
-	if ntpOptions.Enabled {
+	if ntpOptions.Enabled && ntpOptions.Background { //H
+		backgroundClock, err := newBackgroundClock(ctx, logFactory.NewLogger("ntp"), ntpOptions, monitor) //H
+		if err != nil {                                                                                   //H
+			return nil, err //H
+		} //H
+		internalServices = append(internalServices, backgroundClock) //H
+		timeService.TimeService = backgroundClock                    //H
+	} else if ntpOptions.Enabled { //H
 		if ntpOptions.WriteToSystem {
 			err = adapter.CheckSecurityFeature(ctx, "NTP `write_to_system`")
 			if err != nil {

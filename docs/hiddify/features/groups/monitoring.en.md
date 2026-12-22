@@ -36,10 +36,10 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
   is not being tested again. Before that, its test would fail or measure a path that is about to
   change.
 - An outbound whose server sends every connection to one fixed target ([DNSTT](../protocols/dnstt.en.md),
-  [MasterDNS](../protocols/masterdns.en.md) in `tcp` mode) and that no group lists serves only as
-  the detour of the SOCKS or SSH outbound in front of it. It is tested by opening a connection to
+  [MasterDNS](../protocols/masterdns.en.md) in `tcp` mode, ShadowTLS) and that no group lists serves only as
+  the detour of the SOCKS, SSH or Shadowsocks outbound in front of it. It is tested by opening a connection to
   that target, without an IP lookup: the delay is the time that took, and a failure says why the
-  tunnel cannot open one. A URL test through it would reach that SOCKS or SSH server, which
+  tunnel cannot open one. A URL test through it would reach that server, which
   closes the connection at the HTTP request, so it failed with `EOF` however well the tunnel
   worked. The outbound in front is URL tested as usual, and that test measures the whole path.
   One that a group lists is URL tested still.
