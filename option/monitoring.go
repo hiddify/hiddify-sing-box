@@ -59,8 +59,8 @@ type FailureCheckOptions struct {
 	Failures int `json:"failures,omitempty"`
 	// Window is how long the failures are counted for, from the first; 30s when 0.
 	Window badoption.Duration `json:"window,omitempty"`
-	// MinInterval is how long after its last test an outbound may be tested for its failures
-	// again; 30s when 0.
+	// MinInterval is how long after its last test an outbound may be marked for its failures, and
+	// the least time between two failure checks of it; 30s when 0.
 	MinInterval badoption.Duration `json:"min_interval,omitempty"`
 }
 

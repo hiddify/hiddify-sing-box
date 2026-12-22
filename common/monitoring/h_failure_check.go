@@ -114,6 +114,25 @@ func (m *OutboundMonitoring) ObserveDial(outboundTag string, destination string,
 		}
 		return
 	}
+	m.countFailure(check, outboundTag, destination, m.answered.has(destination), err)
+}
+
+// ObserveLookupFailure implements [adapter.DialObserver]: a site whose name could not be looked up
+// through the outbound failed through it. Never as one known to work, though it may be: its DNS
+// server may be what is down, so the outbound is compared with others.
+func (m *OutboundMonitoring) ObserveLookupFailure(outboundTag string, name string, err error) {
+	check := m.failureCheck.Load()
+	if check == nil || m.answersOnlyPing(name) {
+		return
+	}
+	if member := m.selectedOf(outboundTag); member != "" {
+		m.countFailure(check, member, name, false, err)
+	}
+}
+
+// countFailure counts a failure of the site host through outboundTag, known if it answered before,
+// and has the outbound tested once enough sites failed.
+func (m *OutboundMonitoring) countFailure(check *failureCheck, outboundTag string, host string, known bool, err error) {
 	// the app or the router gave up on it, not the outbound. Not E.IsClosedOrCanceled: it also
 	// takes timeouts and resets (ECONNRESET, EOF), the way a dead or blocked server fails
 	if E.IsMulti(err, context.Canceled, net.ErrClosed, os.ErrClosed, io.ErrClosedPipe) {
@@ -127,26 +146,26 @@ func (m *OutboundMonitoring) ObserveDial(outboundTag string, destination string,
 		failures.since = now
 		failures.hosts = make(map[string]bool)
 	}
-	failures.hosts[destination] = m.answered.has(destination)
-	var known, unknown []string
-	for host, answered := range failures.hosts {
+	failures.hosts[host] = failures.hosts[host] || known
+	var answeredBefore, others []string
+	for site, answered := range failures.hosts {
 		if answered {
-			known = append(known, host)
+			answeredBefore = append(answeredBefore, site)
 		} else {
-			unknown = append(unknown, host)
+			others = append(others, site)
 		}
 	}
 	took := now.Sub(failures.since).Round(time.Second)
-	if len(known) >= check.failures {
+	if len(answeredBefore) >= check.failures {
 		failures.hosts = nil // counted again from the next failure
 	}
 	failures.access.Unlock()
 	switch {
-	case len(known) >= check.failures:
-		m.testFailing(outboundTag, check, fmt.Sprint(len(known), " sites failed through it in ", took, ", last: ", err), known, false)
-	case len(known)+len(unknown) >= check.failures:
+	case len(answeredBefore) >= check.failures:
+		m.testFailing(outboundTag, check, fmt.Sprint(len(answeredBefore), " sites failed through it in ", took, ", last: ", err), answeredBefore, false)
+	case len(answeredBefore)+len(others) >= check.failures:
 		// not counted again from here: the sites that answered before may still reach the number
-		m.testFailing(outboundTag, check, fmt.Sprint(len(known)+len(unknown), " sites failed through it in ", took, ", not all known to work, last: ", err), append(known, unknown...), true)
+		m.testFailing(outboundTag, check, fmt.Sprint(len(answeredBefore)+len(others), " sites failed through it in ", took, ", not all known to work, last: ", err), append(answeredBefore, others...), true)
 	}
 }
 
@@ -157,8 +176,10 @@ func (m *OutboundMonitoring) ObserveDial(outboundTag string, destination string,
 // unavailable for now. With needProof the sites may be the ones that are down: it is not marked,
 // and not tested when there is no other outbound to compare it with.
 //
-// It does so if the outbound's last result answered and is at least check.minInterval old, and no
-// test of it runs.
+// It does so if the outbound's last result answered, no test of it runs, and its last failure check
+// is at least check.minInterval ago. An outbound that answered its test more recently than that is
+// not marked either, but compared: a ping just answered says nothing of the sites, and one bad from
+// the start is found while the first pages fail to open.
 func (m *OutboundMonitoring) testFailing(outboundTag string, check *failureCheck, reason string, sites []string, needProof bool) {
 	m.access.Lock()
 	running := m.started && !m.closed
@@ -174,7 +195,9 @@ func (m *OutboundMonitoring) testFailing(outboundTag string, check *failureCheck
 	if _, isGroup := m.reg().groups[outboundTag]; isGroup {
 		return // a group carries its members' connections; the member is what failed
 	}
-	if m.Parked(outboundTag) || needProof && len(m.othersWorking(state)) == 0 {
+	// asked before the lock below: it takes the other outbounds' own
+	comparable := len(m.othersWorking(state)) > 0
+	if m.Parked(outboundTag) || needProof && !comparable {
 		return
 	}
 	state.mu.Lock()
@@ -191,11 +214,18 @@ func (m *OutboundMonitoring) testFailing(outboundTag string, check *failureCheck
 	case state.testing:
 		state.mu.Unlock()
 		return // the running test tells
-	case since < check.minInterval:
+	case time.Since(state.failureChecked) < check.minInterval:
 		state.mu.Unlock()
-		m.logger.Debug("MONITORING ", outboundTag, ": not tested for its failures (", reason, "): tested ", since.Round(time.Second), " ago")
 		return
+	case since < check.minInterval && !needProof:
+		if !comparable {
+			state.mu.Unlock()
+			m.logger.Debug("MONITORING ", outboundTag, ": not tested for its failures (", reason, "): tested ", since.Round(time.Second), " ago")
+			return
+		}
+		needProof = true
 	}
+	state.failureChecked = time.Now()
 	if needProof {
 		state.mu.Unlock()
 		m.logger.Info("MONITORING ", outboundTag, ": ", reason, ": testing it against others")

@@ -3,10 +3,12 @@ package monitoring
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/url"
 	"slices"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/urltest"
 	C "github.com/sagernet/sing-box/constant"
 	E "github.com/sagernet/sing/common/exceptions"
 )
@@ -16,6 +18,10 @@ import (
 // and carries nothing: from its own connections alone the two look the same, and an outbound bad
 // from the start stayed selected, as no site ever answered to be missed. What tells them apart is
 // another outbound: a site that answers through that one, and not through this one, is not down.
+//
+// A site whose name could not be looked up through the outbound counts the same way
+// (ObserveLookupFailure): through one that carries nothing, no name is resolved and the apps open no
+// connection at all.
 //
 // So such an outbound is not marked. It is tested, its URL test and then the sites (carriesSites),
 // and it fails only if a site answers through another working outbound. If none does, or there is
@@ -84,6 +90,48 @@ func (m *OutboundMonitoring) carriesSites(state *outboundState, history adapter.
 	state.failedSites.Store(nil)
 	return history, nil
 }
+
+// othersAnswer reports whether the test URL answers through another working outbound now. When it
+// does not, a failed URL test of a check that needs proof is the network's: without a signal every
+// site and every outbound fails.
+func (m *OutboundMonitoring) othersAnswer(state *outboundState) bool {
+	others := m.othersWorking(state)
+	ctx, cancel := context.WithTimeout(m.ctx, m.urlTestTimeout)
+	defer cancel() // the first answer ends the others
+	answers := make(chan bool, len(others))
+	link := m.currentURL()
+	for _, other := range others {
+		go func() {
+			defer adapter.AcquireOutbound(other)()
+			_, err := urltest.URLTest(ctx, link, other)
+			answers <- err == nil
+		}()
+	}
+	for range others {
+		if <-answers {
+			return true
+		}
+	}
+	return false
+}
+
+// dropCheck ends a failure check that proved nothing: the outbound keeps its result.
+func (m *OutboundMonitoring) dropCheck(task *testTask, state *outboundState) {
+	m.logger.Info("MONITORING ", task.outboundTag, ": failed its test, as the others did: the network's, kept")
+	state.mu.Lock()
+	state.priorityQueued = false
+	if state.tentative { // the miss before its second test (missedOnce)
+		state.history = state.confirmed
+		state.history.IsFromCache = false
+		state.tentative = false
+	}
+	groupTags := state.groupTags
+	state.mu.Unlock()
+	m.emitGroupEvent(groupTags)
+	m.abandon(task, errNothingProved)
+}
+
+var errNothingProved = errors.New("no outbound answers: nothing is said of this one")
 
 // siteThatAnswers returns the first of sites that answers through another working outbound, and
 // that outbound; empty if none does.

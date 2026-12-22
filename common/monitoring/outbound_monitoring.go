@@ -739,6 +739,10 @@ func (m *OutboundMonitoring) executeTask(task *testTask) {
 			} //H
 			goto again //H
 		} //H
+		if err != nil && task.needProof && !m.othersAnswer(state) { //H: not this outbound but the network, or the test URL
+			m.dropCheck(task, state) //H
+			return                   //H
+		} //H
 		if err == nil && len(sites) > 0 { //H
 			delay, err = m.carriesSites(state, delay, sites, needProof) //H
 		} //H
@@ -1299,6 +1303,7 @@ type outboundState struct {
 	from_cache     bool
 	answeredConn   atomic.Bool              // H: a connection through it was answered since it last failed a test
 	failedSites    atomic.Pointer[[]string] // H: the sites it failed a test for, asked for by its next tests, see h_failure_proof.go
+	failureChecked time.Time                // H: its last failure check, see testFailing
 	// H: history is a staged test's early miss, not a result; confirmed is the last result
 	tentative bool
 	confirmed adapter.URLTestHistory

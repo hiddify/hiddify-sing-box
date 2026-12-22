@@ -91,7 +91,7 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
   and is tested at once: the URL test, then the sites that failed. It is marked failed only when
   that test fails; its open connections stay until then. Only an outbound whose last result in
   this run answered is tested so; one that failed, was never tested, or has only a cached result waits for its cycle.
-  Nor is one marked sooner than `min_interval` after its last test or mark. Many failed
+  Nor is one marked sooner than `min_interval` after its last test. Many failed
   connections to one site count once: a site that is down, or blocked at the exit, does not make
   the proxy look dead. Sites that never answered may be down themselves: when they are needed to
   reach the number, the outbound is not marked but compared with other outbounds. Connections closed or canceled by the app do not
@@ -308,7 +308,7 @@ An open alone tells nothing: VLESS, VMess, Trojan, Shadowsocks and many other pr
 connection at once, before their server has seen the request, so a server that takes every
 connection and closes it unanswered opens all of them. Five sites that answered before in this
 run, through any outbound, and fail now say the outbound is down. When `failures` such hosts fail within `window` of the first, and no connection through the outbound was answered meanwhile, the
-outbound is suspect, if its last result in this run answered and is at least `min_interval` old.
+outbound is suspect, if its last result in this run answered and is at least `min_interval` old (else see below).
 It is marked unavailable for now, with the reason as its error, tentative as a staged test's miss
 is: the app shows it, while the groups keep its last result, so a balancer does not close its
 connections. It is tested at once: its URL test, and then up to three of the sites that failed,
@@ -325,8 +325,18 @@ only with such sites counted, the outbound is tested without a mark, and compare
 three sites answers through it, they are tried through up to three other working outbounds (those
 that carried a connection first, then the fastest; no group, no `direct`). A site that answers there
 is not down, so the outbound is marked failed. If none answers there either, its result stands.
-Without another working outbound it is not tested. An answer from a test URL's own host clears no
+Without another working outbound it is not tested. If its URL test fails meanwhile and the test URL
+answers through none of the others either, the network is what is down, and nothing is marked. An answer from a test URL's own host clears no
 failures: it says no more than the URL test does.
+
+A site whose name could not be looked up through the outbound counts as one that never answered:
+through a server that carries nothing no name is resolved, and the apps open no connection that
+could fail. It is the outbound the DNS server is reached through (its `detour`; for a group of
+servers, the one they share), or the member a group uses now. "No such name" is an answer.
+
+An outbound whose URL test answered less than `min_interval` ago is only compared, never marked: one
+bad from the start is found while the first pages fail to open. Failure checks of one outbound are
+at least `min_interval` apart.
 
 An outbound that failed for its sites keeps them: its later tests ask for them too, with the same
 comparison, so its next ping alone does not bring it back. It works again when one of them answers
@@ -350,7 +360,7 @@ through it, when any other connection through it does, or when they answer nowhe
 |---|---|---|---|
 | `failures` | int | `5` | How many different hosts must fail through an outbound. |
 | `window` | duration | `30s` | How long the failures are counted for, from the first. |
-| `min_interval` | duration | `30s` | How long after its last test an outbound may be tested for its failures again. |
+| `min_interval` | duration | `30s` | How long after its last test an outbound may be marked for its failures, and the least time between two failure checks of it. |
 
 What the app ends itself (a browser's losing Happy Eyeballs leg, a page left) does not count,
 nor does a connection the app said nothing on (a preconnect the destination dropped). The log

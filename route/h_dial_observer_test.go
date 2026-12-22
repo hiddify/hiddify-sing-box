@@ -35,6 +35,8 @@ func (r *hDialRecorder) ObserveDial(tag string, destination string, err error) {
 	r.mu.Unlock()
 }
 
+func (r *hDialRecorder) ObserveLookupFailure(string, string, error) {}
+
 func (r *hDialRecorder) all() []hDial {
 	r.mu.Lock()
 	defer r.mu.Unlock()

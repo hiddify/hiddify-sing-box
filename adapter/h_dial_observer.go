@@ -9,4 +9,9 @@ package adapter
 // block: it is called on every connection.
 type DialObserver interface {
 	ObserveDial(outboundTag string, destination string, err error)
+	// ObserveLookupFailure tells that a site's name could not be looked up through outboundTag (a
+	// DNS server's detour, a group maybe), with why: no answer came back, as opposed to an answer
+	// that the name does not exist. Through an outbound that carries nothing no name is ever
+	// resolved, so the apps open no connection that could fail.
+	ObserveLookupFailure(outboundTag string, name string, err error)
 }

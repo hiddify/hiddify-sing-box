@@ -47,6 +47,7 @@ type Client struct {
 	dnsCache          adapter.DNSCacheStore
 	initDNSCacheFunc  func() adapter.DNSCacheStore
 	networkManager    adapter.NetworkManager
+	dialObserver      adapter.DialObserver //H: see h_lookup_observer.go
 	logger            logger.ContextLogger
 	cache             *freelru.Cache[dnsCacheKey, *dns.Msg]
 	cacheLock         compatible.Map[dnsExchangeKey, chan struct{}]
@@ -169,6 +170,7 @@ func (c *Client) environmentHash(transport adapter.DNSTransport) uint64 {
 
 func (c *Client) Start() {
 	c.networkManager = service.FromContext[adapter.NetworkManager](c.ctx)
+	c.dialObserver = service.FromContext[adapter.DialObserver](c.ctx) //H
 	if c.initRDRCFunc != nil {
 		c.rdrc = c.initRDRCFunc()
 	}
@@ -784,6 +786,7 @@ func (c *Client) exchangeToTransport(ctx context.Context, transport adapter.DNST
 	if rcodeError, ok := errors.AsType[RcodeError](err); ok {
 		return FixedResponseStatus(message, int(rcodeError)), nil
 	}
+	c.observeLookup(transport, message, err) //H
 	return nil, err
 }
 
@@ -798,6 +801,7 @@ func (c *Client) exchangeToTransportAsync(ctx context.Context, transport adapter
 			callback(FixedResponseStatus(message, int(rcodeError)), nil)
 			return
 		}
+		c.observeLookup(transport, message, err) //H
 		callback(nil, err)
 	})
 }

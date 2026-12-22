@@ -28,16 +28,25 @@ func (directOutbound) Type() string { return C.TypeDirect }
 // answer the URL test, and answered it a minute ago; a site opens through one while its bool is
 // true. direct makes "other" a direct outbound.
 func proofMonitor(t *testing.T, direct bool) (m *OutboundMonitoring, testHost string, proxy, other, tests *atomic.Bool) {
+	m, testHost, proxy, other, tests, _ = proofMonitorOffline(t, direct)
+	return
+}
+
+// proofMonitorOffline is proofMonitor whose outbounds reach nothing while offline is true.
+func proofMonitorOffline(t *testing.T, direct bool) (m *OutboundMonitoring, testHost string, proxy, other, tests, offline *atomic.Bool) {
 	link, addr := noContentServer(t)
 	parsed, err := url.Parse(link)
 	require.NoError(t, err)
-	proxy, other, tests = &atomic.Bool{}, &atomic.Bool{}, &atomic.Bool{}
+	proxy, other, tests, offline = &atomic.Bool{}, &atomic.Bool{}, &atomic.Bool{}, &atomic.Bool{}
 	outbound := func(tag string, sites *atomic.Bool) *fakeOutbound {
 		urlTest := dialTo(addr, func(context.Context) error {
 			if tag == "proxy" {
 				tests.Store(true)
 			}
 			time.Sleep(10 * time.Millisecond) // a delay above 0 ms: 0 is untested
+			if offline.Load() {
+				return errRefused
+			}
 			return nil
 		})
 		return &fakeOutbound{tag: tag, dial: func(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
@@ -69,7 +78,7 @@ func proofMonitor(t *testing.T, direct bool) (m *OutboundMonitoring, testHost st
 		state.history = adapter.URLTestHistory{Delay: 120, Time: time.Now().Add(-time.Minute)}
 		state.mu.Unlock()
 	}
-	return m, parsed.Hostname(), proxy, other, tests
+	return m, parsed.Hostname(), proxy, other, tests, offline
 }
 
 // failNewSites fails sites that never answered.
@@ -136,4 +145,55 @@ func TestH_FailureCheckDoesNotCompareWithDirect(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	require.False(t, tests.Load(), "nothing to compare with: not tested")
 	require.Equal(t, uint16(120), lastResult(m).Delay)
+}
+
+// Through a server that carries nothing no name is resolved either, so the apps open no connection
+// that could fail: the lookups that got no answer count, by the group's selected member.
+func TestH_FailureCheckCountsLookups(t *testing.T) {
+	m, testHost, _, other, tests := proofMonitor(t, false)
+	other.Store(true)
+	for range 2 * defaultFailureCheckFailures {
+		m.ObserveLookupFailure("proxy", testHost, context.DeadlineExceeded)
+		m.ObserveLookupFailure("proxy", "same.example", context.DeadlineExceeded)
+		m.ObserveLookupFailure("not-there", "x.example", context.DeadlineExceeded)
+	}
+	require.False(t, tests.Load())
+	for i := range defaultFailureCheckFailures {
+		m.ObserveLookupFailure("proxy", fmt.Sprint("name", i, ".example"), context.DeadlineExceeded)
+	}
+	testedAgain(t, m, tests)
+	require.Equal(t, TimeoutDelay, lastResult(m).Delay)
+	require.Contains(t, lastResult(m).Error, "answers through other")
+}
+
+// Without a signal everything fails, through every outbound: that is no outbound's failure, and
+// marking them one after the other left none to use once the signal was back.
+func TestH_FailureCheckSaysNothingOffline(t *testing.T) {
+	m, _, _, _, tests, offline := proofMonitorOffline(t, false)
+	offline.Store(true)
+	before := lastResult(m)
+	failNewSites(m, defaultFailureCheckFailures)
+	testedAgain(t, m, tests)
+	require.Equal(t, before, lastResult(m))
+	require.False(t, isTentative(m))
+
+	tests.Store(false)
+	failNewSites(m, 2*defaultFailureCheckFailures)
+	time.Sleep(100 * time.Millisecond)
+	require.False(t, tests.Load(), "not again within min_interval")
+}
+
+// A ping that answered a moment ago says nothing of the sites: an outbound bad from the start is
+// found while the first pages fail to open, not half a minute later.
+func TestH_FailureCheckDoesNotWaitAfterAPing(t *testing.T) {
+	m, _, _, other, tests := proofMonitor(t, false)
+	other.Store(true)
+	state := m.reg().outbounds["proxy"]
+	state.mu.Lock()
+	state.history.Time = time.Now()
+	state.mu.Unlock()
+	failSites(m, defaultFailureCheckFailures, errRefused)
+	require.False(t, isTentative(m), "compared, not marked")
+	testedAgain(t, m, tests)
+	require.Equal(t, TimeoutDelay, lastResult(m).Delay)
 }
