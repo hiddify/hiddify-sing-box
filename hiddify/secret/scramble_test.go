@@ -2,6 +2,7 @@ package secret
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -18,7 +19,9 @@ func TestH_ScrambledPrivateKeyOpens(t *testing.T) {
 
 	key, err := DecodeB64(priv)
 	require.NoError(t, err)
-	raw, err := DecodeB64(scrambled)
+	require.Contains(t, scrambled, "NOT_allowed_to_extract")
+	require.NotContains(t, scrambled, " ", "it is one word of -ldflags")
+	raw, err := DecodeB64(strings.TrimPrefix(scrambled, privateKeyNotice))
 	require.NoError(t, err)
 	require.NotContains(t, scrambled, priv)
 	require.False(t, bytes.Contains(raw, key), "the key is not in the embedded value")

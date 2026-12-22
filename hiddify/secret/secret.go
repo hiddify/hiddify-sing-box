@@ -122,11 +122,8 @@ func appPrivateKey() (*ecdh.PrivateKey, error) {
 	if privateKey == "" {
 		return nil, nil
 	}
-	raw, err := DecodeB64(privateKey)
+	raw, err := embeddedKey(privateKey)
 	if err != nil {
-		return nil, err
-	}
-	if raw, err = unscramble(raw); err != nil {
 		return nil, err
 	}
 	return ecdh.X25519().NewPrivateKey(raw)
