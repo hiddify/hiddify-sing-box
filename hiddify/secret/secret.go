@@ -104,7 +104,7 @@ var (
 
 // officialPublicKey belongs to the private key in the hiddify-core GitHub Actions secret
 // HIDDIFY_PRIVATE_KEY.
-const officialPublicKey = "hQ3aUxJdYlsau3PhwivfDoGTV0ZAKgRo6-OBI67Q_hg"
+const officialPublicKey = "tCR34Gq2ONm7iPx1ylwWpQ-re_gj5cZk9x_vC05aG0k"
 
 func init() {
 	if priv, err := appPrivateKey(); err == nil && priv != nil && PublicKey == officialPublicKey {
