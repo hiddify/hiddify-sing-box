@@ -353,7 +353,7 @@ replace github.com/metacubex/utls => github.com/Leadaxe/utls-lx v1.8.8-0.2026101
 
 replace github.com/sagernet/sing => ./replace/sing
 
-replace github.com/Psiphon-Labs/psiphon-tunnel-core => github.com/hiddify/psiphon-tunnel-core v0.0.0-20261212233921-18492d8796ee
+replace github.com/Psiphon-Labs/psiphon-tunnel-core => github.com/hiddify/psiphon-tunnel-core v0.0.0-20261222001200-e8d22aefae0f
 
 replace github.com/sagernet/sing-openvpn => ./replace/sing-openvpn
 
