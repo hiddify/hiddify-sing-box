@@ -40,6 +40,7 @@ const (
 	NetworkStrategyDefault NetworkStrategy = iota
 	NetworkStrategyFallback
 	NetworkStrategyHybrid
+	NetworkStrategySpread //H
 )
 
 var (
@@ -47,6 +48,7 @@ var (
 		NetworkStrategyDefault:  "default",
 		NetworkStrategyFallback: "fallback",
 		NetworkStrategyHybrid:   "hybrid",
+		NetworkStrategySpread:   "spread", //H
 	}
 	StringToNetworkStrategy = common.ReverseMap(networkStrategyToString)
 )

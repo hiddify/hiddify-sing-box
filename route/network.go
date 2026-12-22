@@ -18,6 +18,7 @@ import (
 	"github.com/sagernet/sing-box/common/sourceaddr"
 	"github.com/sagernet/sing-box/common/taskmonitor"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/hiddify/linkspread" //H
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common"
@@ -75,6 +76,7 @@ type NetworkManager struct {
 	powerUpdateAccess       sync.Mutex
 	powerUpdateCancel       context.CancelFunc
 	hNetwork                hNetworkState //H
+	hSpread                 hSpreadState  //H
 }
 
 func NewNetworkManager(ctx context.Context, logger logger.ContextLogger, options option.RouteOptions, dnsOptions option.DNSOptions) (*NetworkManager, error) {
@@ -117,6 +119,7 @@ func NewNetworkManager(ctx context.Context, logger logger.ContextLogger, options
 		outbound:          service.FromContext[adapter.OutboundManager](ctx),
 		needWIFIState:     hasRule(options.Rules, isWIFIRule) || hasDNSRule(dnsOptions.Rules, isWIFIDNSRule),
 	}
+	nm.hSpread.pool = linkspread.NewPool() //H
 	if options.DefaultNetworkStrategy != nil {
 		if options.DefaultInterface != "" {
 			return nil, E.New("`default_network_strategy` is conflict with `default_interface`")
@@ -186,6 +189,7 @@ func (r *NetworkManager) Start(stage adapter.StartStage, scope *adapter.Scope) e
 				return err
 			}
 			scope.Add(r.interfaceMonitor.Close)
+			r.hStartSpread(scope) //H
 			if !r.autoDetectInterface && r.defaultOptions.BindInterface != "" {
 				bindInterface, err := r.interfaceFinder.ByName(r.defaultOptions.BindInterface)
 				if err == nil && bindInterface.Flags&net.FlagUp != 0 {
@@ -550,6 +554,7 @@ func (r *NetworkManager) ResetNetwork(ctx context.Context) {
 		}
 	}
 
+	r.hSpread.pool.Reset() //H
 	r.router.ResetNetwork()
 }
 

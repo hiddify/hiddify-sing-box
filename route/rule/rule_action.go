@@ -27,6 +27,9 @@ func newRuleActionRouteOptions(options option.RawRouteOptionsActionOptions) (Rul
 	if err != nil {
 		return RuleActionRouteOptions{}, err
 	}
+	if options.NetworkStrategy != nil && C.NetworkStrategy(*options.NetworkStrategy) == C.NetworkStrategySpread { //H: it is the dialer's own
+		return RuleActionRouteOptions{}, E.New("`network_strategy` \"spread\" is not supported in a rule action: set it on the outbound, or as `default_network_strategy`") //H
+	} //H
 	return RuleActionRouteOptions{
 		OverrideAddress:           M.ParseSocksaddrHostPort(options.OverrideAddress, 0),
 		OverridePort:              options.OverridePort,

@@ -747,6 +747,16 @@ changed the same code; Hiddify fixes were kept on top. For hiddify-core and the 
 - **Forks.** `sing`, `sing-vmess`, `sing-openvpn`, `wireguard-go` and `sing-tun` were merged with the
   upstream versions pinned by `go.mod`. Push each fork branch before the submodule pointers.
 
+## Network spread (internet bonding)
+
+- `route.default_network_strategy: "spread"` uses every network of the device at once ([page](features/network-spread.en.md)).
+  hiddify-core sets it, with `auto_detect_interface`, from the setting `network-bonding`, and gives the
+  direct outbounds `network_strategy: "default"`. It cannot be hot reloaded: the app reconnects.
+- On Android the app must request the mobile network (`ConnectivityManager.requestNetwork`) while the
+  setting is on, and call `UpdateDefaultInterface` again when any network comes, goes or gets
+  addresses, as the core reads the list of networks only then. A VPN network must be reported as
+  `InterfaceTypeOther`, or the core would use it as one of the networks.
+
 ## Repositories
 
 All forks have GitHub repos under `github.com/hiddify/` (`sing-tun`, `gvisor`, `wireguard-go`,

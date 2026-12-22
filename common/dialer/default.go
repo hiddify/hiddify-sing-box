@@ -55,6 +55,7 @@ type DefaultDialer struct {
 	fallbackNetworkType    []C.InterfaceType
 	networkFallbackDelay   time.Duration
 	networkLastFallback    common.TypedValue[time.Time]
+	hSpread                *hSpread //H
 }
 
 func NewDefault(ctx context.Context, options option.DialerOptions) (*DefaultDialer, error) {
@@ -73,6 +74,7 @@ func NewDefault(ctx context.Context, options option.DialerOptions) (*DefaultDial
 		fallbackNetworkType    []C.InterfaceType
 		networkFallbackDelay   time.Duration
 		autoDetectBindFunc     control.Func
+		spread                 *hSpread //H
 	)
 	if networkManager != nil {
 		interfaceFinder = networkManager.InterfaceFinder()
@@ -113,6 +115,11 @@ func NewDefault(ctx context.Context, options option.DialerOptions) (*DefaultDial
 	if networkManager != nil {
 		defaultOptions := networkManager.DefaultOptions()
 		if networkManager.AutoDetectInterface() && !disableDefaultBind && options.NetNs == "" {
+			var err error                                                       //H
+			spread, err = hNewSpread(networkManager, &options, &defaultOptions) //H
+			if err != nil {                                                     //H
+				return nil, err //H
+			} //H
 			if platformInterface != nil && platformInterface.UsePlatformNetworkInterfaces() {
 				networkStrategy = (*C.NetworkStrategy)(options.NetworkStrategy)
 				networkType = common.Map(options.NetworkType, option.InterfaceType.Build)
@@ -135,7 +142,9 @@ func NewDefault(ctx context.Context, options option.DialerOptions) (*DefaultDial
 				listenConfig.Control = control.Append(listenConfig.Control, bindFunc)
 			} else {
 				bindFunc := networkManager.AutoDetectInterfaceFunc()
-				dialer.Control = control.Append(dialer.Control, bindFunc)
+				if spread == nil { //H: else appended last, below
+					dialer.Control = control.Append(dialer.Control, bindFunc)
+				} //H
 				autoDetectBindFunc = bindFunc
 			}
 		} else if defaultOptions.BindInterface != "" && !disableDefaultBind && options.NetNs == "" {
@@ -221,6 +230,12 @@ func NewDefault(ctx context.Context, options option.DialerOptions) (*DefaultDial
 	if bind6.Addr.Unmap().Is4() || bind6.Prefix.Addr().Unmap().Is4() {
 		return nil, E.New("inet6_bind_address requires an IPv6 address or prefix")
 	}
+	if spread != nil { //H
+		spread.dialer = dialer         //H
+		if autoDetectBindFunc != nil { //H
+			dialer.Control = control.Append(dialer.Control, autoDetectBindFunc) //H
+		} //H
+	} //H
 	var sourceAddresses *sourceaddr.Table
 	if bind4.Prefix.IsValid() || bind6.Prefix.IsValid() {
 		if networkManager != nil && options.NetNs == "" {
@@ -251,6 +266,7 @@ func NewDefault(ctx context.Context, options option.DialerOptions) (*DefaultDial
 		networkFallbackDelay:   networkFallbackDelay,
 	}
 	defaultDialer.canUseNetworkStrategy.Store(true)
+	defaultDialer.hSpread = spread //H
 	return defaultDialer, nil
 }
 
@@ -276,6 +292,11 @@ func (d *DefaultDialer) DialContext(ctx context.Context, network string, address
 	} else if address.IsDomain() {
 		return nil, E.New("domain not resolved")
 	}
+	if d.hSpread != nil { //H
+		if conn, spread, err := d.hSpread.dial(ctx, d, network, address, []netip.Addr{address.Addr}, 0); spread { //H
+			return conn, err //H
+		} //H
+	} //H
 	if d.networkStrategy == nil || !d.canUseNetworkStrategy.Load() {
 		if d.netns == "" && address.Addr.Zone() == "" && isLinkScoped(address.Addr) {
 			if d.bindInterface != "" {
@@ -364,6 +385,11 @@ func (d *DefaultDialer) DialParallelNetwork(ctx context.Context, network string,
 	if len(destinationAddresses) == 0 {
 		destinationAddresses = []netip.Addr{destination.Addr}
 	}
+	if d.hSpread != nil && strategy == nil { //H
+		if conn, spread, err := d.hSpread.dial(ctx, d, network, destination, destinationAddresses, fallbackDelay); spread { //H
+			return conn, err //H
+		} //H
+	} //H
 	if d.networkStrategy == nil || !d.canUseNetworkStrategy.Load() {
 		strategy = nil
 	} else if strategy == nil {

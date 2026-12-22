@@ -14,6 +14,7 @@ an English and a Persian version.
 - [PROXY protocol](features/proxy-protocol.en.md): inbounds read the PROXY protocol header and the direct outbound sends it.
 - [Background clock](features/background-clock.en.md): a wrong device clock is corrected from a time server without holding up the start, and the correction is remembered for the next run.
 - [Adaptive processors](features/adaptive-processors.en.md): the core runs on one Go processor while it has little to do and takes more under load, which halves the CPU a QUIC, WireGuard or OpenVPN tunnel uses on macOS.
+- [Network spread](features/network-spread.en.md): the TCP connections to the servers are spread over all the networks of the device (Wi-Fi, mobile data, Ethernet) at once, and a network that does not reach a server is left out.
 - [Paced reads](features/paced-reads.en.md): a busy connection is read a moment later, so that each read brings a batch of packets instead of one, which saves CPU on fast downloads.
 - [Read ahead](features/read-ahead.en.md): a VMess or Shadowsocks client over plain TCP reads its socket 64 KB at a time instead of in two system calls per chunk; downloads a quarter (VMess) to two thirds (Shadowsocks) faster.
 - [Proxy security](features/proxy-security.en.md): every outbound and endpoint is marked secure or not secure from its options (plaintext, no cipher, weak cipher, TLS without verification), for the app to show.

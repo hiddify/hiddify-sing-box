@@ -123,6 +123,8 @@ its changes small and close to upstream so it can follow every sing-box release.
 - [Adaptive processors](docs/hiddify/features/adaptive-processors.en.md): the core runs on one Go
   processor while it has little to do and takes more under load, about half the CPU for a QUIC,
   WireGuard or OpenVPN tunnel on macOS.
+- [Network spread](docs/hiddify/features/network-spread.en.md): the TCP connections to the servers are
+  spread over all the networks of the device at once (Wi-Fi, mobile data, Ethernet).
 - [Paced reads](docs/hiddify/features/paced-reads.en.md): a busy connection is read a moment
   later, so that each read brings a batch of packets instead of one.
 - [Read ahead](docs/hiddify/features/read-ahead.en.md): a VMess or Shadowsocks client over plain
