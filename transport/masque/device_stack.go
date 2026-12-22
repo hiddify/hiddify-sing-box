@@ -152,9 +152,15 @@ func (w *stackDevice) ListenPacket(ctx context.Context, destination M.Socksaddr)
 	}
 	var networkProtocol tcpip.NetworkProtocolNumber
 	if destination.IsIPv4() {
+		if !w.inet4Address.IsValid() { //H: as DialContext; without it a panic
+			return nil, E.New("missing IPv4 local address") //H
+		} //H
 		networkProtocol = header.IPv4ProtocolNumber
 		bind.Addr = tun.AddressFromAddr(w.inet4Address)
 	} else {
+		if !w.inet6Address.IsValid() { //H
+			return nil, E.New("missing IPv6 local address") //H
+		} //H
 		networkProtocol = header.IPv6ProtocolNumber
 		bind.Addr = tun.AddressFromAddr(w.inet6Address) //H: was the IPv4 address
 	}
