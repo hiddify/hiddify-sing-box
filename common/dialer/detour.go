@@ -7,6 +7,8 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing/common"
+	"github.com/sagernet/sing/common/bufio"
+	"github.com/sagernet/sing/common/bufio/deadline"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -93,7 +95,13 @@ func (d *DetourDialer) DialContext(ctx context.Context, network string, destinat
 	if err != nil {
 		return nil, err
 	}
-	return dialer.DialContext(ctx, network, destination)
+	conn, err := dialer.DialContext(ctx, network, destination)
+	//H: a read deadline that works, as the router gives it: QUIC stops its reading with one, and a
+	// proxy's UDP over a stream has none, so a cancelled dial or a close never ended
+	if err == nil && N.NetworkName(network) == N.NetworkUDP && deadline.NeedAdditionalReadDeadline(conn) {
+		conn = deadline.NewConn(conn)
+	}
+	return conn, err
 }
 
 func (d *DetourDialer) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
@@ -101,7 +109,11 @@ func (d *DetourDialer) ListenPacket(ctx context.Context, destination M.Socksaddr
 	if err != nil {
 		return nil, err
 	}
-	return dialer.ListenPacket(ctx, destination)
+	conn, err := dialer.ListenPacket(ctx, destination)
+	if err == nil && deadline.NeedAdditionalReadDeadline(conn) { //H: see DialContext
+		conn = deadline.NewPacketConn(bufio.NewPacketConn(conn))
+	}
+	return conn, err
 }
 
 func (d *DetourDialer) Upstream() any {
