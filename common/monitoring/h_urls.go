@@ -2,6 +2,7 @@ package monitoring
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/sagernet/sing-box/option"
 )
@@ -46,7 +47,7 @@ func (m *OutboundMonitoring) SetURLs(options option.MonitoringOptions) {
 	m.currentLinkIndex.Store(0)
 	running := m.started && !m.closed
 	m.access.Unlock()
-	m.logger.Info("MONITORING test URLs: ", urls)
+	m.logger.Info("MONITORING test URLs: ", strings.Join(urls, ", "))
 	if running {
 		m.retestEvery("the test URLs changed")
 	}

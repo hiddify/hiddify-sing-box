@@ -116,7 +116,7 @@ func TestH_HotReloadMonitoringURLs(t *testing.T) {
 	ctx := include.Context(context.Background())
 	withURLs := func(urls string) string {
 		return `{
-	"log": {"disabled": true},
+	"log": {"level": "info", "output": "/dev/null"},
 	"outbounds": [
 		{"type": "selector", "tag": "select", "outbounds": ["a", "b"], "default": "a"},
 		{"type": "direct", "tag": "a"},
