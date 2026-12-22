@@ -312,7 +312,7 @@ func (t *adaptiveTimer) releaseIdleMemory(sample memorySample, connections int) 
 	t.lastGCCycles = readGCCycles()
 	t.releaseGCCycles = t.lastGCCycles
 	t.access.Unlock()
-	t.logger.Trace("released idle memory, usage: ", byteformats.FormatMemoryBytes(sample.usage), " -> ", byteformats.FormatMemoryBytes(memory.Total()))
+	t.logger.Trace("released idle memory, usage: ", byteformats.FormatMemoryBytes(sample.usage), " -> ", byteformats.FormatMemoryBytes(MemoryUsage())) //H
 }
 
 func hasMeaningfulDrop(previous int, current int) bool {
@@ -470,7 +470,7 @@ func nextPressureState(shouldTrigger, shouldArm bool) pressureState {
 
 func readMemorySample(mode policyMode) memorySample {
 	sample := memorySample{
-		usage: memory.Total(),
+		usage: MemoryUsage(), //H
 	}
 	if mode == policyModeAvailable || mode == policyModeNetworkExtension {
 		sample.availableKnown = true

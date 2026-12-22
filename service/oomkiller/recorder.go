@@ -245,7 +245,7 @@ func (r *Recorder) releaseDraftLocked() {
 }
 
 func (r *Recorder) WriteReport() error {
-	sample := memorySample{usage: memory.Total()}
+	sample := memorySample{usage: MemoryUsage()} //H
 	if memory.AvailableAvailable() {
 		sample.availableKnown = true
 		sample.available = memory.Available()

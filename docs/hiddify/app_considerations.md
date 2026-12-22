@@ -533,6 +533,7 @@ do about it. Items marked **Required** break or misbehave until they are handled
 
 ## Behaviour the app should know about
 
+- **OOM killer inside a larger process.** `oomkiller.CountGoMemoryOnly()` makes the killer, its reports and `oomkiller.MemoryUsage()` count the Go runtime's memory instead of the process's footprint. hiddify-core calls it in the iOS Simulator, where the engine runs in the app's process under the network extension's 50 MB limit. Memory outside Go (cronet, the binary's own pages) is not counted there.
 - **An interrupted start says so.** `StartedService.StartOrReloadService` returns
   `daemon.ErrStartInterrupted` (a `context.Canceled`) when a stop, another start or
   `InterruptStart` gave it up, and leaves the status IDLE; it returned nil, as for a start that
