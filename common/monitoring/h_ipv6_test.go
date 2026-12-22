@@ -70,7 +70,7 @@ func TestH_MonitoringLearnsIPv6(t *testing.T) {
 	supported, known = m.OutboundIPv6("a")
 	require.True(t, known && supported, "one failure after a success is the destination's")
 
-	grp.selected = b
+	grp.sel(b)
 	m.ObserveIPv6("b", false)
 	m.ObserveIPv6("b", false)
 	supported, known = m.OutboundIPv6("grp")

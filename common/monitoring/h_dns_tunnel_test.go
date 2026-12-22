@@ -41,7 +41,7 @@ func TestH_TimeoutFactorFollowsDNSTunnels(t *testing.T) {
 	require.Equal(t, time.Duration(1), m.timeoutFactor(plain))
 	require.Equal(t, time.Duration(dnsTunnelTimeoutFactor), m.timeoutFactor(group), "a group that selects a DNS tunnel")
 	require.Equal(t, time.Duration(dnsTunnelTimeoutFactor), m.timeoutFactor(chained), "an outbound that dials through one")
-	group.selected = plain
+	group.sel(plain)
 	require.Equal(t, time.Duration(1), m.timeoutFactor(group))
 	for _, outboundType := range []string{C.TypeDNSTT, C.TypeMasterDNS} {
 		out := &hTypedOutbound{fakeOutbound: fakeOutbound{tag: outboundType}, outboundType: outboundType}

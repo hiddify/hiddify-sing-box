@@ -51,11 +51,22 @@ func (f *fakeOutbound) ListenPacket(ctx context.Context, destination M.Socksaddr
 type fakeGroup struct {
 	fakeOutbound
 	all      []string
+	access   sync.Mutex // the monitoring reads selected on its own goroutines
 	selected adapter.Outbound
 }
 
-func (g *fakeGroup) All() []string                                     { return g.all }
-func (g *fakeGroup) Selected(network string) adapter.Outbound          { return g.selected }
+func (g *fakeGroup) sel(outbound adapter.Outbound) {
+	g.access.Lock()
+	defer g.access.Unlock()
+	g.selected = outbound
+}
+
+func (g *fakeGroup) All() []string { return g.all }
+func (g *fakeGroup) Selected(network string) adapter.Outbound {
+	g.access.Lock()
+	defer g.access.Unlock()
+	return g.selected
+}
 func (g *fakeGroup) AttachConnection(closer io.Closer) (detach func()) { return func() {} }
 
 type fakeOutboundManager struct {

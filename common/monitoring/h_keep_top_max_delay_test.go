@@ -48,10 +48,10 @@ func TestH_KeepTopMaxDelay(t *testing.T) {
 	require.NotContains(t, m.OutboundsHistory("select"), "p1", "too slow: it rests")
 
 	// selected by the user: used whatever its ping
-	selector.selected = lazies[1]
+	selector.sel(lazies[1])
 	require.NoError(t, m.SignalChange("select"))
 	require.Equal(t, []string{"p0", "p1", "p3"}, usedLazies(m, lazies))
-	selector.selected = plain
+	selector.sel(plain)
 	require.NoError(t, m.SignalChange("select"))
 	require.Equal(t, []string{"p0", "p3"}, usedLazies(m, lazies))
 

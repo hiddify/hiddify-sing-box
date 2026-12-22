@@ -135,10 +135,10 @@ func TestH_KeepTopPicksInStages(t *testing.T) {
 	}
 
 	// selected by the user while it rests: used, beside the kept ones
-	selector.selected = lazies[2]
+	selector.sel(lazies[2])
 	require.NoError(t, m.SignalChange("select"))
 	require.Equal(t, []string{"p2", "p5", "p7"}, usedLazies(m, lazies))
-	selector.selected = plain
+	selector.sel(plain)
 	require.NoError(t, m.SignalChange("select"))
 	require.Equal(t, []string{"p5", "p7"}, usedLazies(m, lazies), "no longer selected: the fastest two again")
 	// with room for more, one that was only selected still leaves when it is not: the pick did
@@ -146,16 +146,16 @@ func TestH_KeepTopPicksInStages(t *testing.T) {
 	m.SetKeepTop(&option.KeepTopOptions{Count: 4, Batch: 3})
 	require.Eventually(t, func() bool { return slices.Equal(keptLazies(m), []string{"p2", "p5", "p7"}) }, 30*time.Second, 5*time.Millisecond)
 	lazies[2].delay.Store(-1)
-	selector.selected = lazies[3]
+	selector.sel(lazies[3])
 	require.NoError(t, m.SignalChange("select"))
 	require.Equal(t, []string{"p2", "p3", "p5", "p7"}, usedLazies(m, lazies))
-	selector.selected = plain
+	selector.sel(plain)
 	require.NoError(t, m.SignalChange("select"))
 	require.Equal(t, []string{"p2", "p5", "p7"}, usedLazies(m, lazies), "p3 leaves though only three of four are kept")
 	lazies[2].delay.Store(120)
 	m.SetKeepTop(&option.KeepTopOptions{Count: 2, Batch: 3})
 	require.Equal(t, []string{"p5", "p7"}, usedLazies(m, lazies))
-	selector.selected = lazies[2]
+	selector.sel(lazies[2])
 	require.NoError(t, m.SignalChange("select"))
 
 	// the kept ones die, others work now: a new pick finds them
@@ -164,7 +164,7 @@ func TestH_KeepTopPicksInStages(t *testing.T) {
 	lazies[0].delay.Store(30)
 	lazies[1].delay.Store(40)
 	lazies[5].delay.Store(-1)
-	selector.selected = plain
+	selector.sel(plain)
 	require.NoError(t, m.TestNow("p2"))
 	require.NoError(t, m.TestNow("p5"))
 	require.NoError(t, m.TestNow("p7"))

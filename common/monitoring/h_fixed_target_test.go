@@ -91,7 +91,7 @@ func TestH_MonitoringFixedTargetInGroupURLTested(t *testing.T) {
 		return socksTarget(), nil
 	}}}
 	sel := &fakeGroup{fakeOutbound: fakeOutbound{tag: "select", deps: []string{"dnstt"}}, all: []string{"dnstt"}}
-	sel.selected = tunnel
+	sel.sel(tunnel)
 	m := fixedTargetMonitor(t, tunnel, sel)
 
 	require.Eventually(t, func() bool { return m.getUrlTest("dnstt").Delay == TimeoutDelay }, 8*time.Second, 10*time.Millisecond)

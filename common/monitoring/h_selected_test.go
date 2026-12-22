@@ -85,7 +85,7 @@ func TestH_MonitoringTestsTheSelectionFirstAndOnChange(t *testing.T) {
 	// seconds (see recentResult)
 	require.Eventually(t, func() bool { return m.reg().outbounds["a"].tested() }, 5*time.Second, 10*time.Millisecond)
 	before := len(dialed())
-	selector.selected = a
+	selector.sel(a)
 	ageResult(m, "a")
 	require.NoError(t, m.SignalChange("select"))
 	require.Eventually(t, func() bool {

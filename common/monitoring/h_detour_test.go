@@ -20,7 +20,7 @@ func TestH_ResolveDetour(t *testing.T) {
 	require.Equal(t, "empty", ResolveDetour(&fakeGroup{fakeOutbound: fakeOutbound{tag: "empty"}}, N.NetworkUDP), "a group with no selection")
 
 	loop := &fakeGroup{fakeOutbound: fakeOutbound{tag: "loop"}}
-	loop.selected = loop
+	loop.sel(loop)
 	require.Equal(t, "loop", ResolveDetour(loop, N.NetworkUDP), "a cycle ends")
 }
 
@@ -42,13 +42,13 @@ func TestH_DetourMoveTellsWhoMoved(t *testing.T) {
 	selector := &fakeSelector{fakeGroup{fakeOutbound: fakeOutbound{tag: "select"}, selected: auto}}
 
 	before := detourPath(selector, N.NetworkUDP)
-	auto.selected = b
+	auto.sel(b)
 	change, moved := detourMove(nil, before, detourPath(selector, N.NetworkUDP))
 	require.True(t, moved)
 	require.Equal(t, DetourChange{From: "a", To: "b", Automatic: true}, change, "the URL test inside the selector moved")
 
 	before = detourPath(selector, N.NetworkUDP)
-	selector.selected = a
+	selector.sel(a)
 	change, moved = detourMove(nil, before, detourPath(selector, N.NetworkUDP))
 	require.True(t, moved)
 	require.Equal(t, DetourChange{From: "b", To: "a"}, change, "the user moved the selector")
