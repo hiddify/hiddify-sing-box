@@ -22,6 +22,13 @@ func WithSizeLimit(limit int32) Option {
 	}
 }
 
+// WithChangingLimit returns an Option for Pipe to ask for its size limit at each write. //H
+func WithChangingLimit(limit func() int32) Option {
+	return func(opt *pipeOption) {
+		opt.limitNow = limit
+	}
+}
+
 // DiscardOverflow returns an Option for Pipe to discard writes if full.
 func DiscardOverflow() Option {
 	return func(opt *pipeOption) {

@@ -21,11 +21,15 @@ const (
 )
 
 type pipeOption struct {
-	limit           int32 // maximum buffer size in bytes
+	limit           int32        // maximum buffer size in bytes
+	limitNow        func() int32 //H: instead of limit, when it changes; called with the pipe locked
 	discardOverflow bool
 }
 
 func (o *pipeOption) isFull(curSize int32) bool {
+	if o.limitNow != nil { //H
+		return curSize > o.limitNow() //H
+	} //H
 	return o.limit >= 0 && curSize > o.limit
 }
 

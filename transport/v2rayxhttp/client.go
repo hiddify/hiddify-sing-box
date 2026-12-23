@@ -195,15 +195,17 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 	// code relies on this behavior. Subtract 1 so that together with
 	// uploadWriter wrapper, exact size limits can be enforced
 	// uploadPipeReader, uploadPipeWriter := pipe.New(pipe.WithSizeLimit(maxUploadSize - 1))
+	size := hNewPostSize(maxUploadSize, scMinPostsIntervalMs) //H: a post grows with what the network takes, see h_post_size.go
 	// H: the pipe takes a write while it holds no more than its limit, and the writer puts in
 	// pieces of hUploadPiece at most: a post is never bigger than maxUploadSize
-	uploadPipeReader, uploadPipeWriter := pipe.New(pipe.WithSizeLimit(maxUploadSize - hUploadPiece(maxUploadSize))) //H
+	uploadPipeReader, uploadPipeWriter := pipe.New(pipe.WithChangingLimit(size.pipeLimit)) //H
 	conn.writer = uploadWriter{
 		uploadPipeWriter,
 		maxUploadSize,
 	}
 	ctx = context.WithoutCancel(ctx) //H: the uploads belong to the conn, which outlives the dial context
 	go func() {
+		defer size.Close() //H
 		var seq int64
 		var lastWrite time.Time
 		var requestOnly bool //H: the upload before carried the proxy protocol's request and nothing else
@@ -235,11 +237,12 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 			// by offloading the uploads into a buffered pipe, multiple conn.Write
 			// calls get automatically batched together into larger POST requests.
 			// without batching, bandwidth is extremely limited.
-			chunk, err := uploadPipeReader.ReadMultiBuffer()
+			chunk, err := size.next(uploadPipeReader) //H
 			if err != nil {
 				break
 			}
 			lastWrite = time.Now()
+			length := chunk.Len()                                //H: the chunk is the upload's from here on
 			requestOnly = seq == 1 && chunk.Len() < hRequestOnly //H: seq was counted up above: this is the first upload
 			if dynamicXmuxClient != nil && (dynamicXmuxClient.LeftRequests.Add(-1) <= 0 ||
 				(dynamicXmuxClient.UnreusableAt != time.Time{} && lastWrite.After(dynamicXmuxClient.UnreusableAt))) {
@@ -274,6 +277,7 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 				}
 
 			}
+			size.sent(length, time.Since(lastWrite)) //H
 		}
 	}()
 	return &conn, nil
