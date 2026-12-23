@@ -66,6 +66,9 @@ do about it. Items marked **Required** break or misbehave until they are handled
   which TSPU does not target yet. Nothing to change in configs.
 - **Xray-core v26.12.22.** finalmask, KCP and XDRIVE now use Xray v26.12.22 (`cb0b20ee851d`), with
   libxray v1.261222.0 in hiddify-core. New masks: `turn` and `proxy-protocol`.
+- **XDRIVE runs Mux.Cool.** Always, with nothing to set; a VLESS outbound with `flow` over `xdrive` is
+  now a configuration error. Over Google Drive a client and a server from before and after this
+  update do not find each other: update both.
 - **Xray-core v26.11.9.** finalmask, KCP and XDRIVE used Xray v26.11.9 (`676eaf66f8f0`).
   hiddify-core must move `github.com/xtls/libxray` to a release built on the same Xray commit, or
   `./v2/...` stops compiling.
@@ -652,9 +655,9 @@ do about it. Items marked **Required** break or misbehave until they are handled
   in link parsing for the new masks.
 - **XDRIVE.** The `xdrive` transport needs VLESS with `encryption` for an Xray server. The
   outbound's `server` and `server_port` are required but unused; the app may show them as
-  meaningless for such a profile. Each proxy connection is its own storage session, since the
-  client has no Mux.Cool: a profile on Google Drive is slow and spends API quota, so a URL test
-  every few minutes costs a session each time.
+  meaningless for such a profile. All proxy connections share storage sessions (Mux.Cool), which
+  close after 16 idle seconds: a profile on Google Drive is still slow and spends API quota, so a
+  URL test every few minutes costs a session each time.
 
 - **URL test.** A dial that fails because the path is dead moves the group to another member
   immediately, without closing live connections, so the selected member can change between tests.

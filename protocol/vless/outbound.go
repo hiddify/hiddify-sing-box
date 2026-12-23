@@ -16,6 +16,7 @@ import (
 	"github.com/sagernet/sing-box/common/tls"
 	"github.com/sagernet/sing-box/common/vision"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/hiddify/muxcool" //H
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/protocol/vless/encryption"
@@ -54,6 +55,7 @@ type Outbound struct {
 	xudp            bool
 	encryption      *encryption.ClientInstance
 	vision          bool
+	muxCool         *muxcool.Client //H: for XDRIVE
 }
 
 func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.VLESSOutboundOptions) (adapter.Outbound, error) {
@@ -129,6 +131,12 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		// H: every dial made a connection to the server and then failed on this, leaving it open
 		return nil, E.New("flow ", flow, " needs TLS, REALITY or VLESS encryption") //H
 	} //H
+	if common.PtrValueOrDefault(options.Transport).Type == C.V2RayTransportTypeXDrive { //H
+		if flow != "" { //H
+			return nil, E.New("flow is not supported over xdrive") //H
+		} //H
+		outbound.muxCool = outbound.newMuxCool() //H
+	} //H
 	outbound.multiplexDialer, err = mux.NewClientWithOptions((*vlessDialer)(outbound), logger, muxOpts)
 	if err != nil {
 		return nil, err
@@ -171,7 +179,7 @@ func (h *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (n
 }
 
 func (h *Outbound) MultiplexEnabled() bool {
-	if h.multiplexDialer != nil {
+	if h.multiplexDialer != nil || h.muxCool != nil { //H
 		return true
 	}
 	multiplexTransport, isMultiplexTransport := h.transport.(adapter.V2RayMultiplexClientTransport)
@@ -185,6 +193,9 @@ func (h *Outbound) InterfaceUpdated(ctx context.Context) {
 	if h.multiplexDialer != nil {
 		h.multiplexDialer.Reset()
 	}
+	if h.muxCool != nil { //H
+		h.muxCool.Reset() //H
+	} //H
 }
 
 func (h *Outbound) SetKeepIdleConnections(keep bool) {
@@ -205,6 +216,9 @@ func (h *Outbound) CloseIdleConnections() {
 	if h.multiplexDialer != nil {
 		h.multiplexDialer.CloseIdleConnections()
 	}
+	if h.muxCool != nil { //H
+		h.muxCool.CloseIdleConnections() //H
+	} //H
 }
 
 func (h *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
@@ -217,6 +231,9 @@ func (h *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	if h.multiplexDialer != nil {
 		scope.Add(h.multiplexDialer.Close)
 	}
+	if h.muxCool != nil { //H
+		scope.Add(h.muxCool.Close) //H
+	} //H
 	return nil
 }
 
@@ -226,6 +243,9 @@ func (h *vlessDialer) DialContext(ctx context.Context, network string, destinati
 	ctx, metadata := adapter.ExtendContext(ctx)
 	metadata.Outbound = h.Tag()
 	metadata.Destination = destination
+	if h.muxCool != nil { //H
+		return h.dialMuxCool(ctx, network, destination) //H
+	} //H
 	var conn net.Conn
 	// H: whatever fails once the connection to the server is made closes it. Each failure had to
 	// close it itself and several did not (a Vision error, a domain destination with packetaddr,
@@ -354,6 +374,9 @@ func (h *vlessDialer) ListenPacket(ctx context.Context, destination M.Socksaddr)
 	ctx, metadata := adapter.ExtendContext(ctx)
 	metadata.Outbound = h.Tag()
 	metadata.Destination = destination
+	if h.muxCool != nil { //H
+		return h.muxCool.ListenPacket(ctx, destination) //H
+	} //H
 	var conn net.Conn
 	defer func() { //H: as in DialContext: a failure closes the connection to the server
 		if err != nil && conn != nil { //H
