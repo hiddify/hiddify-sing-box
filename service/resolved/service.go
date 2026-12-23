@@ -123,7 +123,7 @@ func (i *Service) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		}
 		scope.Add(systemBus.Close)
 		i.systemBus = systemBus
-		err = systemBus.Export((*resolve1Manager)(i), "/org/freedesktop/resolve1", "org.freedesktop.resolve1.Manager")
+		err = systemBus.ExportMethodTable((*resolve1Manager)(i).methodTable(), "/org/freedesktop/resolve1", "org.freedesktop.resolve1.Manager") //H
 		if err != nil {
 			return err
 		}
