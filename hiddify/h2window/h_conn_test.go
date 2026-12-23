@@ -144,13 +144,16 @@ func TestH_WindowShrinksForSlowReader(t *testing.T) {
 		defer conn.access.Unlock()
 		return conn.streams[1].window
 	}
-	_, err := io.CopyN(io.Discard, body, 64<<20)
-	require.NoError(t, err)
-	require.Greater(t, window(), int64(1<<20))
+	// not at one moment only: the window also shrinks when the test itself falls behind
+	for read := 0; window() <= 1<<20; read++ {
+		require.Less(t, read, 192, "the window never grew")
+		_, err := io.CopyN(io.Discard, body, 1<<20)
+		require.NoError(t, err)
+	}
 	buffer := make([]byte, 64<<10)
 	for deadline := time.Now().Add(20 * time.Second); window() > startWindow && time.Now().Before(deadline); {
 		time.Sleep(15 * time.Millisecond)
-		_, err = io.ReadFull(body, buffer)
+		_, err := io.ReadFull(body, buffer)
 		require.NoError(t, err)
 	}
 	require.LessOrEqual(t, window(), int64(startWindow))
