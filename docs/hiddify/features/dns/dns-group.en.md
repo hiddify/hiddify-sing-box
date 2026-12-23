@@ -30,7 +30,7 @@ The group has four modes:
 | Mode | What it does |
 |---|---|
 | `parallel` (default) | Asks every server at once and returns the first good answer. |
-| `sequential` | Asks the servers in order until one gives a good answer, the best scored first: the next one at once when a server fails, and after 500 ms when it is silent, while it goes on. A server that answers moves up and one that fails moves down, and each server gets a bounded share of the query's time. |
+| `sequential` | Asks the servers in order until one gives a good answer, the best scored first: the next one at once when a server fails, and after 500 ms when it is silent (counted from when the proxy it is behind has connected), while it goes on. A server that answers moves up and one that fails moves down, and each server gets a bounded share of the query's time. |
 | `stable` | Asks only its current server. When that server fails, asks the others at once; the first to answer becomes the current server. |
 | `fastest` | Like `stable`, but keeps the current server only for `win_ttl`. Then it asks every server at once again and the fastest becomes the current server. |
 

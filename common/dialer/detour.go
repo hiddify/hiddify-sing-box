@@ -95,6 +95,7 @@ func (d *DetourDialer) DialContext(ctx context.Context, network string, destinat
 	if err != nil {
 		return nil, err
 	}
+	defer beginDetourDial(ctx)() //H
 	conn, err := dialer.DialContext(ctx, network, destination)
 	//H: a read deadline that works, as the router gives it: QUIC stops its reading with one, and a
 	// proxy's UDP over a stream has none, so a cancelled dial or a close never ended
@@ -109,6 +110,7 @@ func (d *DetourDialer) ListenPacket(ctx context.Context, destination M.Socksaddr
 	if err != nil {
 		return nil, err
 	}
+	defer beginDetourDial(ctx)() //H
 	conn, err := dialer.ListenPacket(ctx, destination)
 	if err == nil && deadline.NeedAdditionalReadDeadline(conn) { //H: see DialContext
 		conn = deadline.NewPacketConn(bufio.NewPacketConn(conn))

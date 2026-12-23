@@ -80,7 +80,7 @@ func patchRealityClientHelloSpec(spec *utls.ClientHelloSpec) {
 	if spec.TLSVersMax != 0 && spec.TLSVersMax < utls.VersionTLS13 {
 		spec.TLSVersMax = utls.VersionTLS13
 	}
-	spec.CipherSuites = withFirst(spec.CipherSuites, utls.TLS_AES_128_GCM_SHA256, utls.TLS_AES_256_GCM_SHA384, utls.TLS_CHACHA20_POLY1305_SHA256)
+	spec.CipherSuites = withMissing(spec.CipherSuites, utls.TLS_AES_128_GCM_SHA256, utls.TLS_AES_256_GCM_SHA384, utls.TLS_CHACHA20_POLY1305_SHA256)
 	var hasVersions, hasCurves, hasKeyShare, hasSignatureAlgorithms bool
 	for _, extension := range spec.Extensions {
 		switch extension := extension.(type) {
@@ -138,6 +138,16 @@ func realityKeyShares(keyShares []utls.KeyShare) []utls.KeyShare {
 	}
 	result := append(grease, utls.KeyShare{Group: utls.X25519MLKEM768}, utls.KeyShare{Group: utls.X25519})
 	return append(result, others...)
+}
+
+// withMissing adds, as withFirst does, only when values has none of added: a fingerprint with TLS 1.3
+// cipher suites keeps its own order (Firefox: AES-128, ChaCha20, AES-256; Safari: AES-256 first), or
+// the ClientHello is one no browser sends.
+func withMissing[T ~uint16](values []T, added ...T) []T {
+	if slices.ContainsFunc(values, func(value T) bool { return slices.Contains(added, value) }) {
+		return values
+	}
+	return withFirst(values, added...)
 }
 
 // withFirst returns values with first placed right after any leading GREASE values, in order,

@@ -3,10 +3,12 @@ package transport
 import (
 	"context"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/dialer"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/hiddify/rating"
 	"github.com/sagernet/sing-box/option"
@@ -32,6 +34,7 @@ const defaultSequentialMemberFloor = 2 * time.Second
 // the servers behind it ever being asked.
 type groupSequential struct {
 	memberTimeout time.Duration
+	detourDials   sync.Map // server tag -> *dialer.DetourDials, of all queries
 
 	scores     rating.Table[string]
 	generation atomic.Uint32 // counts the resets: a query of the network before teaches nothing
@@ -174,6 +177,7 @@ func (t *GroupTransport) exchangeSequential(ctx context.Context, transportManage
 	}
 	hedge := time.NewTimer(0)
 	defer hedge.Stop()
+	var connecting <-chan struct{} // closes when the detour of the server asked is connected
 	for len(query.asked) < len(order) || query.running > 0 {
 		var next <-chan time.Time
 		if len(query.asked) < len(order) {
@@ -184,8 +188,18 @@ func (t *GroupTransport) exchangeSequential(ctx context.Context, transportManage
 			finish(func() { t.finishCanceled(ctx, &collector, callback) })
 			return
 		case <-next:
+			var wait time.Duration
+			if connecting, wait = query.connecting(); connecting != nil {
+				continue
+			} else if wait > 0 {
+				hedge.Reset(wait)
+				continue
+			}
 			query.ask(ctx)
 			hedge.Reset(sequentialHedgeDelay)
+		case <-connecting:
+			connecting = nil
+			hedge.Reset(sequentialHedgeDelay) // the server itself is waited for from now on
 		case result := <-query.results:
 			query.running--
 			if result.err != nil && ctx.Err() != nil {
@@ -199,6 +213,7 @@ func (t *GroupTransport) exchangeSequential(ctx context.Context, transportManage
 				return
 			}
 			if query.running == 0 {
+				connecting = nil
 				hedge.Reset(0) // nothing to wait for: the next server at once
 			}
 		}
@@ -237,6 +252,7 @@ type sequentialQuery struct {
 	results          chan sequentialResult
 	asked            []sequentialState
 	cancels          []context.CancelFunc
+	dials            []*dialer.DetourDials
 	running          int
 	passedOver       []bool // by server, see groupSequential.record
 }
@@ -247,6 +263,8 @@ func (q *sequentialQuery) ask(ctx context.Context) {
 	index := len(q.asked)
 	tag := q.order[index]
 	memberContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), q.group.sequential.budget(ctx, len(q.order)-index))
+	memberContext, dials := dialer.ContextWithDetourDials(memberContext, q.group.sequential.dials(tag))
+	q.dials = append(q.dials, dials)
 	q.asked = append(q.asked, sequentialAsked)
 	q.cancels = append(q.cancels, cancel)
 	q.running++
@@ -325,4 +343,67 @@ func (q *sequentialQuery) learn(generation uint32) {
 		}
 	}
 	q.group.sequential.record(q.order[winner], failed, onlySlow)
+}
+
+func (s *groupSequential) dials(tag string) *dialer.DetourDials {
+	dials, _ := s.detourDials.LoadOrStore(tag, new(dialer.DetourDials))
+	return dials.(*dialer.DetourDials)
+}
+
+// connecting tells whether a server asked is still being reached through its detour: it returns a
+// channel that closes when it is, or how much of sequentialHedgeDelay is left since it was. No server
+// behind an outbound answers before that outbound has connected, so asking the next one through the
+// same outbound only adds a handshake. With a proxy far away or slow to answer, each lookup opened up
+// to nine connections to the proxy's server at once, which some networks block (hiddify-app #3041).
+// A next server with another detour is not held back, nor one behind a direct outbound, whose dial
+// hangs on a blocked address of the server itself. The wait is bounded by the share of the server asked.
+func (q *sequentialQuery) connecting() (<-chan struct{}, time.Duration) {
+	next := q.detours(q.order[len(q.asked)])
+	var wait time.Duration
+	for index, state := range q.asked {
+		if state != sequentialAsked || !slices.Equal(q.detours(q.order[index]), next) || q.group.dialsDirectly(next) {
+			continue
+		}
+		running, endedAt := q.dials[index].State()
+		if running == nil && endedAt.IsZero() {
+			// no dial of its own: it may wait for one of another query, on a shared connection
+			running, _ = q.group.sequential.dials(q.order[index]).State()
+		}
+		if running != nil {
+			return running, 0
+		}
+		if !endedAt.IsZero() {
+			wait = max(wait, sequentialHedgeDelay-time.Since(endedAt))
+		}
+	}
+	return nil, wait
+}
+
+func (q *sequentialQuery) detours(tag string) []string {
+	transport, loaded := q.transportManager.Transport(tag)
+	if !loaded {
+		return nil
+	}
+	referrer, isReferrer := transport.(adapter.Referrer)
+	if !isReferrer {
+		return nil
+	}
+	detours, _ := referrer.References()
+	return detours
+}
+
+// dialsDirectly reports whether one of detours uses a direct outbound now.
+func (t *GroupTransport) dialsDirectly(detours []string) bool {
+	outboundManager := service.FromContext[adapter.OutboundManager](t.ctx)
+	if outboundManager == nil {
+		return false
+	}
+	return slices.ContainsFunc(detours, func(detour string) bool {
+		outbound, loaded := outboundManager.Outbound(detour)
+		if !loaded {
+			return false
+		}
+		path := adapter.GroupPath(outbound, N.NetworkTCP)
+		return path[len(path)-1].Type() == C.TypeDirect
+	})
 }

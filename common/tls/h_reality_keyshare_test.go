@@ -88,3 +88,26 @@ func TestH_RealityClassicalHelloIsOlderBrowser(t *testing.T) {
 		require.Less(t, len(uConn.HandshakeState.Hello.Raw), 1200, "classical ClientHello of %s fits one segment", id.Str())
 	}
 }
+
+// A fingerprint that has TLS 1.3 cipher suites keeps them in the browser's own order: Firefox and
+// Safari with Chrome's order are a ClientHello no browser sends (hiddify-app #3041).
+func TestH_RealityKeepsCipherSuiteOrder(t *testing.T) {
+	for _, id := range []utls.ClientHelloID{hChromeFingerprint, utls.HelloChrome_Auto, utls.HelloFirefox_Auto, utls.HelloSafari_Auto,
+		utls.HelloIOS_Auto, utls.HelloEdge_Auto, utls.HelloQQ_Auto, utls.HelloFirefox_120, utls.HelloSafari_16_0} {
+		for _, classical := range []bool{false, true} {
+			browser := id
+			if classical {
+				browser = realityClassicalHelloID(id)
+			}
+			want, err := utls.UTLSIdToSpec(browser)
+			require.NoError(t, err)
+			spec, err := realityClientHelloSpec(id, &utls.Config{ServerName: "example.com"}, classical)
+			require.NoError(t, err)
+			require.Equal(t, want.CipherSuites, spec.CipherSuites, "%s classical=%v", id.Str(), classical)
+		}
+	}
+	// one without TLS 1.3 still gets its cipher suites
+	spec, err := realityClientHelloSpec(utls.HelloAndroid_11_OkHttp, &utls.Config{ServerName: "example.com"}, false)
+	require.NoError(t, err)
+	require.Equal(t, []uint16{utls.TLS_AES_128_GCM_SHA256, utls.TLS_AES_256_GCM_SHA384, utls.TLS_CHACHA20_POLY1305_SHA256}, spec.CipherSuites[:3])
+}

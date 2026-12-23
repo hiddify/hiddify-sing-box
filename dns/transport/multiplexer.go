@@ -57,6 +57,7 @@ type queryMultiplexer struct {
 	reuseState     atomic.Int32
 	demoteFailures atomic.Int32
 	keepIdle       atomic.Bool
+	singles        atomic.Int32 //H: queries on a connection of their own, see exchangeSingleThenProbe
 
 	probeAccess   sync.Mutex
 	probeEpoch    uint32
@@ -206,8 +207,7 @@ func (m *queryMultiplexer) ExchangeAsync(ctx context.Context, message *mDNS.Msg,
 
 func (m *queryMultiplexer) dispatch(ctx context.Context, message *mDNS.Msg, callback func(response *mDNS.Msg, err error), retryReadError bool) {
 	if m.options.probeReuse && m.reuseState.Load() != reuseStateSupported {
-		m.maybeStartProbe(ctx, message)
-		go m.exchangeSingle(ctx, message, callback)
+		go m.exchangeSingleThenProbe(ctx, message, callback) //H: the probe is not dialed beside the query
 		return
 	}
 	go m.exchangeAsync(ctx, message, callback, retryReadError)
