@@ -300,6 +300,12 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		writer.WriteHeader(http.StatusOK)
 	} else if request.Method == "GET" || sessionId == "" { // stream-down, stream-one
 		if sessionId != "" {
+			if !currentSession.downloadBound.CompareAndSwap(false, true) {
+				// two readers of one upload queue corrupt it, and the first to end deletes the session
+				s.logger.InfoContext(request.Context(), "duplicate GET request on session")
+				writer.WriteHeader(http.StatusForbidden)
+				return
+			}
 			// after GET is done, the connection is finished. disable automatic
 			// session reaping, and handle it in defer
 			currentSession.isFullyConnected.Close()

@@ -3,6 +3,7 @@ package xhttp
 import (
 	"net/http"
 	"strings"
+	"sync/atomic"
 
 	"github.com/sagernet/sing-box/common/xray/net"
 	"github.com/sagernet/sing-box/common/xray/signal/done"
@@ -15,6 +16,7 @@ type httpSession struct {
 	// after the client connects, this becomes "done" and the session lives as
 	// long as the GET request.
 	isFullyConnected *done.Instance
+	downloadBound    atomic.Bool // one GET only reads the upload queue
 }
 
 func parseXForwardedFor(header http.Header) []net.Address {

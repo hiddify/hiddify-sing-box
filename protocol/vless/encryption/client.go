@@ -116,7 +116,7 @@ func (i *ClientInstance) Handshake(conn net.Conn) (*CommonConn, error) {
 
 	if i.Seconds > 0 {
 		i.RWLock.RLock()
-		if time.Now().Before(i.Expire) {
+		if time.Now().Round(0).Before(i.Expire) {
 			c.Client = i
 			c.UnitedKey = append(i.PfsKey, nfsKey...) // different unitedKey for each connection
 			nfsAEAD.Seal(clientHello[:ivAndRealysLength], nil, EncodeLength(32), nil)
@@ -191,7 +191,10 @@ func (i *ClientInstance) Handshake(conn net.Conn) (*CommonConn, error) {
 
 	if i.Seconds > 0 && seconds > 0 {
 		i.RWLock.Lock()
-		i.Expire = time.Now().Add(time.Duration(seconds) * time.Second)
+		// The wall clock, not the monotonic one: the server drops its tickets by the wall clock, and
+		// the monotonic one stops while a phone sleeps, so the ticket outlived the server's copy and
+		// the next 0-RTT failed (Xray d19d06ff).
+		i.Expire = time.Now().Round(0).Add(time.Duration(seconds) * time.Second)
 		i.PfsKey = pfsKey
 		i.Ticket = encryptedTicket[:16]
 		i.RWLock.Unlock()

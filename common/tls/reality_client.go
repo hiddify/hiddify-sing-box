@@ -184,6 +184,7 @@ func (e *RealityClientConfig) clientHandshake(ctx context.Context, conn net.Conn
 	}
 	uConfig.InsecureSkipVerify = true
 	uConfig.SessionTicketsDisabled = true
+	uConfig.DynamicRecordSizingDisabled = true //H: a browser does not start with small records
 	uConfig.VerifyPeerCertificate = verifier.VerifyPeerCertificate
 	// H: the fingerprint is changed to pass both older and v26.10+ Xray servers (see
 	// realityClientHelloSpec). The auth key comes from the X25519 share (KeyShareKeys.Ecdhe),

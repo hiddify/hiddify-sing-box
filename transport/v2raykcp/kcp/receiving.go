@@ -201,7 +201,9 @@ func (w *ReceivingWorker) ReadMultiBuffer() buf.MultiBuffer {
 			break
 		}
 		w.nextNumber++
-		mb = append(mb, seg.Detach())
+		if !seg.Data().IsEmpty() { //H: an empty buffer in mb panicked the reader, as Xray 9729c7bb
+			mb = append(mb, seg.Detach())
+		} //H
 		seg.Release()
 	}
 

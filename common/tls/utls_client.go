@@ -87,8 +87,9 @@ func (c *UTLSClientConfig) Client(conn net.Conn) (Conn, error) {
 	if c.tricks != nil && config.ServerName != "" { //H
 		config.ServerName = c.tricks.serverName(config.ServerName) //H
 	} //H
-	uConn, err := c.hUClient(conn, config) //H: the fingerprint, edited for padding and ECH
-	if err != nil {                        //H
+	config.DynamicRecordSizingDisabled = true //H: a browser does not start with small records
+	uConn, err := c.hUClient(conn, config)    //H: the fingerprint, edited for padding and ECH
+	if err != nil {                           //H
 		return nil, err //H
 	} //H
 	return &utlsALPNWrapper{utlsConnWrapper{uConn}, c.config.NextProtos}, nil //H
