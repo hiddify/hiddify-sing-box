@@ -68,6 +68,7 @@ func NewServer(ctx context.Context, logger logger.ContextLogger, options option.
 			ReadHeaderTimeout: time.Second * 4,
 			MaxHeaderBytes:    8192,
 			Protocols:         protocols,
+			HTTP2:             options.H2Params.Build(), //H
 			BaseContext: func(net.Listener) context.Context {
 				return ctx
 			},

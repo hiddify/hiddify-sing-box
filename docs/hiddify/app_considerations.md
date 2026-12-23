@@ -66,6 +66,11 @@ do about it. Items marked **Required** break or misbehave until they are handled
   which TSPU does not target yet. Nothing to change in configs.
 - **Xray-core v26.12.22.** finalmask, KCP and XDRIVE now use Xray v26.12.22 (`cb0b20ee851d`), with
   libxray v1.261222.0 in hiddify-core. New masks: `turn` and `proxy-protocol`.
+- **XHTTP looks like Chrome over HTTP/2.** Always, with nothing to set. Without a `User-Agent` in
+  `headers`, requests carry all headers of a Chrome `fetch()`. New option `h2_params` (Xray's
+  `h2Params`), which ray2sing reads from a link's `extra`. A window of 6 MB for each stream, as Chrome's,
+  makes one download faster, and takes up to half more memory than the 4 MB before when apps read
+  slowly; not on iOS, where the windows follow what is read.
 - **XDRIVE runs Mux.Cool.** Always, with nothing to set; a VLESS outbound with `flow` over `xdrive` is
   now a configuration error. Over Google Drive a client and a server from before and after this
   update do not find each other: update both.

@@ -6,13 +6,13 @@ import (
 	"strings"
 
 	Xbadoption "github.com/sagernet/sing-box/common/xray/json/badoption"
-	"github.com/sagernet/sing-box/common/xray/utils"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/schema"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/json"
 	"github.com/sagernet/sing/common/json/badjson"
 	"github.com/sagernet/sing/common/json/badoption"
+	"github.com/xtls/xray-core/common/utils"
 )
 
 type _V2RayTransportOptions struct {
@@ -179,6 +179,7 @@ type V2RayXHTTPBaseOptions struct {
 	UplinkDataPlacement  string                 `json:"uplink_data_placement,omitempty"`
 	UplinkDataKey        string                 `json:"uplink_data_key,omitempty"`
 	UplinkChunkSize      uint32                 `json:"uplink_chunk_size,omitempty"`
+	H2Params             *V2RayXHTTPH2Params    `json:"h2_params,omitempty"`
 }
 
 type _V2RayXHTTPOptions struct {
@@ -240,6 +241,9 @@ func checkV2RayXHTTPBaseOptions(mode string, options *V2RayXHTTPBaseOptions) err
 		if strings.ToLower(k) == "host" {
 			return E.New(`"headers" can't contain "host"`)
 		}
+	}
+	if err := options.H2Params.check(); err != nil {
+		return err
 	}
 	// H: unset/empty/zero x_padding_bytes means the Xray default 100-1000 (a zero Range marshals as "",
 	// so re-saved configs carry an empty value); only negative or half-zero ranges are rejected
@@ -383,9 +387,7 @@ func (c *V2RayXHTTPBaseOptions) GetRequestHeader() http.Header {
 	for k, v := range c.Headers {
 		header.Add(k, v)
 	}
-	if header.Get("User-Agent") == "" {
-		header.Set("User-Agent", utils.ChromeUA)
-	}
+	utils.TryDefaultHeadersWith(header, "fetch")
 	return header
 }
 

@@ -25531,6 +25531,9 @@
               "minimum": 0,
               "maximum": 4294967295
             },
+            "h2_params": {
+              "$ref": "#/$defs/V2RayXHTTPH2Params"
+            },
             "download": {
               "$ref": "#/$defs/V2RayXHTTPDownloadOptions"
             }
@@ -25785,6 +25788,9 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295
+        },
+        "h2_params": {
+          "$ref": "#/$defs/V2RayXHTTPH2Params"
         },
         "server": {
           "type": "string",
@@ -26076,6 +26082,45 @@
             }
           ],
           "x-sensitive": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "V2RayXHTTPH2Params": {
+      "type": "object",
+      "properties": {
+        "max_concurrent_streams": {
+          "type": "integer"
+        },
+        "strict_max_concurrent_requests": {
+          "type": "boolean"
+        },
+        "max_decoder_header_table_size": {
+          "type": "integer"
+        },
+        "max_encoder_header_table_size": {
+          "type": "integer"
+        },
+        "max_read_frame_size": {
+          "type": "integer"
+        },
+        "max_receive_buffer_per_connection": {
+          "type": "integer"
+        },
+        "max_receive_buffer_per_stream": {
+          "type": "integer"
+        },
+        "send_ping_timeout": {
+          "$ref": "#/$defs/Duration"
+        },
+        "ping_timeout": {
+          "$ref": "#/$defs/Duration"
+        },
+        "write_byte_timeout": {
+          "$ref": "#/$defs/Duration"
+        },
+        "permit_prohibited_cipher_suites": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false

@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"net"
-	"net/http"
 	"sync"
 	"sync/atomic"
 
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/quic-go/http3"
 	qtls "github.com/sagernet/sing-quic"
-	"golang.org/x/net/http2"
 )
 
 // hClientState is what a DefaultDialerClient keeps to close its connections and to dial the
@@ -76,10 +74,8 @@ func (c *DefaultDialerClient) Close() error {
 	switch transport := c.client.Transport.(type) {
 	case *http3.Transport:
 		transport.Close()
-	case *http2.Transport:
-		transport.CloseIdleConnections()
-	case *http.Transport:
-		transport.CloseIdleConnections()
+	default:
+		c.client.CloseIdleConnections()
 	}
 	for conn := range conns {
 		conn.Conn.Close()

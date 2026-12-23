@@ -3,6 +3,7 @@ package option
 import (
 	"context"
 	"testing"
+	"time"
 
 	Xbadoption "github.com/sagernet/sing-box/common/xray/json/badoption"
 	C "github.com/sagernet/sing-box/constant"
@@ -256,4 +257,28 @@ func TestH_V2RayTransportRawAndHTTPVersion(t *testing.T) {
 	require.ErrorContains(t, err, "missing transport type")
 	_, err = json.Marshal(V2RayTransportOptions{Type: "bogus"})
 	require.ErrorContains(t, err, "unknown transport type")
+}
+
+func TestH_V2RayTransportXHTTPH2Params(t *testing.T) {
+	t.Parallel()
+	options, err := hUnmarshalTransport(t, `{"type":"xhttp","h2_params":{"max_concurrent_streams":7,"max_receive_buffer_per_stream":1048576,
+		"send_ping_timeout":"45s","ping_timeout":"15s","strict_max_concurrent_requests":true}}`)
+	require.NoError(t, err)
+	content, err := json.Marshal(options)
+	require.NoError(t, err)
+	options, err = hUnmarshalTransport(t, string(content))
+	require.NoError(t, err)
+	built := options.XHTTPOptions.H2Params.Build()
+	require.Equal(t, 7, built.MaxConcurrentStreams)
+	require.Equal(t, 1<<20, built.MaxReceiveBufferPerStream)
+	require.Equal(t, 45*time.Second, built.SendPingTimeout)
+	require.Equal(t, 15*time.Second, built.PingTimeout)
+	require.True(t, built.StrictMaxConcurrentRequests)
+	require.Nil(t, (*V2RayXHTTPH2Params)(nil).Build())
+	for _, wrong := range []string{`{"max_read_frame_size":-1}`, `{"max_receive_buffer_per_stream":4294967296}`, `{"ping_timeout":"-1s"}`} {
+		_, err = hUnmarshalTransport(t, `{"type":"xhttp","h2_params":`+wrong+`}`)
+		require.ErrorContains(t, err, "h2_params", wrong)
+		_, err = hUnmarshalTransport(t, `{"type":"xhttp","download":{"h2_params":`+wrong+`}}`)
+		require.ErrorContains(t, err, "h2_params", wrong)
+	}
 }

@@ -24,8 +24,6 @@ import (
 	"github.com/sagernet/sing-box/common/xray/pipe"
 	"github.com/sagernet/sing-box/common/xray/signal/done"
 	"github.com/sagernet/sing-box/common/xray/uuid"
-	"github.com/sagernet/sing-box/hiddify/h2frame"  //H
-	"github.com/sagernet/sing-box/hiddify/h2window" //H
 	"github.com/sagernet/sing-box/option"
 	qtls "github.com/sagernet/sing-quic"
 	"github.com/sagernet/sing/common"
@@ -35,7 +33,6 @@ import (
 	N "github.com/sagernet/sing/common/network"
 	sHTTP "github.com/sagernet/sing/protocol/http"
 	"github.com/sagernet/sing/service"
-	"golang.org/x/net/http2"
 )
 
 type Client struct {
@@ -404,17 +401,7 @@ func createHTTPClient(dest M.Socksaddr, dialer N.Dialer, options *option.V2RayXH
 		if keepAlivePeriod < 0 {
 			keepAlivePeriod = 0
 		}
-		transport = &http2.Transport{
-			DialTLSContext: func(ctxInner context.Context, network string, addr string, cfg *gotls.Config) (net.Conn, error) {
-				conn, err := dialContext(ctxInner) //H
-				if err != nil {                    //H
-					return nil, err //H
-				} //H
-				return h2window.NewConn(h2frame.NewConn(conn)), nil //H: an open upload held a buffer of 512 KB, a slow download 4 MB
-			},
-			IdleConnTimeout: net.ConnIdleTimeout,
-			ReadIdleTimeout: keepAlivePeriod,
-		}
+		transport = hHTTP2Transport(dialContext, options.H2Params.Build(), keepAlivePeriod) //H
 	default:
 		httpDialContext := func(ctxInner context.Context, network string, addr string) (net.Conn, error) {
 			return dialContext(ctxInner)

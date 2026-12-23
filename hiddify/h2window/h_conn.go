@@ -97,7 +97,8 @@ type Conn struct {
 	settled      bool // the server answered the first SETTINGS
 	rtt          time.Duration
 	streams      map[uint32]*stream
-	grants       []byte // WINDOW_UPDATE frames to write between two of the client's
+	next         func(id uint32) // see OnNextStream
+	grants       []byte          // WINDOW_UPDATE frames to write between two of the client's
 }
 
 type stream struct {
@@ -133,6 +134,23 @@ func NewReportedConn(conn net.Conn) *Conn {
 	c.reported = true
 	c.clientWindow, c.initial = defaultWindow, defaultWindow
 	return c
+}
+
+// NewLazyConn is for a client that tells the server what was read half a window at a time, as
+// Chromium does with its 6 MB. The server has a smaller window here and would wait for that
+// forever, so whoever reads the streams says what was read with Consumed.
+func NewLazyConn(conn net.Conn) *Conn {
+	c := NewReportedConn(conn)
+	c.least = pressureWindow
+	return c
+}
+
+// OnNextStream calls f once with the ID of the next stream the client opens, before the server
+// can answer on it.
+func (c *Conn) OnNextStream(f func(id uint32)) {
+	c.access.Lock()
+	defer c.access.Unlock()
+	c.next = f
 }
 
 // controlled is whether the windows of a reported connection are the package's.
@@ -275,6 +293,10 @@ func (c *Conn) sent(kind byte, id uint32) {
 		// a second HEADERS of a stream is its trailers
 		if c.closed || c.streams[id] != nil {
 			return
+		}
+		if c.next != nil {
+			c.next(id)
+			c.next = nil
 		}
 		window := c.start
 		if c.reported {
