@@ -46,11 +46,10 @@ func (m *ConnectionManager) hObserveDial(this N.Dialer, metadata *adapter.Inboun
 	if !isOutbound {
 		return
 	}
-	destination := metadata.Domain // one site behind several addresses is one failure
-	if destination == "" {
-		destination = metadata.Destination.AddrString()
+	if observer, isObserver := this.(adapter.AnswerObserver); isObserver && err == nil {
+		observer.ObserveAnswer()
 	}
-	m.hDial.ObserveDial(outbound.Tag(), destination, err)
+	m.hDial.ObserveDial(outbound.Tag(), adapter.ObservedSite(metadata), err)
 }
 
 // hAnswerWatch follows a connection that opened through an outbound, for the dial observer. An

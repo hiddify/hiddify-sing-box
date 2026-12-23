@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic" //H
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -56,8 +57,10 @@ type Balancer struct {
 	close             chan struct{}
 	closeOnce         sync.Once
 	interruptGroup    *interrupt.Group
-	members           map[string]*interrupt.Group // the connections of each member
-	dead              map[string]bool             // the members whose last test failed
+	members           map[string]*interrupt.Group   // the connections of each member
+	dead              map[string]bool               // the members whose last test failed
+	results           atomic.Pointer[memberResults] //H: of the last update, for failoverMember
+	aside             setAside                      //H: the members that failed where others did not
 }
 
 func NewLoadBalance(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.BalancerOutboundOptions) (adapter.Outbound, error) {
@@ -74,6 +77,7 @@ func NewLoadBalance(ctx context.Context, router adapter.Router, logger log.Conte
 		options:                      options,
 		interruptGroup:               interrupt.NewGroup(),
 		close:                        make(chan struct{}),
+		aside:                        newSetAside(), //H
 	}
 	if len(outbound.tags) == 0 {
 		return nil, E.New("missing tags")
@@ -133,7 +137,9 @@ func (s *Balancer) Start() error {
 		return E.New("unknown load balance strategy: ", s.options.Strategy)
 	}
 	if s.monitor != nil {
-		s.strategyFn.UpdateOutboundsInfo(scored(s.monitor.OutboundsHistory(s.Tag()), s.options.JitterWeight, s.options.TransferWeight)) // the cached results choose the first member //H: jitter, transfer check
+		history := scored(s.monitor.OutboundsHistory(s.Tag()), s.options.JitterWeight, s.options.TransferWeight) //H: jitter, transfer check
+		s.results.Store(&memberResults{history, history})                                                        //H
+		s.strategyFn.UpdateOutboundsInfo(history)                                                                //H: the cached results choose the first member
 	}
 	if lowest, ok := s.strategyFn.(*LowestDelay); ok { //H: the LOWEST log, from here on: the first choice is logged as the start
 		lowest.logger, lowest.tag = s.logger, s.Tag() //H
@@ -158,9 +164,17 @@ func (s *Balancer) worker() {
 	defer s.monitor.UnsubscribeGroup(s.Tag(), observer)
 
 	for {
+		var back <-chan time.Time                    //H: when a member set aside is valid again
+		if _, after := s.membersAside(); after > 0 { //H
+			back = time.After(after) //H
+		} //H
 		select {
 		case <-s.close:
 			return
+		case <-s.aside.changed: //H
+			s.update(s.monitor.OutboundsHistory(s.Tag())) //H
+		case <-back: //H
+			s.update(s.monitor.OutboundsHistory(s.Tag())) //H
 
 		case <-s.ctx.Done():
 			return
@@ -216,12 +230,20 @@ func (s *Balancer) DialContext(ctx context.Context, network string, destination 
 		metadata.SetRealOutbound(outbound.Tag())
 	}
 
+	if s.failsOver(outbound, network) { //H
+		conn, _, _, err := s.dialWithFailover(ctx, network, destination, outbound, s.failoverMembers()) //H
+		if err != nil {                                                                                 //H
+			s.logDialError(ctx, err) //H
+			return nil, err          //H
+		} //H
+		return conn, nil //H
+	} //H
 	conn, err := outbound.DialContext(ctx, network, destination)
 	if err == nil {
 		return s.memberGroup(outbound.Tag()).NewConn(conn, interrupt.IsExternalConnectionFromContext(ctx)), nil
 	}
-	s.logger.ErrorContext(ctx, err)
-	s.monitor.InvalidateTest(outbound.Tag())
+	s.logDialError(ctx, err)          //H: a canceled one is no error ...
+	s.dialFailed(ctx, outbound.Tag()) //H: ... and has nothing tested
 
 	return nil, err
 }
@@ -239,12 +261,20 @@ func (s *Balancer) ListenPacket(ctx context.Context, destination M.Socksaddr) (n
 		metadata.SetRealOutbound(outbound.Tag())
 	}
 
+	if s.failsOver(outbound, N.NetworkUDP) { //H
+		conn, _, _, err := s.listenWithFailover(ctx, destination, outbound, s.failoverMembers()) //H
+		if err != nil {                                                                          //H
+			s.logDialError(ctx, err) //H
+			return nil, err          //H
+		} //H
+		return conn, nil //H
+	} //H
 	conn, err := outbound.ListenPacket(ctx, destination)
 	if err == nil {
 		return s.memberGroup(outbound.Tag()).NewPacketConn(conn, interrupt.IsExternalConnectionFromContext(ctx)), nil
 	}
-	s.logger.ErrorContext(ctx, err)
-	s.monitor.InvalidateTest(outbound.Tag())
+	s.logDialError(ctx, err)          //H: a canceled one is no error ...
+	s.dialFailed(ctx, outbound.Tag()) //H: ... and has nothing tested
 	return nil, err
 }
 
@@ -255,9 +285,16 @@ func (s *Balancer) NewConnection(ctx context.Context, conn net.Conn, metadata ad
 		N.CloseOnHandshakeFailure(conn, onClose, E.New("missing supported outbound"))
 		return
 	}
+	chosen := selected                           //H
+	selected = s.siteMember(selected, &metadata) //H: not the one the site fails through
 	metadata.SetRealOutbound(selected.Tag())
+	outboundHandler, isHandler := selected.(adapter.ConnectionHandler) //H
+	if !isHandler && s.failsOver(selected, metadata.Network) {         //H: tracked under the member that opens it
+		s.connection.NewConnection(ctx, s.newFailoverOutbound(chosen, selected, &metadata), conn, metadata, onClose) //H
+		return                                                                                                       //H
+	} //H
 	conn = s.memberGroup(selected.Tag()).NewConn(conn, interrupt.IsExternalConnectionFromContext(ctx))
-	if outboundHandler, isHandler := selected.(adapter.ConnectionHandler); isHandler {
+	if isHandler { //H
 		outboundHandler.NewConnection(ctx, conn, metadata, onClose)
 	} else {
 		s.connection.NewConnection(ctx, selected, conn, metadata, onClose)
@@ -271,9 +308,16 @@ func (s *Balancer) NewPacketConnection(ctx context.Context, conn N.PacketConn, m
 		N.CloseOnHandshakeFailure(conn, onClose, E.New("missing supported outbound"))
 		return
 	}
+	chosen := selected                           //H
+	selected = s.siteMember(selected, &metadata) //H: not the one the site fails through
 	metadata.SetRealOutbound(selected.Tag())
+	outboundHandler, isHandler := selected.(adapter.PacketConnectionHandler) //H
+	if !isHandler && s.failsOver(selected, metadata.Network) {               //H: tracked under the member that opens it
+		s.connection.NewPacketConnection(ctx, s.newFailoverOutbound(chosen, selected, &metadata), conn, metadata, onClose) //H
+		return                                                                                                             //H
+	} //H
 	conn = s.memberGroup(selected.Tag()).NewSingPacketConn(conn, interrupt.IsExternalConnectionFromContext(ctx))
-	if outboundHandler, isHandler := selected.(adapter.PacketConnectionHandler); isHandler {
+	if isHandler { //H
 		outboundHandler.NewPacketConnection(ctx, conn, metadata, onClose)
 	} else {
 		s.connection.NewPacketConnection(ctx, selected, conn, metadata, onClose)

@@ -153,7 +153,7 @@ func (m *ConnectionManager) hNewIPv6Connection(ctx context.Context, dialer N.Dia
 	if swapper.overflowed() {
 		// too much went out to say it again: the app gets what the proxy gave, as before
 		m.hObserveDial(dialer, &metadata, hNoAnswerCause(readErr))
-		m.hFailAfterCopy(ctx, conn, swapper, &done, onClose, E.Cause(readErr, "IPv6 destination ", destination, " gave nothing"))
+		m.hFailAfterCopy(ctx, conn, swapper, &done, onClose, E.Cause(readErr, "IPv6 destination ", destination, " gave nothing", hDialerString(dialer, &metadata)))
 		return
 	}
 	if swapper.appEnded() {
@@ -190,7 +190,7 @@ func (m *ConnectionManager) hNewIPv6Connection(ctx context.Context, dialer N.Dia
 	if swapper.spoke() && !swapper.appEnded() { // the app waited for an answer the outbound never gave
 		m.hObserveDial(dialer, &metadata, hNoAnswerCause(readErr))
 	}
-	m.hFailAfterCopy(ctx, conn, swapper, &done, onClose, E.Cause(readErr, "destination ", fallback, " gave nothing over IPv4 either"))
+	m.hFailAfterCopy(ctx, conn, swapper, &done, onClose, E.Cause(readErr, "destination ", fallback, " gave nothing over IPv4 either", hDialerString(dialer, &metadata)))
 }
 
 // hCopyBothWays is NewConnection from a dialed connection on: the standard copy in both

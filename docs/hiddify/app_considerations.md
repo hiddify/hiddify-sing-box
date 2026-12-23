@@ -185,6 +185,13 @@ do about it. Items marked **Required** break or misbehave until they are handled
   connections only, so `interrupt_exist_connections: true` no longer cuts calls or downloads on
   every test round. The balancer starts from the cached results, and the first cycle tests the
   cached fastest member first.
+- **Balancer `failover_delay`.** A connection its member did not open within it, or failed to, is
+  opened through the best other member too. Off when unset; hiddify-core sends 4 s, for up to 3
+  members (`failover_members`), and a member that failed 5 connections in a row that others carried
+  (`failover_invalid_after`) is left for 10 minutes; its ping still shows as measured. In the automatic modes
+  hiddify-core keeps at least 3 proxies in use, also with a `keep-top` of 1 or 2. With
+  `site_failures` (hiddify-core: 2), a site that keeps failing through its member goes through another one
+  for `site_retry_after`. Nothing to change in the app.
 - **Balancer `pool` strategy.** `strategy: "pool"` with `pool` and `sticky_hash` gives a fixed
   set of slots with sticky keys that do not move when another member dies (lx's `round_robin`).
   `tolerance` and `tolerance_ratio` let a faster member outside take a slot, as for lowest-delay;

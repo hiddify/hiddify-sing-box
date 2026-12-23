@@ -105,14 +105,16 @@ func anyWorks(history map[string]*adapter.URLTestHistory) bool {
 // cache, or the first member) that is dead, is found by its test (see monitoring/h_carrying.go).
 func (s *Balancer) update(history map[string]*adapter.URLTestHistory) {
 	history = scored(history, s.options.JitterWeight, s.options.TransferWeight) // jitter and transfer check, see h_score.go
+	used := s.withoutAside(history)                                             // the strategy's: a member set aside fails, see h_set_aside.go
+	s.results.Store(&memberResults{all: history, used: used})
 	changed := false
 	var cycleRunning bool
 	var cycleStart time.Time
 	if s.monitor != nil {
 		cycleRunning, cycleStart = s.monitor.PeriodicCycleRunning(), s.monitor.CycleStartedAt()
 	}
-	if !holdsDuringCycle(cycleRunning, cycleStart, s.strategyFn, history) { // see h_cycle_hold.go
-		changed = s.strategyFn.UpdateOutboundsInfo(history)
+	if !holdsDuringCycle(cycleRunning, cycleStart, s.strategyFn, used) { // see h_cycle_hold.go
+		changed = s.strategyFn.UpdateOutboundsInfo(used)
 	}
 	works := anyWorks(history)
 	for tag, group := range s.members {

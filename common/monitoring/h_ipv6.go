@@ -126,7 +126,7 @@ func (m *OutboundMonitoring) ipv6Leaf(reg *monitoringRegistry, tag string) strin
 			return tag
 		}
 		selected := RealTag(state.outbound)
-		if selected == "" || selected == tag {
+		if len(spreadsOver(state.outbound)) > 0 || selected == "" || selected == tag {
 			return tag
 		}
 		tag = selected
@@ -156,22 +156,26 @@ func (m *OutboundMonitoring) ipv6OfTag(reg *monitoringRegistry, tag string, dept
 	if !isGroup {
 		return m.ipv6Knowledge(tag)
 	}
-	if selected := RealTag(state.outbound); selected != "" && selected != tag {
+	using := spreadsOver(state.outbound)
+	if selected := RealTag(state.outbound); len(using) == 0 && selected != "" && selected != tag {
 		return m.ipv6OfTag(reg, selected, depth+1)
 	}
 	// No single selection: a connection may go to any live member, so IPv6 is carried only when
-	// every one of them is known to carry it, and lacking as soon as one is known to lack it.
+	// every one of them is known to carry it, and lacking as soon as one is known to lack it. A group
+	// that says which members it uses (a pool: its slots) is judged by those.
 	// What was observed on the group itself (a member the router could not name) counts too.
 	if supported, known = m.ipv6Knowledge(tag); known && !supported {
 		return false, true
 	}
-	live, allKnown := 0, true
-	for member := range grp.outbounds {
-		memberState, ok := reg.outbounds[member]
-		if !ok || !memberState.answered() {
-			continue
+	if len(using) == 0 {
+		for member := range grp.outbounds {
+			if memberState, ok := reg.outbounds[member]; ok && memberState.answered() {
+				using = append(using, member)
+			}
 		}
-		live++
+	}
+	allKnown := true
+	for _, member := range using {
 		memberSupported, memberKnown := m.ipv6OfTag(reg, member, depth+1)
 		if memberKnown && !memberSupported {
 			return false, true
@@ -180,10 +184,19 @@ func (m *OutboundMonitoring) ipv6OfTag(reg *monitoringRegistry, tag string, dept
 			allKnown = false
 		}
 	}
-	if live == 0 || !allKnown {
+	if len(using) == 0 || !allKnown {
 		return false, false
 	}
 	return true, true
+}
+
+// spreadsOver returns the members a group that spreads its connections uses now; none for any other
+// outbound. Its selected member (RealTag) is only one of them.
+func spreadsOver(outbound adapter.Outbound) []string {
+	if group, spreads := outbound.(interface{ SpreadsOver() []string }); spreads {
+		return group.SpreadsOver()
+	}
+	return nil
 }
 
 // answered reports whether the outbound has a URL test result that is not a timeout, of this run

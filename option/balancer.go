@@ -27,4 +27,20 @@ type BalancerOutboundOptions struct {
 	// fastest ranks first. A member without a measured time counts as the slowest measured
 	// one; 0 ranks by delay. //H
 	TransferWeight float64 `json:"transfer_weight,omitempty"` //H
+	// a connection its member did not open within failover_delay, or failed to, is opened through
+	// the next best member as well, and the first of them to open carries it; 0 is off: a
+	// connection has its one member. //H
+	FailoverDelay badoption.Duration `json:"failover_delay,omitempty"` //H
+	// how many members a connection may be opened through with failover_delay, its own included; 3 when 0. //H
+	FailoverMembers int `json:"failover_members,omitempty"` //H
+	// a member that failed this many connections in a row that another member then carried, up to
+	// the destination's answer, is invalid for failover_rest (10m when 0): new connections go to
+	// the others, and its open ones stay. 0 is off. Needs failover_delay. //H
+	FailoverInvalidAfter int                `json:"failover_invalid_after,omitempty"` //H
+	FailoverRest         badoption.Duration `json:"failover_rest,omitempty"`          //H
+	// a site whose last site_failures connections through its member all failed (not opened, or
+	// not answered) goes through the best other member for site_retry_after (10m when 0) from the last
+	// failure; 0 is off: a site stays with its member while that one answers its tests. //H
+	SiteFailures   int                `json:"site_failures,omitempty"`    //H
+	SiteRetryAfter badoption.Duration `json:"site_retry_after,omitempty"` //H
 }

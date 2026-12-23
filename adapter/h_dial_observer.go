@@ -1,5 +1,21 @@
 package adapter
 
+// ObservedSite is the destination of a connection as the DialObserver knows it: its host, by the
+// name when it is known, so one site behind several addresses is one.
+func ObservedSite(metadata *InboundContext) string {
+	if metadata.Domain != "" {
+		return metadata.Domain
+	}
+	return metadata.Destination.AddrString()
+}
+
+// AnswerObserver is an outbound made for one connection of the router, which wants to know when the
+// connection's destination answered: a group that opened it through another member than it chose.
+// It must not block.
+type AnswerObserver interface {
+	ObserveAnswer()
+}
+
 // DialObserver hears how the router's connections through an outbound go: err is nil when the
 // destination (a host, without its port) answered through the outbound (its first byte came
 // back), else why the connection failed: it could not be opened, or the outbound closed it before

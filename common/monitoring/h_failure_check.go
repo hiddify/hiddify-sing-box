@@ -4,9 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
-	"io"
 	"net"
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -98,6 +96,7 @@ func (m *OutboundMonitoring) ObserveDial(outboundTag string, destination string,
 			state.answeredConn.Store(true) // see asksAgain
 		}
 	}
+	m.siteFailures.observe(outboundTag, destination, err, time.Now())
 	check := m.failureCheck.Load()
 	if check == nil || outboundTag == "" {
 		return
@@ -139,9 +138,7 @@ func (m *OutboundMonitoring) countFailure(check *failureCheck, outboundTag strin
 	if state := m.getState(outboundTag); state != nil && state.outbound.Type() == C.TypeDirect {
 		return
 	}
-	// the app or the router gave up on it, not the outbound. Not E.IsClosedOrCanceled: it also
-	// takes timeouts and resets (ECONNRESET, EOF), the way a dead or blocked server fails
-	if E.IsMulti(err, context.Canceled, net.ErrClosed, os.ErrClosed, io.ErrClosedPipe) {
+	if givenUp(err) {
 		return
 	}
 	value, _ := m.dialFailures.LoadOrStore(outboundTag, &dialFailures{})

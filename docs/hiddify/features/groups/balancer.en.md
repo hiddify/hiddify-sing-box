@@ -34,8 +34,57 @@ balancer uses the delay from the last test:
 
 For UDP connections, the group uses only the members that support UDP, when there are any.
 
-When a connection through a member fails to open, that member is tested again at once. The
-connection is not retried on another member.
+When a connection through a member fails to open, that member is tested again at once; not when
+the app canceled the connection.
+
+### When a member does not open a connection
+
+A server that goes silent holds each connection until its handshake times out, 15 seconds with
+TLS, and only then does the connection fail. With `failover_delay`, a connection that its member did not
+open within that time, or failed to open, is opened through the next member as well, and through the one after it when
+that one does no better: `failover_members` in all, its own included. The first to open
+carries the connection and counts as its member; the others are given up. TCP and UDP connections alike.
+
+- The next member is the fastest of those whose last test, of this run, answered; one on another server goes before one
+  that shares the server of a member already tried. Without any, one that answered in the previous run, and then one that
+  is invalid (below).
+- A member that was only slow keeps its chance to open first.
+- One connection does not move the group's selection. The member that failed is tested at once, and the result decides.
+- With no other member to try, the connection waits for its own, as without the option.
+- With `consistent-hashing`, `sticky-sessions` and `pool`, a site whose member is silent is
+  reached from another member's address meanwhile.
+- It covers the opening only. A connection that opened and then stalls is left to the
+  [failure check](monitoring.en.md) and the tests: what the app has sent is never sent twice.
+
+A member may answer its tests and still fail the apps' connections. With `failover_invalid_after`, a member that failed
+that many connections in a row which another member then carried, up to the destination's first answer, is invalid
+for `failover_rest`: the strategy takes it for failed, so new connections go elsewhere at once.
+
+- One connection answered through the member itself starts the count again. Failures within one second count as one, and
+  one site that was moved off the member (`site_failures`) counts once.
+- Its open connections stay; only a failed test closes them.
+- It is valid again after `failover_rest`, when a connection is answered through it, and when the network changes.
+- It is used all the same while no other member answers.
+
+hiddify-core sets 4 seconds, 3 members and 5 failures on its groups of servers, and has keep top keep at least 3 servers
+in the automatic modes, so there is a next one.
+
+### When one site fails through a member
+
+A server may work and still not carry one site, blocked at its exit for example. Its tests answer, so
+every strategy but `round-robin` sends the site to it again at each try. With `site_failures`, a site
+whose last connections through its member, that many in a row, all failed (not opened, or closed or silent
+before any answer) goes through the best other member that answers its tests. Failures within one second
+count as one, and an answer or a network change clears them. `site_retry_after` after the last failure, the
+site goes to its own member again. A site that fails through three members is taken for down and stays with its own.
+Other sites are not touched. It covers the TCP connections of the apps, whose answers the router watches.
+
+hiddify-core sets `site_failures` to 2 on its groups of servers.
+
+### IPv6
+
+A group that spreads its connections counts as carrying IPv6 only when every member it uses now is known to
+(for a `pool`, its slots). `lowest-delay` and a `pool` of one follow their one member.
 
 ### Which connections are closed
 
@@ -181,6 +230,12 @@ until it fails (its first-alive goal).
 | `tolerance_ratio` | number | `0.1` | For `lowest-delay`: how much faster, as a share of the selected member's delay, another member must be to take the selection. The larger of the two tolerances applies. |
 | `jitter_weight` | number | `0` | For `lowest-delay`: rank a member by its delay plus this many times its jitter; needs the monitoring's `measure_jitter`. `0` ranks by delay alone. |
 | `transfer_weight` | number | `0` | For `lowest-delay`: rank a member by its delay plus this many times the time its transfer check took, in ms; needs the monitoring's `transfer_check`. `0` ranks by delay alone. |
+| `failover_delay` | duration | `0` (off) | A connection its member did not open within this, or failed to, is opened through the next best member as well; the first to open carries it. |
+| `failover_members` | int | `3` | For `failover_delay`: how many members a connection may be opened through, its own included. |
+| `failover_invalid_after` | int | `0` (off) | For `failover_delay`: a member that failed this many connections in a row that another one carried is invalid. |
+| `failover_rest` | duration | `10m` | For `failover_invalid_after`: how long it is invalid. |
+| `site_failures` | int | `0` (off) | After this many failed connections in a row to one site through its member, the site goes through the best other member. |
+| `site_retry_after` | duration | `10m` | For `site_failures`: how long after the last failure the site goes to its own member again. |
 
 ## See also
 
