@@ -163,6 +163,7 @@ func (b *bind_adapter) forget(open *hBindOpen, address netip.Addr, ended net.Pac
 	} else if b.conn6 == ended {
 		b.conn6 = nil
 	}
+	b.noteConnection()
 	onReopen := b.onReopen
 	b.mutex.Unlock()
 	if onReopen != nil {

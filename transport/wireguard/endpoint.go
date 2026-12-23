@@ -45,6 +45,11 @@ type Endpoint struct {
 	mtuProbe       *mtuProber                 //H
 	fallback       *peerFallback              //H
 	clientBind     atomic.Pointer[ClientBind] //H: closed first on Close, see there
+
+	// H: a handshake is started under handshakeAccess; moved: the one for the connection being made is
+	// on its way, see moveTo
+	handshakeAccess sync.Mutex //H
+	moved           bool       //H
 }
 
 func NewEndpoint(options EndpointOptions) (*Endpoint, error) {

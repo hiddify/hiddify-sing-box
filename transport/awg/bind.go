@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"sync"
 	"sync/atomic"
+	"time" //H
 
 	"github.com/amnezia-vpn/amneziawg-go/v3/conn"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -35,6 +36,9 @@ type bind_adapter struct {
 	pending  bool                 //H: the only peer, given by a domain, is not resolved yet
 	failedTx atomic.Uint64        //H: bytes of the sends that failed, see h_path.go
 	dialErr  error                //H: why the last dial of the current opening failed, see h_bind_later.go
+	conns    uint64               //H: see connection in h_handshake.go
+	connsAt  time.Time            //H: when it was made
+	heard    chan struct{}        //H: a packet came, see WaitHandshake
 }
 
 func newBind(ctx context.Context, dial N.Dialer, peer netip.AddrPort, reserved *Reserved) conn.Bind {
@@ -43,7 +47,8 @@ func newBind(ctx context.Context, dial N.Dialer, peer netip.AddrPort, reserved *
 		dialer:   dial,
 		peer:     peer,
 		reserved: reserved,
-		logger:   logger.NOP(), //H
+		logger:   logger.NOP(),           //H
+		heard:    make(chan struct{}, 1), //H
 	}
 }
 
@@ -59,6 +64,7 @@ func (b *bind_adapter) receive(c net.PacketConn) conn.ReceiveFunc {
 			return 0, E.Cause(err, "parse endpoint")
 		}
 
+		b.noteHeard() //H
 		b.reserved.clear(packets[0][:n])
 		sizes[0] = n
 		eps[0] = bindEp

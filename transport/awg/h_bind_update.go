@@ -30,26 +30,15 @@ func (d *Device) SetPeerEndpoint(publicKey string, addresses []netip.AddrPort, o
 	if d.awgDevice == nil || len(addresses) == 0 {
 		return os.ErrInvalid
 	}
-	address := addresses[0]
-	if err := d.awgDevice.IpcSet("public_key=" + publicKey + "\nupdate_only=true\nendpoint=" + address.String()); err != nil {
+	if _, isBind := d.bind.(*bind_adapter); isBind && only {
+		d.path.setAddresses(addresses) // before the bind connects again: that is a path change
+		return d.path.connectTo(addresses[0])
+	}
+	var key device.NoisePublicKey
+	if err := key.FromHex(publicKey); err != nil {
 		return err
 	}
-	if bind, isBind := d.bind.(*bind_adapter); isBind && only {
-		bind.setPeer(address)
-		d.path.setAddresses(addresses) // before the bind connects again: that is a path change
-		if err := d.awgDevice.BindUpdate(); err != nil {
-			return err
-		}
-	}
-	// the handshakes sent before had no address: start one now, not at the next retry in 5 seconds
-	var key device.NoisePublicKey
-	if err := key.FromHex(publicKey); err == nil {
-		if peer := d.awgDevice.LookupPeer(key); peer != nil {
-			peer.ExpireCurrentKeypairs() // lets the handshake go at once; the keys were of the old address
-			peer.SendHandshakeInitiation(false)
-		}
-	}
-	return nil
+	return d.redirectPeer(key, addresses[0])
 }
 
 // closeConn closes c. Its error is only logged: a connection the network manager closed already

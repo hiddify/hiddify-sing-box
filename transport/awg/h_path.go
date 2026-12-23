@@ -47,6 +47,10 @@ var (
 	mtuProbeTargetIPv6 = netip.MustParseAddr("2606:4700:4700::1111")
 )
 
+// firstAnswerWait is how long each of the only peer's addresses has to answer the first time they are
+// gone through: the first handshake and its two quick retries, see h_handshake.go.
+const firstAnswerWait = 5 * time.Second
+
 type devicePath struct {
 	ctx       context.Context
 	logger    logger.ContextLogger
@@ -63,6 +67,10 @@ type devicePath struct {
 	running  bool
 	again    bool
 	sequence atomic.Uint32
+
+	handshakeAccess sync.Mutex // see h_handshake.go
+	handshakeOn     uint64     // the connection the session keys were last renewed on
+	hurried         uint64     // the connection whose first handshake is watched, see hurryLocked
 }
 
 func newDevicePath(ctx context.Context, logger logger.ContextLogger, opts DeviceOpts) *devicePath {
@@ -91,7 +99,9 @@ func (p *devicePath) start(d *Device) {
 			p.setAddresses(append([]netip.AddrPort{peer}, p.opts.Fallback...))
 		}
 	}
-	if p.stack != nil {
+	// a peer still to be resolved is no path yet: the discovery starts when the bind connects to it. Its
+	// requests asked for handshakes with no address to go to, which held back the first real one
+	if p.stack != nil && !p.opts.PeerPending {
 		p.access.Lock()
 		p.startLocked(false)
 		p.access.Unlock()
@@ -103,20 +113,15 @@ func (p *devicePath) start(d *Device) {
 func (p *devicePath) setAddresses(addresses []netip.AddrPort) {
 	var fallback *peerfallback.Fallback
 	if p.bind != nil && p.publicKey != (device.NoisePublicKey{}) {
-		bind, publicKey, d := p.bind, p.publicKey, p.device
 		fallback = peerfallback.New(peerfallback.Options{
 			Logger:    p.logger,
 			Addresses: addresses,
 			Status:    p.status,
+			FirstWait: firstAnswerWait,
 			Move: func(address netip.AddrPort) bool {
-				bind.setPeer(address)
-				if err := d.awgDevice.IpcSet("public_key=" + hex.EncodeToString(publicKey[:]) + "\nupdate_only=true\nendpoint=" + address.String()); err != nil {
-					p.logger.Error("set the peer's address: ", err)
-				}
-				if err := d.awgDevice.BindUpdate(); err != nil {
+				if err := p.connectTo(address); err != nil {
 					p.logger.Error("connect to ", address, ": ", err)
 				}
-				p.startHandshake(true) // at once, not at the next retry in 5 seconds
 				return true
 			},
 		})
@@ -251,20 +256,6 @@ func (p *devicePath) round(ctx context.Context, target netip.Addr, header int, s
 	return best
 }
 
-// startHandshake starts a handshake with the peer; first drops the session keys, so it goes at
-// once (WireGuard otherwise sends at most one in 5 seconds) and the server learns the new path.
-func (p *devicePath) startHandshake(first bool) {
-	if p.publicKey == (device.NoisePublicKey{}) || p.device.awgDevice == nil {
-		return
-	}
-	if peer := p.device.awgDevice.LookupPeer(p.publicKey); peer != nil {
-		if first {
-			peer.ExpireCurrentKeypairs()
-		}
-		peer.SendHandshakeInitiation(false)
-	}
-}
-
 func (p *devicePath) status() (time.Time, uint64) {
 	state, err := p.device.IpcGet()
 	if err != nil {
@@ -314,6 +305,7 @@ func (b *bind_adapter) noteFailedSend(bufs [][]byte) {
 // noteOpen counts the bind's opens; each after the first reports a possible path change.
 func (b *bind_adapter) noteOpen() {
 	b.opens++
+	b.noteConnection()
 	if b.opens > 1 && b.onReopen != nil {
 		go b.onReopen()
 	}

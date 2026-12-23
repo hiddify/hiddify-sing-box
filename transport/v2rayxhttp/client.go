@@ -213,9 +213,10 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 		// which are not the conn's to release when it closes
 		dynamicHTTPClient := httpClient
 		dynamicXmuxClient := xmuxClient
-		defer func() { //H: a client taken for the uploads is given back when they end
+		posts := new(sync.WaitGroup) //H: the uploads under way over dynamicXmuxClient
+		defer func() {               //H: a client taken for the uploads is given back when they end
 			if dynamicXmuxClient != nil && dynamicXmuxClient != xmuxClient {
-				dynamicXmuxClient.DoneRunning()
+				hReleaseAfter(dynamicXmuxClient, posts) //H
 			}
 		}()
 		for {
@@ -248,10 +249,13 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 				// H: running until the uploads end or move on
 				dynamicHTTPClient, dynamicXmuxClient = c.getHTTPClient()
 				if previous != xmuxClient { //H
-					previous.DoneRunning() //H
+					hReleaseAfter(previous, posts) //H
 				} //H
+				posts = new(sync.WaitGroup) //H
 			}
-			go func(httpClient DialerClient) {
+			posts.Add(1)                                              //H
+			go func(httpClient DialerClient, posts *sync.WaitGroup) { //H: posts
+				defer posts.Done() //H
 				err := httpClient.PostPacket(
 					ctx,
 					url.String(),
@@ -264,7 +268,7 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 				if err != nil {
 					uploadPipeReader.Interrupt()
 				}
-			}(dynamicHTTPClient)
+			}(dynamicHTTPClient, posts) //H: posts
 			if _, ok := dynamicHTTPClient.(*DefaultDialerClient); ok {
 				select {
 				case <-ctx.Done():

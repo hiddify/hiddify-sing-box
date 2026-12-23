@@ -83,3 +83,49 @@ func TestParseStatus(t *testing.T) {
 		t.Fatalf("%v %d", handshake, tx)
 	}
 }
+
+// The first round moves on after FirstWait, counted from the first packet to the address; the next
+// ones, for a peer that answers slowly, after Wait. A path change begins with the short wait again.
+func TestH_FirstRoundIsShort(t *testing.T) {
+	f, state := newFake()
+	f.options.FirstWait = 5 * time.Second
+	ago := func(d time.Duration) { f.since = time.Now().Add(-d) }
+
+	ago(time.Hour) // idle: not the address's fault
+	f.Check()
+	state.tx += 148
+	f.Check()
+	if len(state.moves) != 0 {
+		t.Fatal("moved right after the first packet of an idle tunnel")
+	}
+	if f.interval() != time.Second {
+		t.Fatal("not checked in time: ", f.interval())
+	}
+	for round := 1; round <= 2; round++ {
+		ago(6 * time.Second)
+		f.Check()
+		if len(state.moves) != round {
+			t.Fatalf("round %d: moves %v", round, state.moves)
+		}
+		state.tx += 148
+	}
+	ago(6 * time.Second)
+	f.Check()
+	if len(state.moves) != 2 || f.interval() != Interval {
+		t.Fatal("the second round has the long wait")
+	}
+	ago(Wait + time.Second)
+	f.Check()
+	if len(state.moves) != 3 {
+		t.Fatal("the second round never moves")
+	}
+	f.PathChanged() // noted as the move's own
+	f.PathChanged()
+	state.tx += 148
+	ago(6 * time.Second)
+	moves := len(state.moves)
+	f.Check()
+	if len(state.moves) != moves+1 {
+		t.Fatal("a new path has the short wait")
+	}
+}

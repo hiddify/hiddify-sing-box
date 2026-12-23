@@ -197,7 +197,7 @@ func hStartTunnelPairWithRelay(t *testing.T, ctx context.Context, obfuscation st
 	require.NoError(t, err)
 	t.Cleanup(func() { client.Close() })
 
-	require.False(t, server.IsUnderLoad())
+	require.False(t, server.HasHandshake())
 	require.NoError(t, server.Start(adapter.StartStateInitialize))
 	require.Nil(t, server.awgDevice, "non-start stages must be ignored")
 	require.NoError(t, server.Start(adapter.StartStateStart))

@@ -109,13 +109,6 @@ func (d *Device) Start(stage adapter.StartStage) error {
 	return nil      //H
 }
 
-func (d *Device) IsUnderLoad() bool {
-	if d.awgDevice == nil {
-		return false
-	}
-	return d.awgDevice.IsUnderLoad()
-}
-
 func (d *Device) Close() error {
 	// H: the bind first, and for good: nothing of the device waits on the detour while it
 	// closes, and no reconnect on its way opens the bind again //H

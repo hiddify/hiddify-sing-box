@@ -200,6 +200,11 @@ func (p *mtuProber) startHandshake(renew bool) {
 	if wgDevice == nil {
 		return
 	}
+	p.endpoint.handshakeAccess.Lock()
+	defer p.endpoint.handshakeAccess.Unlock()
+	if renew && p.endpoint.moved { // the move to this address renewed them already
+		p.endpoint.moved, renew = false, false
+	}
 	for _, peer := range p.endpoint.peers {
 		if wgPeer, loaded := wgDevice.LookupActivePeer(peer.publicKey); loaded {
 			if renew {

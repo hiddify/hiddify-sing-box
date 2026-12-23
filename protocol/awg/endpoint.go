@@ -8,13 +8,11 @@ import (
 	"net/netip"
 	"sync"        //H
 	"sync/atomic" //H
-	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/endpoint"
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/common/iponly" //H
-	"github.com/sagernet/sing-box/common/monitoring"
 	"github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/hiddify/peeruser"
 	"github.com/sagernet/sing-box/log"
@@ -42,7 +40,8 @@ type Endpoint struct {
 	router    adapter.Router
 	logger    log.ContextLogger
 	dnsRouter adapter.DNSRouter
-	started   bool
+	connects  bool                  //H: it starts handshakes itself: see h_ready.go
+	ready     atomic.Bool           //H
 	tracker   adapter.StatusTracker //H
 	ctx       context.Context
 	// H: see h_interface_update.go //H
@@ -142,6 +141,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		Adapter:   endpoint.NewAdapterWithDialerOptions("awg", tag, []string{N.NetworkTCP, N.NetworkUDP}, options.DialerOptions),
 		address:   options.Address,
 		peerUsers: peerUsers,
+		connects:  hasPeerAddress(options.Peers), //H
 		router:    router,
 		logger:    logger,
 		dnsRouter: service.FromContext[adapter.DNSRouter](ctx),
@@ -383,35 +383,14 @@ func (o *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		o.deviceStarted.Store(err == nil) //H
 		return err                        //H
 	case adapter.StartStatePostStart:
-		o.startResolvingPeers() //H: the DNS router is ready now
-		go o.readyChecker()
+		o.startResolvingPeers()           //H: the DNS router is ready now
+		o.startReadiness(scope.Context()) //H: see h_ready.go
 	}
 	return nil
 }
 
-func (w *Endpoint) readyChecker() {
-	for i := 0; i < 10; i++ {
-		if w.deviceReady() {
-			break
-		}
-		select {
-		case <-w.ctx.Done():
-			return
-		case <-time.After(time.Second):
-		}
-	}
-	w.started = true
-	if m := monitoring.Get(w.ctx); m != nil {
-		m.TestNow(w.Tag())
-	}
-}
-
-func (w *Endpoint) deviceReady() bool {
-	return w.Device != nil && w.Device.IsUnderLoad()
-}
-
 func (w *Endpoint) Status() adapter.Status { //H
-	return w.tracker.Status(w.started || w.deviceReady()) //H
+	return w.tracker.Status(w.ready.Load()) //H
 } //H
 
 // singlePeer is the address of the only peer, when there is one with an IP address. //H

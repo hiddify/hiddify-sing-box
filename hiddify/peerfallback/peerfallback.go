@@ -37,10 +37,16 @@ type Options struct {
 	// Move sends to address from now on. It reports whether the move makes the tunnel's connection
 	// be made again, which reports a path change that is then not taken as one.
 	Move func(address netip.AddrPort) (reconnects bool)
+	// FirstWait, when set, is how long each address has instead of Wait the first time they are gone
+	// through, from the first packet sent to it: a tunnel that never connected has nothing to lose by
+	// moving on. After that round each has Wait, for a peer that answers slowly.
+	FirstWait time.Duration
 }
 
 type Fallback struct {
 	options Options
+	wait    time.Duration // Wait and Interval, as they were when it was made
+	every   time.Duration
 
 	// moveAccess is held while a move is decided and made. Move goes into the tunnel's device
 	// (it sets the peer's address, makes the connection again and starts a handshake), so only
@@ -57,6 +63,7 @@ type Fallback struct {
 	sinceTx  uint64    // and the bytes sent then
 	answered bool      // a handshake came back since
 	moving   bool      // the connection is made again because of a move
+	moves    int       // since the start, or the last path change: the first round when fewer than the addresses
 }
 
 // New is nil without fallback addresses; the methods of a nil Fallback do nothing.
@@ -64,7 +71,7 @@ func New(options Options) *Fallback {
 	if len(options.Addresses) < 2 {
 		return nil
 	}
-	return &Fallback{options: options, since: time.Now()}
+	return &Fallback{options: options, wait: Wait, every: Interval, since: time.Now()}
 }
 
 // Start checks the address in use every few seconds, until ctx ends or Close.
@@ -82,17 +89,36 @@ func (f *Fallback) Start(ctx context.Context) {
 	f.cancel = cancel
 	f.access.Unlock()
 	go func() {
-		ticker := time.NewTicker(Interval)
-		defer ticker.Stop()
+		timer := time.NewTimer(f.interval())
+		defer timer.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-ticker.C:
+			case <-timer.C:
 				f.Check()
+				timer.Reset(f.interval())
 			}
 		}
 	}()
+}
+
+// waitLocked is how long the address in use has to answer; access is held.
+func (f *Fallback) waitLocked() time.Duration {
+	if f.options.FirstWait > 0 && f.moves < len(f.options.Addresses) {
+		return min(f.options.FirstWait, f.wait)
+	}
+	return f.wait
+}
+
+// interval is when to check next: sooner while a short wait runs.
+func (f *Fallback) interval() time.Duration {
+	f.access.Lock()
+	defer f.access.Unlock()
+	if wait := f.waitLocked(); !f.answered && wait < f.wait {
+		return min(wait/5, f.every)
+	}
+	return f.every
 }
 
 // Close stops the checks. It does not wait for a move that is on its way; no move starts after it.
@@ -127,12 +153,16 @@ func (f *Fallback) Check() {
 		f.access.Unlock()
 		return
 	}
-	if time.Since(f.since) < Wait || tx == f.sinceTx {
+	if tx == f.sinceTx && f.waitLocked() < f.wait {
+		f.since = time.Now() // nothing sent yet: the short wait begins with the first packet
+	}
+	if time.Since(f.since) < f.waitLocked() || tx == f.sinceTx {
 		f.access.Unlock()
 		return
 	}
 	failed := f.options.Addresses[f.index]
 	f.index = (f.index + 1) % len(f.options.Addresses)
+	f.moves++
 	address := f.options.Addresses[f.index]
 	f.since, f.sinceTx, f.answered = time.Now(), tx, false
 	f.access.Unlock()
@@ -161,6 +191,7 @@ func (f *Fallback) PathChanged() bool {
 		return false
 	}
 	f.since, f.sinceTx, f.answered = time.Now(), tx, false // the first address, on a new path
+	f.moves = 0
 	if f.index == 0 {
 		f.access.Unlock()
 		return false

@@ -251,7 +251,7 @@ func TestH_EndpointReadinessAndDialValidation(t *testing.T) {
 	ep := hTestEndpoint(&hRecordingRouter{})
 	require.False(t, adapter.IsReady(ep))
 	hRequireDisplay(t, "Awg", adapter.DisplayType(ep))
-	ep.started = true
+	ep.ready.Store(true)
 	require.True(t, adapter.IsReady(ep))
 	require.Equal(t, "Awg", ep.DisplayType())
 

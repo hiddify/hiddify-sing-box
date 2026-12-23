@@ -24,27 +24,41 @@ func newPeerFallback(e *Endpoint, bind conn.Bind) *peerFallback {
 	if isClient && !clientBind.hasPeerAddress() {
 		clientBind = nil
 	}
-	publicKey := hex.EncodeToString(e.peers[0].publicKey[:])
 	return peerfallback.New(peerfallback.Options{
 		Logger:    e.options.Logger,
 		Addresses: append([]netip.AddrPort{e.peers[0].endpoint}, e.options.PeerFallback...),
 		Status:    e.peerStatus,
-		Move: func(address netip.AddrPort) bool {
-			if clientBind != nil {
-				clientBind.moveTo(address)
-			}
-			if wgDevice := e.device.Load(); wgDevice != nil {
-				if err := wgDevice.IpcSet("public_key=" + publicKey + "\nupdate_only=true\nendpoint=" + address.String()); err != nil {
-					e.options.Logger.Error("set the peer's address: ", err)
-				}
-				if peer, loaded := wgDevice.LookupActivePeer(e.peers[0].publicKey); loaded {
-					peer.ExpireCurrentKeypairs() // a handshake at once, not at the next retry in 5 seconds
-					peer.SendHandshakeInitiation(false)
-				}
-			}
-			return clientBind != nil
-		},
+		Move:      func(address netip.AddrPort) bool { return e.moveTo(clientBind, address) },
 	})
+}
+
+// moveTo makes address the only peer's and starts one handshake there, at once, not at the next retry in
+// 5 seconds. clientBind is nil when the bind is not connected to the peer.
+//
+// The session keys go before the address is set: that may start the handshake itself, for the packets
+// that wait, and the device then does not start another. Dropped after it, they took the first handshake
+// with them: the peer refused the second one, milliseconds later, and its answer to the first was not
+// awaited any more, so nothing went through until the retry (hiddify-app#3039, as in transport/awg). The
+// discovery that follows the reconnect renewed them once more.
+func (e *Endpoint) moveTo(clientBind *ClientBind, address netip.AddrPort) bool {
+	e.handshakeAccess.Lock()
+	defer e.handshakeAccess.Unlock()
+	if clientBind != nil && clientBind.moveTo(address) {
+		e.moved = true
+	}
+	if wgDevice := e.device.Load(); wgDevice != nil {
+		peer, loaded := wgDevice.LookupActivePeer(e.peers[0].publicKey)
+		if loaded {
+			peer.ExpireCurrentKeypairs()
+		}
+		if err := wgDevice.IpcSet("public_key=" + hex.EncodeToString(e.peers[0].publicKey[:]) + "\nupdate_only=true\nendpoint=" + address.String()); err != nil {
+			e.options.Logger.Error("set the peer's address: ", err)
+		}
+		if loaded {
+			peer.SendHandshakeInitiation(false)
+		}
+	}
+	return clientBind != nil
 }
 
 // setFallbackReserved gives the peer's reserved bytes to its fallback addresses. A bind keeps
@@ -68,8 +82,9 @@ func (e *Endpoint) pathChanged() {
 	e.mtuProbe.pathChanged()
 }
 
-// moveTo makes the bind send to address: the connection through the dialer is made again.
-func (c *ClientBind) moveTo(address netip.AddrPort) {
+// moveTo makes the bind send to address: the connection through the dialer, if there is one, is made
+// again, and that reports a path change.
+func (c *ClientBind) moveTo(address netip.AddrPort) bool {
 	c.connAccess.Lock()
 	c.destination = M.SocksaddrFromNetIP(address)
 	current := c.conn.Load()
@@ -77,6 +92,7 @@ func (c *ClientBind) moveTo(address netip.AddrPort) {
 	if current != nil {
 		current.Close()
 	}
+	return current != nil
 }
 
 func (e *Endpoint) peerStatus() (time.Time, uint64) {
