@@ -152,9 +152,10 @@ func (cc *clientConn) receiveData(stream *StreamConn, frame *http2.DataFrame) er
 			data := frame.Data()
 			stream.enqueue(data, frame.StreamEnded())
 			stream.refund(size - len(data))
-			return nil
 		}
 	}
+	//H: the window all streams share is given back as data comes in, read or not. It was given back
+	//H: with what was read, so four streams nobody read (4 MB each) stopped all others for good.
 	cc.updateWindow(0, cc.receiveWindow.refund(size))
 	return nil
 }
@@ -214,7 +215,6 @@ func (s *StreamConn) refund(size int) {
 	if size == 0 || cc.err != nil {
 		return
 	}
-	cc.updateWindow(0, cc.receiveWindow.refund(size))
 	if !s.readEnd && s.err == nil {
 		cc.updateWindow(s.id, s.receiveWindow.refund(size))
 	}
