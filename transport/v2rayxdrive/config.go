@@ -22,7 +22,7 @@ import (
 )
 
 // buildConfig mirrors Xray's XDriveConfig.Build (infra/conf/transport_method.go, Xray-core
-// v26.10.31, Mozilla Public License 2.0); h3 is whether the TLS ALPN is ["h3"] alone.
+// v26.12.22, Mozilla Public License 2.0); h3 is whether the TLS ALPN is ["h3"] alone.
 func buildConfig(options option.V2RayXDriveOptions, h3 bool) (*xdrive.Config, error) {
 	service := options.Service
 	switch service {

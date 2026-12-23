@@ -5,7 +5,7 @@ import (
 
 	N "github.com/sagernet/sing/common/network"
 
-	xfinalmask "github.com/xtls/xray-core/transport/internet/finalmask"
+	"github.com/xtls/xray-core/transport/internet"
 )
 
 // tcpMaskConn is a TCP connection under the tcp masks. Xray's mask conns embed net.Conn, so they
@@ -33,7 +33,7 @@ func newTCPMaskConn(conn net.Conn) net.Conn {
 
 // under is the connection below the masks that pass data through.
 func (c *tcpMaskConn) under() net.Conn {
-	return xfinalmask.UnwrapTcpMask(c.Conn)
+	return internet.UnwrapTcpMask(c.Conn)
 }
 
 func (c *tcpMaskConn) CloseWrite() error {

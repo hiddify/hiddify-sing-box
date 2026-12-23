@@ -125,7 +125,7 @@ func (s *Server) Serve(listener net.Listener) error {
 	return net.ErrClosed
 }
 
-func (s *Server) newConnection(conn stat.Connection) {
+func (s *Server) newConnection(_ context.Context, conn stat.Connection) {
 	s.handler.NewConnectionEx(s.ctx, conn, M.Socksaddr{}, M.Socksaddr{}, nil)
 }
 

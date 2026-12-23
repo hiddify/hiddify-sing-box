@@ -203,8 +203,8 @@ func TestH_XrayGRPCServiceName(t *testing.T) {
 					hStartXray(t, binary, `{
 						"log": {"loglevel": "warning"},
 						"inbounds": [{"listen": "127.0.0.1", "port": `+strconv.Itoa(socksPort)+`, "protocol": "socks", "settings": {"udp": false}}],
-						"outbounds": [{"protocol": "vless", "settings": {"vnext": [{"address": "127.0.0.1", "port": `+strconv.Itoa(serverPort)+`,
-							"users": [{"id": "`+hInteropUUID+`", "encryption": "none"}]}]},
+						"outbounds": [{"protocol": "vless", "settings": {"address": "127.0.0.1", "port": `+strconv.Itoa(serverPort)+`,
+							"id": "`+hInteropUUID+`", "encryption": "none"},
 							"streamSettings": {"network": "grpc", "grpcSettings": {"serviceName": "`+names.client+`"}}}]
 					}`, socksPort)
 					hEchoThroughSOCKS(t, socksPort, echoAddress)
@@ -271,8 +271,8 @@ func TestH_XrayXHTTP(t *testing.T) {
 				hStartXray(t, binary, `{
 					"log": {"loglevel": "warning"},
 					"inbounds": [{"listen": "127.0.0.1", "port": `+strconv.Itoa(socksPort)+`, "protocol": "socks", "settings": {"udp": false}}],
-					"outbounds": [{"protocol": "vless", "settings": {"vnext": [{"address": "127.0.0.1", "port": `+strconv.Itoa(serverPort)+`,
-						"users": [{"id": "`+hInteropUUID+`", "encryption": "none"}]}]},
+					"outbounds": [{"protocol": "vless", "settings": {"address": "127.0.0.1", "port": `+strconv.Itoa(serverPort)+`,
+						"id": "`+hInteropUUID+`", "encryption": "none"},
 						"streamSettings": {"network": "xhttp", "xhttpSettings": {`+variant.xray+`}}}]
 				}`, socksPort)
 				hEchoThroughSOCKS(t, socksPort, echoAddress)
@@ -475,8 +475,8 @@ func TestH_XrayVLESSEncryption(t *testing.T) {
 				hStartXray(t, binary, `{
 					"log": {"loglevel": "warning"},
 					"inbounds": [{"listen": "127.0.0.1", "port": `+strconv.Itoa(httpPort)+`, "protocol": "http"}],
-					"outbounds": [{"protocol": "vless", "settings": {"vnext": [{"address": "127.0.0.1", "port": `+strconv.Itoa(vlessPort)+`,
-						"users": [{"id": "`+hInteropUUID+`", "flow": "`+testCase.flow+`", "encryption": "`+encryption+`"}]}]},
+					"outbounds": [{"protocol": "vless", "settings": {"address": "127.0.0.1", "port": `+strconv.Itoa(vlessPort)+`,
+						"id": "`+hInteropUUID+`", "flow": "`+testCase.flow+`", "encryption": "`+encryption+`"},
 						"streamSettings": {"network": "tcp", `+strings.Replace(xrayTLS, `"certificates": [{"certificateFile": "`+certFile+`", "keyFile": "`+keyFile+`"}]`, `"pinnedPeerCertSha256": "`+certHash+`"`, 1)+`}}]
 				}`, httpPort)
 				hVLESSRoundTrip(t, httpPort, target)

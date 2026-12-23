@@ -73,8 +73,8 @@ func TestH_XrayKCP(t *testing.T) {
 			hStartXray(t, binary, `{
 				"log": {"loglevel": "warning"},
 				"inbounds": [{"listen": "127.0.0.1", "port": `+strconv.Itoa(socksPort)+`, "protocol": "socks", "settings": {"udp": false}}],
-				"outbounds": [{"protocol": "vless", "settings": {"vnext": [{"address": "127.0.0.1", "port": `+strconv.Itoa(vlessPort)+`,
-					"users": [{"id": "`+hInteropUUID+`", "encryption": "none"}]}]}, "streamSettings": {"network": "kcp"}}]
+				"outbounds": [{"protocol": "vless", "settings": {"address": "127.0.0.1", "port": `+strconv.Itoa(vlessPort)+`,
+					"id": "`+hInteropUUID+`", "encryption": "none"}, "streamSettings": {"network": "kcp"}}]
 			}`, socksPort)
 			hEchoThroughSOCKS(t, socksPort, echoAddress)
 		})

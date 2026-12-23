@@ -6,6 +6,7 @@
 package finalmask
 
 import (
+	"context"
 	"errors"
 	"net"
 	"sync"
@@ -13,7 +14,7 @@ import (
 	"time"
 
 	xnet "github.com/xtls/xray-core/common/net"
-	xfinalmask "github.com/xtls/xray-core/transport/internet/finalmask"
+	"github.com/xtls/xray-core/transport/internet"
 )
 
 const (
@@ -31,7 +32,7 @@ type MergeMask struct {
 	MaxBytes int32 `json:"maxBytes"`
 }
 
-func (c *MergeMask) BuildTcpmask() (xfinalmask.TCPMask, error) {
+func (c *MergeMask) BuildTcpmask() (internet.TCPMask, error) {
 	if c.DelayMs < 0 || c.MaxBytes < 0 {
 		return nil, errors.New("delayMs and maxBytes can't be negative")
 	}
@@ -45,12 +46,12 @@ func (c *MergeMask) BuildTcpmask() (xfinalmask.TCPMask, error) {
 	return &mask, nil
 }
 
-func (c *MergeMask) WrapConnClient(conn net.Conn, _ *xnet.Destination, _ *xfinalmask.Dialer) (net.Conn, error) {
+func (c *MergeMask) WrapConnClient(_ context.Context, conn net.Conn, _ *xnet.Destination, _ *internet.MaskDialer) (net.Conn, error) {
 	return newMergeConn(conn, int(c.Times), int(c.MaxBytes), time.Duration(c.DelayMs)*time.Millisecond), nil
 }
 
 // WrapConnServer leaves the connection as it is: merge only shapes what a client sends.
-func (c *MergeMask) WrapConnServer(conn net.Conn) (net.Conn, error) {
+func (c *MergeMask) WrapConnServer(_ context.Context, conn net.Conn) (net.Conn, error) {
 	return conn, nil
 }
 

@@ -11,7 +11,7 @@ import (
 	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
 
-	xfinalmask "github.com/xtls/xray-core/transport/internet/finalmask"
+	"github.com/xtls/xray-core/transport/internet"
 	"github.com/xtls/xray-core/transport/internet/finalmask/xdns"
 	"google.golang.org/protobuf/proto"
 )
@@ -19,8 +19,8 @@ import (
 // Masks holds the built masks of one dialer, in the order of the options: the first tcp mask is
 // the outermost, the last one is next to the socket.
 type Masks struct {
-	tcp []xfinalmask.TCPMask
-	udp []xfinalmask.UDPMask
+	tcp []internet.TCPMask
+	udp []internet.UDPMask
 }
 
 // Build parses and validates options; it returns nil when there is nothing to apply.
@@ -34,7 +34,7 @@ func Build(options *option.FinalMaskOptions) (*Masks, error) {
 		if err != nil {
 			return nil, E.Cause(err, "finalmask.tcp[", i, "] ", item.Type)
 		}
-		mask, ok := config.(xfinalmask.TCPMask)
+		mask, ok := config.(internet.TCPMask)
 		if !ok {
 			return nil, E.New("finalmask.tcp[", i, "]: ", item.Type, " is not a tcp mask")
 		}
@@ -45,7 +45,7 @@ func Build(options *option.FinalMaskOptions) (*Masks, error) {
 		if err != nil {
 			return nil, E.Cause(err, "finalmask.udp[", i, "] ", item.Type)
 		}
-		mask, ok := config.(xfinalmask.UDPMask)
+		mask, ok := config.(internet.UDPMask)
 		if !ok {
 			return nil, E.New("finalmask.udp[", i, "]: ", item.Type, " is not a udp mask")
 		}
@@ -80,7 +80,7 @@ type buildable interface {
 // tcpmaskBuildable is the settings of a mask implemented here rather than in Xray-core (merge,
 // oob): it builds the mask itself.
 type tcpmaskBuildable interface {
-	BuildTcpmask() (xfinalmask.TCPMask, error)
+	BuildTcpmask() (internet.TCPMask, error)
 }
 
 // newMaskConfig mirrors Xray's tcpmaskLoader / udpmaskLoader; it returns a buildable or a
@@ -100,6 +100,8 @@ func newMaskConfig(maskType string, tcp bool) any {
 			return new(MirageMask)
 		case "oob":
 			return new(OOBMask)
+		case "proxy-protocol":
+			return new(ProxyProtocol)
 		case "sudoku":
 			return new(Sudoku)
 		case "xmc":
@@ -124,6 +126,8 @@ func newMaskConfig(maskType string, tcp bool) any {
 		return new(Xicmp)
 	case "realm":
 		return new(Realm)
+	case "turn":
+		return new(Turn)
 	case "udphop":
 		return new(UDPHop)
 	}

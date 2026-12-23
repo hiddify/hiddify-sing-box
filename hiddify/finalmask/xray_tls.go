@@ -1,4 +1,4 @@
-// The types in this file are ported from Xray-core v26.10.31 infra/conf (common.go,
+// The types in this file are ported from Xray-core v26.12.22 infra/conf (common.go,
 // transport_security.go, transport_method.go; https://github.com/XTLS/Xray-core, Mozilla Public
 // License 2.0). Changes: TLS keeps only the client settings that realm and xdns use, without
 // certificates, ECH server keys or ECH socket settings.

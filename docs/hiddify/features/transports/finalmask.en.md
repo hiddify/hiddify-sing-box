@@ -27,9 +27,10 @@ like random bytes.
 Masks that only change sizes and timing (`fragment`, `merge`, `oob`, `mirage`, `noise`) work with any
 server. Masks that change the content (headers, `salamander`, `sudoku`, `xdns`, `xicmp`, `xmc`,
 `mkcp-legacy`, `realm`) need the same mask on the server, which means an Xray server configured
-for it. `udphop` needs a server that listens on every port it hops to. A mask does not help when
-the filter blocks the server's IP address, except `xdns`: it reaches the server through public
-DNS resolvers, so the server's own address is never contacted.
+for it, and so does `proxy-protocol`. `turn` needs only a TURN server: the proxy server sees plain
+packets from the relay. `udphop` needs a server that listens on every port it hops to. A mask does not help when
+the filter blocks the server's IP address, except two: `xdns` reaches the server through public
+DNS resolvers and `turn` through a relay, so the server's own address is never contacted.
 
 ## How it works
 
@@ -40,11 +41,13 @@ DNS resolvers, so the server's own address is never contacted.
 - The masks sit under the protocol and its TLS layer, so they see exactly what would go on the
   wire. With `detour`, they wrap the connection made through the detour outbound.
 - The connection is dialed through the masks, as in Xray. A mask that opens sockets of its own
-  (`xdns` to its resolvers, `udphop` to each new port) opens them with the outbound's dialer, so
-  they take the same `detour`, interface and routing mark as the connection. `xdns`, `xicmp` and
-  `udphop` replace the socket to the server: they must be the last `udp` mask.
+  (`xdns` to its resolvers, `udphop` to each new port, `turn` to its relay) opens them with the
+  outbound's dialer, so they take the same `detour`, interface and routing mark as the connection.
+  `xdns`, `xicmp`, `udphop` and `turn` replace the socket to the server: they must be the last `udp`
+  mask. Two do not: the rendezvous request of `realm` and the Yggdrasil login of `xmc` go over the
+  system's own network, so they may not work while a TUN takes all traffic.
 - Only the client side is implemented: inbounds do not take `finalmask`.
-- The masks are Xray-core's own code (from Xray-core v26.10.31), except `merge` and `oob`, which
+- The masks are Xray-core's own code (from Xray-core v26.12.22), except `merge` and `oob`, which
   come from patterniha's Xray-core; their behavior and settings follow Xray's documentation for
   `finalmask`. Xray's inbound-only `filter` mask is not available.
 
@@ -105,7 +108,8 @@ Supported mask types:
 | `fake-ttl` | yes | — | Sends a fake (a ClientHello naming `sni`, or `packet`) before the first write with a TTL too small to reach the server; the kernel then retransmits the real bytes in its place. No root, Linux and Android only. See [SNI spoof without root](../sni-spoof-fake-ttl.en.md). | `sni`, `packet`, `ttl` |
 | `header-custom` | yes | yes | Adds custom bytes the server expects (a fake protocol header). | TCP: `clients`, `servers`, `errors`; UDP: `mode`, `client`, `server` |
 | `sudoku` | yes | yes | Sudoku obfuscation, keyed by a password. | `password`, `ascii`, `customTable`, `customTables`, `paddingMin`, `paddingMax` |
-| `xmc` | yes | — | Makes the stream look like a Minecraft connection. | `hostname`, `profiles`, `password` |
+| `xmc` | yes | — | Makes the stream look like a Minecraft connection. | see below |
+| `proxy-protocol` | yes | — | Sends a PROXY protocol header with the client's address first. Put it last in `tcp`. | `version` (`1` or `2`, default `2`) |
 | `noise` | — | yes | Sends random or fixed packets before the real ones; a `type` `exp` packet is built from an expression. | `noise` (list of `rand`, `randRange`, `type`, `packet`, `delay`), `reset`, `script` |
 | `salamander` | — | yes | Hysteria2's Salamander obfuscation; with `packetSize`, the Gecko variant that also changes packet sizes. | `password`, `packetSize` (at most 2048) |
 | `mkcp-legacy` | — | yes | mKCP's old packet headers (`dns`, `dtls`, `srtp`, `utp`, `wechat`, `wireguard`) or its AES-GCM layer. | `header`, `value` |
@@ -113,6 +117,7 @@ Supported mask types:
 | `xicmp` | — | yes | Carries UDP in ICMP echo packets. | `ips`, `dgram` |
 | `realm` | — | yes | Connects to the peer through NAT hole punching, using STUN servers and a rendezvous URL. | `url` (`realm://` or `realm+http://`), `stunServers`, `tlsConfig` |
 | `udphop` | — | yes | Port hopping: moves the UDP flow to another server port, and another local socket, every few seconds or per connection. | see below |
+| `turn` | — | yes | Sends the UDP flow through a TURN relay, as a video call does. | see below |
 
 An unknown type, a TCP-only type in `udp` (or the other way round) or bad settings is a
 configuration error that names the mask, such as `finalmask.tcp[0] fragment`.
@@ -142,6 +147,7 @@ the packets instead of `noise` (Xray has turned inline scripts off for now).
 | `domains[].names` | string list | — | The server's domains; queries go to their subdomains. Required. |
 | `domains[].types` | number list | `[16]` | DNS record types to ask for: 1 (A), 5 (CNAME), 16 (TXT), 28 (AAAA). |
 | `domains[].edns0` | number | `0` | EDNS0 UDP size to announce. The same value on the server lets a reply carry more: without it a reply holds about 500 bytes, too few for mKCP segments. |
+| `domains[].alphabet` | string | base32 | 32 different letters and digits that names are written with, the same on the server. |
 | `domains[].lenLimit`, `labelLimit` | number | `255`, `63` | Longest query name and label. |
 | `resolvers[].addrs` | string list | — | Resolvers: `8.8.8.8` or `udp://8.8.8.8:53`, `tcp://9.9.9.9:53`, `https://1.1.1.1/dns-query`. Required. |
 | `resolvers[].worker` | number | `32` | Queries in flight per resolver. |
@@ -161,6 +167,25 @@ becomes the domain `t.example.com` with the resolver `udp://8.8.8.8:53`, and `{"
 | `interval` | range | `30` | Seconds between hops, at least 5. |
 | `remotePorts` | port list | — | Server ports to hop between: `"20000-20100,443"`. |
 | `remoteIPs` | string list | — | Server addresses or prefixes to hop between as well. |
+
+`turn` settings:
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `servers` | list | — | TURN servers: `server` (`turn:host:3478`, UDP only, no `turns:`), `username`, `password`. The next one is tried when one fails. Required. |
+| `timeout`, `lifetime`, `idle` | number | Xray's | Times of the request and the relay address, as in Xray. |
+| `noChannelBind` | boolean | `false` | Do not use TURN channels, for servers that lack them. |
+
+`xmc` settings; both ends need the same `password`, `profiles`, `paddings` and channels:
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `hostname` | string | — | The server name in the Minecraft handshake. |
+| `profiles`, `password` | list, string | — | Signed player profiles (`username`, `uuid`, `texturesValue`, `texturesSignature`) and the key. Required without `yggdrasil`. |
+| `yggdrasil` | object | — | Log in with a third-party account server in place of `profiles`: `api`, `username`, `password`, `player`. |
+| `paddings`, `noPadding` | list, boolean | built in | The start's padding: `length`, `direction` (`c2s`, `s2c`), `delay` in milliseconds. `noPadding` sends none. |
+| `dataChannel`, `paddingChannel` | string | `xmc:data`, `xmc:pad` | Names of the plugin channels. |
+| `protocolVersion` | number | detected | The Minecraft version to present. |
 
 `merge` settings:
 

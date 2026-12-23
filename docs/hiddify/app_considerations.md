@@ -64,7 +64,9 @@ do about it. Items marked **Required** break or misbehave until they are handled
   `go.mod` and `test/go.mod`. The `firefox` fingerprint is now Firefox 148 and `safari` is
   Safari 26.3; `chrome` (and Xray's `hellochrome_auto`) is Chrome 155, as Xray from v26.11.9,
   which TSPU does not target yet. Nothing to change in configs.
-- **Xray-core v26.11.9.** finalmask, KCP and XDRIVE now use Xray v26.11.9 (`676eaf66f8f0`).
+- **Xray-core v26.12.22.** finalmask, KCP and XDRIVE now use Xray v26.12.22 (`cb0b20ee851d`), with
+  libxray v1.261222.0 in hiddify-core. New masks: `turn` and `proxy-protocol`.
+- **Xray-core v26.11.9.** finalmask, KCP and XDRIVE used Xray v26.11.9 (`676eaf66f8f0`).
   hiddify-core must move `github.com/xtls/libxray` to a release built on the same Xray commit, or
   `./v2/...` stops compiling.
 - **Tailscale.** hiddify-core builds with `with_tailscale` again, with upstream's `ts_omit_*`

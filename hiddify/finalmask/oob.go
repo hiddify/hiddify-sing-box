@@ -5,12 +5,13 @@
 package finalmask
 
 import (
+	"context"
 	"errors"
 	"net"
 	"syscall"
 
 	xnet "github.com/xtls/xray-core/common/net"
-	xfinalmask "github.com/xtls/xray-core/transport/internet/finalmask"
+	"github.com/xtls/xray-core/transport/internet"
 )
 
 // OOBMask sends each of the first len(bytes) writes of a TCP connection with one more byte,
@@ -23,7 +24,7 @@ type OOBMask struct {
 	Bytes []int `json:"bytes"`
 }
 
-func (c *OOBMask) BuildTcpmask() (xfinalmask.TCPMask, error) {
+func (c *OOBMask) BuildTcpmask() (internet.TCPMask, error) {
 	if len(c.Bytes) == 0 {
 		return nil, errors.New("bytes is empty")
 	}
@@ -39,7 +40,7 @@ type oobTcpmask struct {
 	bytes []int
 }
 
-func (m *oobTcpmask) WrapConnClient(conn net.Conn, _ *xnet.Destination, _ *xfinalmask.Dialer) (net.Conn, error) {
+func (m *oobTcpmask) WrapConnClient(_ context.Context, conn net.Conn, _ *xnet.Destination, _ *internet.MaskDialer) (net.Conn, error) {
 	oobBytes := make([]byte, len(m.bytes))
 	for i, b := range m.bytes {
 		oobBytes[i] = byte(b)
@@ -47,7 +48,7 @@ func (m *oobTcpmask) WrapConnClient(conn net.Conn, _ *xnet.Destination, _ *xfina
 	return &oobConn{Conn: conn, oobBytes: oobBytes}, nil
 }
 
-func (m *oobTcpmask) WrapConnServer(conn net.Conn) (net.Conn, error) {
+func (m *oobTcpmask) WrapConnServer(_ context.Context, conn net.Conn) (net.Conn, error) {
 	return conn, nil
 }
 

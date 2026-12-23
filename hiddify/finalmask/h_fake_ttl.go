@@ -1,6 +1,7 @@
 package finalmask
 
 import (
+	"context"
 	"errors"
 	"net"
 	"strings"
@@ -9,7 +10,7 @@ import (
 	"github.com/sagernet/sing-box/common/tlsspoof"
 
 	xnet "github.com/xtls/xray-core/common/net"
-	xfinalmask "github.com/xtls/xray-core/transport/internet/finalmask"
+	"github.com/xtls/xray-core/transport/internet"
 )
 
 // FakeTTLMask sends a fake before the first write of a TCP connection, on the connection's own
@@ -29,7 +30,7 @@ type FakeTTLMask struct {
 	TTL    int    `json:"ttl"`
 }
 
-func (c *FakeTTLMask) BuildTcpmask() (xfinalmask.TCPMask, error) {
+func (c *FakeTTLMask) BuildTcpmask() (internet.TCPMask, error) {
 	if !tlsspoof.FakeTTLSupported {
 		return nil, errors.New("fake-ttl is only supported on Linux and Android")
 	}
@@ -59,12 +60,12 @@ type fakeTTLTcpmask struct {
 	ttl    int
 }
 
-func (m *fakeTTLTcpmask) WrapConnClient(conn net.Conn, _ *xnet.Destination, _ *xfinalmask.Dialer) (net.Conn, error) {
+func (m *fakeTTLTcpmask) WrapConnClient(_ context.Context, conn net.Conn, _ *xnet.Destination, _ *internet.MaskDialer) (net.Conn, error) {
 	return &fakeTTLConn{Conn: conn, mask: m}, nil
 }
 
 // WrapConnServer leaves the connection as it is: the fake is only sent by a client.
-func (m *fakeTTLTcpmask) WrapConnServer(conn net.Conn) (net.Conn, error) {
+func (m *fakeTTLTcpmask) WrapConnServer(_ context.Context, conn net.Conn) (net.Conn, error) {
 	return conn, nil
 }
 

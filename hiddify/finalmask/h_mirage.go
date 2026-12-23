@@ -4,6 +4,7 @@
 package finalmask
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"net"
@@ -11,7 +12,7 @@ import (
 
 	"github.com/PoriyaVali/mirage"
 	xnet "github.com/xtls/xray-core/common/net"
-	xfinalmask "github.com/xtls/xray-core/transport/internet/finalmask"
+	"github.com/xtls/xray-core/transport/internet"
 )
 
 const (
@@ -31,7 +32,7 @@ type MirageMask struct {
 	Layout string `json:"layout"`
 }
 
-func (c *MirageMask) BuildTcpmask() (xfinalmask.TCPMask, error) {
+func (c *MirageMask) BuildTcpmask() (internet.TCPMask, error) {
 	if c.Offset < 0 || c.Offset >= 1<<14 {
 		return nil, errors.New("offset must be from 0 to 16383")
 	}
@@ -49,7 +50,7 @@ type mirageTcpmask struct {
 	single bool
 }
 
-func (m *mirageTcpmask) WrapConnClient(conn net.Conn, _ *xnet.Destination, _ *xfinalmask.Dialer) (net.Conn, error) {
+func (m *mirageTcpmask) WrapConnClient(_ context.Context, conn net.Conn, _ *xnet.Destination, _ *internet.MaskDialer) (net.Conn, error) {
 	if m.single {
 		return &mirageSingleConn{Conn: conn, offset: m.offset}, nil
 	}
@@ -57,7 +58,7 @@ func (m *mirageTcpmask) WrapConnClient(conn net.Conn, _ *xnet.Destination, _ *xf
 }
 
 // WrapConnServer leaves the connection as it is: mirage only shapes what a client sends.
-func (m *mirageTcpmask) WrapConnServer(conn net.Conn) (net.Conn, error) {
+func (m *mirageTcpmask) WrapConnServer(_ context.Context, conn net.Conn) (net.Conn, error) {
 	return conn, nil
 }
 

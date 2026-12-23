@@ -3,15 +3,13 @@ package finalmask
 import (
 	"context"
 	"net"
-	"slices"
 
 	"github.com/sagernet/sing/common/bufio"
-	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 
 	xnet "github.com/xtls/xray-core/common/net"
-	xfinalmask "github.com/xtls/xray-core/transport/internet/finalmask"
+	"github.com/xtls/xray-core/transport/internet"
 )
 
 // DialFunc and ListenPacketFunc open the sockets under the masks: those of the connection, and
@@ -21,22 +19,9 @@ type (
 	ListenPacketFunc func(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error)
 )
 
-// finalMask makes Xray's FinalMask over the given sockets. NewFinalMask reverses its slices, so
-// it gets copies.
-func (m *Masks) finalMask(
-	dialTCP func(context.Context, xnet.Destination) (net.Conn, error),
-	dialUDP func(context.Context, xnet.Destination) (net.PacketConn, net.Addr, error),
-	listenPacket func(context.Context, net.Addr) (net.PacketConn, error),
-) *xfinalmask.FinalMask {
-	listen := func(context.Context, net.Addr) (net.Listener, error) {
-		return nil, E.New("final mask: listen is not supported")
-	}
-	if listenPacket == nil {
-		listenPacket = func(context.Context, net.Addr) (net.PacketConn, error) {
-			return nil, E.New("final mask: listen is not supported")
-		}
-	}
-	return xfinalmask.NewFinalMask(slices.Clone(m.tcp), slices.Clone(m.udp), dialTCP, listen, dialUDP, listenPacket)
+// finalMask makes Xray's FinalMask, whose sockets are opened with dial and listen.
+func (m *Masks) finalMask(dial DialFunc, listen ListenPacketFunc) internet.FinalMask {
+	return internet.NewFinalMask(m.tcp, m.udp, dialerSockopt(dial, listen))
 }
 
 // DialContext opens a TCP connection, or a connected UDP one, through the masks, with dial for
@@ -47,7 +32,7 @@ func (m *Masks) DialContext(ctx context.Context, network string, destination M.S
 		if !m.HasTCP() {
 			return dial(ctx, network, destination)
 		}
-		conn, err := m.finalMask(dialTCPFunc(dial), dialUDPFunc(dial, listen), nil).DialTCP(ctx, xrayDestination(xnet.Network_TCP, destination))
+		conn, err := m.finalMask(dial, listen).DialTCP(ctx, xrayDestination(xnet.Network_TCP, destination))
 		if err != nil {
 			return nil, err
 		}
@@ -56,7 +41,7 @@ func (m *Masks) DialContext(ctx context.Context, network string, destination M.S
 		if !m.HasUDP() {
 			return dial(ctx, network, destination)
 		}
-		conn, err := m.finalMask(dialTCPFunc(dial), dialUDPFunc(dial, listen), nil).DialUDP(ctx, xrayDestination(xnet.Network_UDP, destination))
+		conn, err := m.finalMask(dial, listen).DialUDP(ctx, xrayDestination(xnet.Network_UDP, destination))
 		if err != nil {
 			return nil, err
 		}
@@ -72,7 +57,7 @@ func (m *Masks) ListenPacket(ctx context.Context, destination M.Socksaddr, dial 
 	if !m.HasUDP() {
 		return listen(ctx, destination)
 	}
-	conn, err := m.finalMask(dialTCPFunc(dial), dialUDPFunc(dial, listen), nil).DialUDP(ctx, xrayDestination(xnet.Network_UDP, destination))
+	conn, err := m.finalMask(dial, listen).DialUDP(ctx, xrayDestination(xnet.Network_UDP, destination))
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +67,7 @@ func (m *Masks) ListenPacket(ctx context.Context, destination M.Socksaddr, dial 
 // WrapConnServer applies the tcp masks to an accepted connection, as an Xray server does.
 func (m *Masks) WrapConnServer(conn net.Conn) (net.Conn, error) {
 	for i := len(m.tcp) - 1; i >= 0; i-- {
-		masked, err := m.tcp[i].WrapConnServer(conn)
+		masked, err := m.tcp[i].WrapConnServer(context.Background(), conn)
 		if err != nil {
 			conn.Close()
 			return nil, err
@@ -97,16 +82,7 @@ func (m *Masks) WrapPacketConnServer(conn net.PacketConn) (net.PacketConn, error
 	if !m.HasUDP() {
 		return conn, nil
 	}
-	listenPacket := func(context.Context, net.Addr) (net.PacketConn, error) {
-		return conn, nil
-	}
-	return m.finalMask(nil, nil, listenPacket).ListenPacket(context.Background(), conn.LocalAddr())
-}
-
-func dialTCPFunc(dial DialFunc) func(context.Context, xnet.Destination) (net.Conn, error) {
-	return func(ctx context.Context, dest xnet.Destination) (net.Conn, error) {
-		return dial(ctx, N.NetworkTCP, socksaddr(dest))
-	}
+	return internet.NewFinalMask(nil, m.udp, nil).WrapUDPPacketConn(context.Background(), conn)
 }
 
 // dialUDPFunc opens the UDP sockets Xray asks for. As in Xray, a socket to an IP address is not
@@ -161,9 +137,9 @@ func socksaddr(dest xnet.Destination) M.Socksaddr {
 // XrayFinalMask is an Xray FinalMask with the masks of m, nil for none, that opens every socket
 // with dial and listen: Xray code that dials through a FinalMask (XDRIVE) then uses the sing-box
 // dialer.
-func (m *Masks) XrayFinalMask(dial DialFunc, listen ListenPacketFunc) *xfinalmask.FinalMask {
+func (m *Masks) XrayFinalMask(dial DialFunc, listen ListenPacketFunc) internet.FinalMask {
 	if m == nil {
 		m = &Masks{}
 	}
-	return m.finalMask(dialTCPFunc(dial), dialUDPFunc(dial, listen), nil)
+	return m.finalMask(dial, listen)
 }

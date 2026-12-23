@@ -1,4 +1,4 @@
-// Code in this file is ported from Xray-core v26.10.31 infra/conf/transport_finalmask.go
+// Code in this file is ported from Xray-core v26.12.22 infra/conf/transport_finalmask.go
 // (https://github.com/XTLS/Xray-core, Mozilla Public License 2.0). Changes: the JSON loader is
 // replaced by a switch in finalmask.go, the inbound-only filter mask is left out, and realm and
 // xdns take the subset of the Xray TLS settings in xray_tls.go.
@@ -7,6 +7,8 @@ package finalmask
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
@@ -29,9 +31,11 @@ import (
 	"github.com/xtls/xray-core/transport/internet/finalmask/mkcp/header"
 	"github.com/xtls/xray-core/transport/internet/finalmask/mkcp/original"
 	"github.com/xtls/xray-core/transport/internet/finalmask/noise"
+	"github.com/xtls/xray-core/transport/internet/finalmask/proxyprotocol"
 	"github.com/xtls/xray-core/transport/internet/finalmask/realm"
 	"github.com/xtls/xray-core/transport/internet/finalmask/salamander"
 	"github.com/xtls/xray-core/transport/internet/finalmask/sudoku"
+	"github.com/xtls/xray-core/transport/internet/finalmask/turn"
 	"github.com/xtls/xray-core/transport/internet/finalmask/udphop"
 	"github.com/xtls/xray-core/transport/internet/finalmask/xdns"
 	"github.com/xtls/xray-core/transport/internet/finalmask/xicmp"
@@ -76,6 +80,21 @@ func parseByteSlice(data json.RawMessage, typ string) ([]byte, error) {
 }
 
 var customVarNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+type ProxyProtocol struct {
+	Version uint32 `json:"version"`
+}
+
+func (c *ProxyProtocol) Build() (proto.Message, error) {
+	version := c.Version
+	if version == 0 {
+		version = 2
+	}
+	if version != 1 && version != 2 {
+		return nil, errors.New("PROXY protocol version must be 1 or 2")
+	}
+	return &proxyprotocol.Config{Version: version}, nil
+}
 
 type TCPItem struct {
 	Delay     Int32Range       `json:"delay"`
@@ -799,6 +818,7 @@ type XDNSDomain struct {
 	LabelLimit int32    `json:"labelLimit"`
 	Types      []int32  `json:"types"`
 	Edns0      int32    `json:"edns0"`
+	Alphabet   string   `json:"alphabet"`
 }
 
 type XDNSResolver struct {
@@ -825,7 +845,7 @@ func (c *XDNS) Build() (proto.Message, error) {
 			c.Domains[i].LabelLimit = 63
 		}
 		for j := range c.Domains[i].Names {
-			domain, err := xdns.NewDomain(c.Domains[i].Names[j], int(c.Domains[i].LenLimit), int(c.Domains[i].LabelLimit), []uint16{1, 5, 16, 28}, uint16(c.Domains[i].Edns0))
+			domain, err := xdns.NewDomain(c.Domains[i].Names[j], int(c.Domains[i].LenLimit), int(c.Domains[i].LabelLimit), []uint16{1, 5, 16, 28}, uint16(c.Domains[i].Edns0), c.Domains[i].Alphabet)
 			if err != nil {
 				return nil, err
 			}
@@ -836,6 +856,7 @@ func (c *XDNS) Build() (proto.Message, error) {
 				LabelLimit: c.Domains[i].LabelLimit,
 				Types:      c.Domains[i].Types,
 				Edns0:      c.Domains[i].Edns0,
+				Alphabet:   c.Domains[i].Alphabet,
 			})
 		}
 	}
@@ -859,6 +880,9 @@ func (c *XDNS) Build() (proto.Message, error) {
 				return nil, err
 			}
 			quicConfig = proto.(*internet.QuicParams)
+			if quicConfig.Congestion == "brutal" {
+				return nil, errors.New(`XDNS: "brutal" is for Hysteria, use "force-brutal", "bbr" or "reno"`)
+			}
 		}
 		for j := range c.Resolvers[i].Addrs {
 			var u *url.URL
@@ -895,9 +919,91 @@ func (c *XDNS) Build() (proto.Message, error) {
 }
 
 type XMC struct {
-	Hostname string       `json:"hostname"`
-	Profiles []XMCProfile `json:"profiles"`
-	Password string       `json:"password"`
+	Hostname  string           `json:"hostname"`
+	Profiles  []XMCProfile     `json:"profiles"`
+	Password  string           `json:"password"`
+	Paddings  []XMCPaddingTurn `json:"paddings,omitempty"`
+	Yggdrasil *XMCYggdrasil    `json:"yggdrasil,omitempty"`
+	// A configured list is the complete padding schedule and replaces the
+	// built-in preset entirely, including the preset's Play-state join tail.
+	// NoPadding disables padding. An explicit empty "paddings" array means the
+	// same; an absent one keeps the built-in preset.
+	NoPadding bool `json:"noPadding,omitempty"`
+	// Custom payload channels that carry the tunnel byte stream and the startup
+	// padding. Both ends must use the same pair; empty keeps the defaults
+	// (xmc:data / xmc:pad). Vanilla's "minecraft" namespace is rejected.
+	DataChannel    string `json:"dataChannel,omitempty"`
+	PaddingChannel string `json:"paddingChannel,omitempty"`
+	// Minecraft release the mask presents, for example 777 for 26.3. On the
+	// client this is the version its handshake advertises: zero detects it from
+	// the peer's status response (cached per destination) and falls back to the
+	// newest version the mask knows. On the server this is the release it
+	// imitates: the status response reports it and a client that names any other
+	// protocol version is rejected the way a vanilla server rejects it. Zero
+	// selects the newest version.
+	ProtocolVersion uint32 `json:"protocolVersion,omitempty"`
+}
+
+type XMCPaddingTurn struct {
+	Length    string `json:"length"`
+	Direction string `json:"direction"`
+	// Delay is an optional millisecond value or inclusive min-max range: the
+	// pause that leads into this turn, written on the turn that follows the gap
+	// it reproduces. The sending side samples the range, the peer spends its
+	// minimum, and nothing pauses after the last turn.
+	Delay string `json:"delay,omitempty"`
+}
+
+// buildYggdrasilAllow normalizes the UUID allow list. The UUID is the only
+// matched field, so entries are parsed into their 16-byte form here and a
+// malformed one fails the configuration instead of a login later. Duplicates
+// keep the first entry, which also keeps its name.
+func buildYggdrasilAllow(entries []XMCYggdrasilAllow) ([]*xmc.YggdrasilAllow, error) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
+
+	seen := make(map[googleuuid.UUID]struct{}, len(entries))
+	allow := make([]*xmc.YggdrasilAllow, 0, len(entries))
+	for i, entry := range entries {
+		parsed, err := googleuuid.Parse(entry.UUID)
+		if err != nil {
+			return nil, fmt.Errorf("minecraft yggdrasil allow %d: invalid UUID %q: %w", i, entry.UUID, err)
+		}
+		if _, duplicate := seen[parsed]; duplicate {
+			continue
+		}
+		seen[parsed] = struct{}{}
+		allow = append(allow, &xmc.YggdrasilAllow{
+			Uuid: append([]byte(nil), parsed[:]...),
+			Name: entry.Name,
+		})
+	}
+	return allow, nil
+}
+
+// XMCYggdrasil enables third-party login through a Yggdrasil API server such
+// as Blessing Skin. The client authenticates with the API and the server
+// verifies players through its hasJoined endpoint.
+type XMCYggdrasil struct {
+	// API root of the Yggdrasil API, for example
+	// https://skin.example.com/api/yggdrasil
+	API      string `json:"api"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+	// Optional player name, required when the account owns several players.
+	Player string `json:"player"`
+	// UUID allow list, same shape as vanilla's whitelist.json. Empty or absent
+	// keeps the API open to every player it verifies; a non-empty list is a
+	// strict whitelist, and a verified player whose UUID is not in it is
+	// rejected with multiplayer.disconnect.not_whitelisted. The name is for
+	// logs only and is never matched.
+	Allow []XMCYggdrasilAllow `json:"allow,omitempty"`
+}
+
+type XMCYggdrasilAllow struct {
+	UUID string `json:"uuid"`
+	Name string `json:"name,omitempty"`
 }
 
 type XMCProfile struct {
@@ -933,17 +1039,135 @@ func (c *XMCProfile) Build() (*xmc.Profile, error) {
 }
 
 func (c *XMC) Build() (proto.Message, error) {
-	if len(c.Profiles) == 0 {
+	// An explicit empty array is different from an absent field: json leaves
+	// Paddings nil when it is absent, so the user can turn padding off without
+	// a second switch.
+	noPadding := c.NoPadding || (c.Paddings != nil && len(c.Paddings) == 0)
+	if noPadding && len(c.Paddings) > 0 {
+		return nil, fmt.Errorf("minecraft padding: noPadding and paddings are exclusive")
+	}
+	if err := xmc.ValidateProtocolVersion(c.ProtocolVersion); err != nil {
+		return nil, fmt.Errorf("minecraft protocolVersion: %w", err)
+	}
+	config := &xmc.Config{
+		Hostname:        c.Hostname,
+		NoPadding:       noPadding,
+		DataChannel:     c.DataChannel,
+		PaddingChannel:  c.PaddingChannel,
+		ProtocolVersion: c.ProtocolVersion,
+	}
+	dataChannel, paddingChannel, channelErr := config.ChannelIDs()
+	if channelErr != nil {
+		return nil, fmt.Errorf("minecraft channels: %w", channelErr)
+	}
+	config.DataChannel, config.PaddingChannel = dataChannel, paddingChannel
+	for i, turn := range c.Paddings {
+		minimum, maximum, err := ParseRangeString(turn.Length)
+		if err != nil {
+			return nil, fmt.Errorf("minecraft padding turn %d length: %w", i, err)
+		}
+		delayMinimum, delayMaximum, err := ParseRangeString(turn.Delay)
+		if err != nil {
+			return nil, fmt.Errorf("minecraft padding turn %d delay: %w", i, err)
+		}
+
+		var direction int32
+		switch turn.Direction {
+		case "c2s", "client-to-server":
+			direction = 1
+		case "s2c", "server-to-client":
+			direction = 2
+		default:
+			return nil, fmt.Errorf("minecraft padding turn %d: invalid direction %q (must be \"c2s\" or \"s2c\")", i, turn.Direction)
+		}
+
+		config.Paddings = append(config.Paddings, &xmc.Padding{
+			LengthMin: int64(minimum),
+			LengthMax: int64(maximum),
+			Direction: direction,
+			DelayMin:  int64(delayMinimum),
+			DelayMax:  int64(delayMaximum),
+		})
+	}
+	if err := config.ValidatePadding(); err != nil {
+		return nil, fmt.Errorf("minecraft padding: %w", err)
+	}
+
+	var yggdrasil *xmc.Yggdrasil
+	if c.Yggdrasil != nil {
+		if c.Yggdrasil.API == "" {
+			return nil, fmt.Errorf("empty minecraft yggdrasil api")
+		}
+
+		apiURL, err := url.Parse(c.Yggdrasil.API)
+		if err != nil {
+			return nil, fmt.Errorf("invalid minecraft yggdrasil api: %w", err)
+		}
+		if apiURL.Scheme != "http" && apiURL.Scheme != "https" {
+			return nil, fmt.Errorf("invalid minecraft yggdrasil api scheme: %q", apiURL.Scheme)
+		}
+		if apiURL.Host == "" {
+			return nil, fmt.Errorf("invalid minecraft yggdrasil api: missing host")
+		}
+		if apiURL.RawQuery != "" || apiURL.Fragment != "" {
+			return nil, fmt.Errorf("invalid minecraft yggdrasil api: query and fragment are not allowed")
+		}
+		if (c.Yggdrasil.Username == "") != (c.Yggdrasil.Password == "") {
+			return nil, fmt.Errorf("minecraft yggdrasil username and password must be set together")
+		}
+		if c.Yggdrasil.Player != "" && !xmcUsernamePattern.MatchString(c.Yggdrasil.Player) {
+			return nil, fmt.Errorf("invalid minecraft yggdrasil player: %q", c.Yggdrasil.Player)
+		}
+
+		allow, err := buildYggdrasilAllow(c.Yggdrasil.Allow)
+		if err != nil {
+			return nil, err
+		}
+
+		yggdrasil = &xmc.Yggdrasil{
+			Api:      strings.TrimSuffix(c.Yggdrasil.API, "/"),
+			Username: c.Yggdrasil.Username,
+			Password: c.Yggdrasil.Password,
+			Player:   c.Yggdrasil.Player,
+			Allow:    allow,
+		}
+	} else if len(c.Profiles) == 0 {
 		return nil, fmt.Errorf("minecraft profiles are required")
 	}
 
-	if c.Password == "" {
-		return nil, fmt.Errorf("empty password")
-	}
+	var (
+		rsaPrivateKey *rsa.PrivateKey
+		password      string
+	)
+	if yggdrasil != nil {
+		// Yggdrasil mode binds the transport through the session hash: the
+		// client joins with the server's actual public key and the server
+		// checks hasJoined. The key pair is therefore generated per process
+		// instead of being derived from the password.
+		generated, err := rsa.GenerateKey(rand.Reader, 1024)
+		if err != nil {
+			return nil, fmt.Errorf("generate minecraft rsa key: %w", err)
+		}
+		rsaPrivateKey = generated
 
-	rsaPrivateKey, err := xmc.DeriveRSAKey(c.Password)
-	if err != nil {
-		return nil, fmt.Errorf("derive minecraft rsa key: %w", err)
+		warning := `XMC: Yggdrasil mode is enabled. The RSA key pair is generated randomly and "password" is no longer used to derive it or to authenticate the transport; players are verified through ` + yggdrasil.Api + ` (client /join, server /hasJoined). Both ends must be able to reach the Yggdrasil API.`
+		if c.Password != "" {
+			warning += ` The configured "password" is ignored.`
+		}
+		errors.LogWarning(context.Background(), warning)
+	} else {
+		if c.Password == "" {
+			return nil, fmt.Errorf("empty password")
+		}
+		if len(c.Password) > xmc.MaxLegacyPasswordLength {
+			return nil, fmt.Errorf("minecraft password is longer than %d bytes", xmc.MaxLegacyPasswordLength)
+		}
+		derived, err := xmc.DeriveRSAKey(c.Password)
+		if err != nil {
+			return nil, fmt.Errorf("derive minecraft rsa key: %w", err)
+		}
+		rsaPrivateKey = derived
+		password = c.Password
 	}
 
 	rsaPublicKey, err := x509.MarshalPKIXPublicKey(&rsaPrivateKey.PublicKey)
@@ -960,13 +1184,12 @@ func (c *XMC) Build() (proto.Message, error) {
 		profiles = append(profiles, profile)
 	}
 
-	return &xmc.Config{
-		Password:      c.Password,
-		Hostname:      c.Hostname,
-		RsaPrivateKey: x509.MarshalPKCS1PrivateKey(rsaPrivateKey),
-		RsaPublicKey:  rsaPublicKey,
-		Profiles:      profiles,
-	}, nil
+	config.Password = password
+	config.RsaPrivateKey = x509.MarshalPKCS1PrivateKey(rsaPrivateKey)
+	config.RsaPublicKey = rsaPublicKey
+	config.Profiles = profiles
+	config.Yggdrasil = yggdrasil
+	return config, nil
 }
 
 type Xicmp struct {
@@ -1234,5 +1457,46 @@ func (config *QuicParamsConfig) Build() (proto.Message, error) {
 		DisableGSO:                    config.DisableGSO,
 		MaxIncomingStreams:            config.MaxIncomingStreams,
 		DisableStatelessReset:         config.DisableStatelessReset,
+	}, nil
+}
+
+type Turn struct {
+	Servers       []*TurnServer `json:"servers"`
+	Timeout       int64         `json:"timeout"`
+	Lifetime      int64         `json:"lifetime"`
+	Idle          int64         `json:"idle"`
+	NoChannelBind bool          `json:"noChannelBind"`
+}
+
+type TurnServer struct {
+	Server   string `json:"server"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+func (c *Turn) Build() (proto.Message, error) {
+	if len(c.Servers) == 0 {
+		return nil, errors.New(`"servers" cannot be empty`)
+	}
+	servers := make([]*turn.Server, 0, len(c.Servers))
+	for _, s := range c.Servers {
+		if s == nil {
+			return nil, errors.New(`empty entry in "servers"`)
+		}
+		v, err := turn.ParseServer(s.Server)
+		if err != nil {
+			return nil, errors.New(`invalid "servers" entry: `, s.Server).Base(err)
+		}
+		if s.Username == "" || s.Password == "" {
+			return nil, errors.New(`"username" and "password" are required for `, s.Server)
+		}
+		servers = append(servers, &turn.Server{Server: v, Username: s.Username, Password: s.Password})
+	}
+	return &turn.Config{
+		Servers:            servers,
+		Timeout:            c.Timeout,
+		Lifetime:           c.Lifetime,
+		Idle:               c.Idle,
+		DisableChannelBind: c.NoChannelBind,
 	}, nil
 }
