@@ -221,7 +221,9 @@ func (m *ConnectionManager) hStartDownload(ctx context.Context, conn net.Conn, r
 		common.Must1(buffer.Write(first))
 		source = bufio.NewCachedConn(remote, buffer)
 	}
-	go m.connectionCopy(ctx, source, conn, true, done, onClose)
+	go func() {
+		m.finishConnectionCopy(ctx, source, conn, m.hCopyToApp(conn, source), true, done, onClose)
+	}()
 }
 
 // hFailBeforeCopy ends a connection that failed before any copy started: the inbound hears of

@@ -119,7 +119,7 @@ func (w *hAnswerWatch) downloadEnded(err error, appEnded bool) {
 
 // hDownloadCopy is connectionCopy from the destination to the app, telling watch how it ended.
 func (m *ConnectionManager) hDownloadCopy(ctx context.Context, remote net.Conn, conn net.Conn, watch *hAnswerWatch, done *atomic.Bool, onClose N.CloseHandlerFunc) {
-	_, err := bufio.CopyWithIncreateBuffer(conn, remote, bufio.DefaultIncreaseBufferAfter, bufio.DefaultBatchSize)
+	err := m.hCopyToApp(conn, remote)
 	watch.downloadEnded(err, done.Load())
 	m.finishConnectionCopy(ctx, remote, conn, err, true, done, onClose)
 }

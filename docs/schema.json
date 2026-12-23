@@ -24303,6 +24303,9 @@
             },
             "max_interval": {
               "$ref": "#/$defs/Duration"
+            },
+            "stalled_timeout": {
+              "$ref": "#/$defs/Duration"
             }
           },
           "required": [

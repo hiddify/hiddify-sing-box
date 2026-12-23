@@ -217,6 +217,9 @@ do about it. Items marked **Required** break or misbehave until they are handled
   holds none.
 - **HTTP/2 receive windows on iOS.** They follow what is read and the OOM killer's memory pressure
   (`hiddify/h2window`), also gRPC's. Nothing to set.
+- **Stalled connections under memory pressure.** In low-memory builds the OOM killer closes the
+  connections whose app takes nothing (a paused video) before it resets the network. The
+  `oom-killer` service option `stalled_timeout` (10s) says after how long; negative turns it off.
 - **A new log level is hot reloaded.** A config that changes only `log.level` now hot reloads
   (`HotReloadResult.LogLevel`): Report a problem's verbose level, its end, or a level picked on
   the logs page no longer restart the core and the VPN. The rest of `log` (output, timestamp,

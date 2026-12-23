@@ -44,6 +44,8 @@ type ConnectionManager struct {
 	ctx            context.Context      //H: for the IPv6 capability, see h_ipv6_fallback.go
 	hIPv6Fallback  bool                 //H: route option ipv6_fallback, set by the router
 	hDial          adapter.DialObserver //H: see h_dial_observer.go
+	hStallWatch    atomic.Bool          //H: see h_stalled.go
+	hStallWriters  sync.Map             //H: *hStallWriter
 }
 
 func NewConnectionManager(ctx context.Context, logger logger.ContextLogger) *ConnectionManager {

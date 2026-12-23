@@ -7,6 +7,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	boxService "github.com/sagernet/sing-box/adapter/service"
 	boxConstant "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/hiddify/h2window" //H
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-tun"
@@ -77,6 +78,7 @@ func (s *Service) startTimer() error {
 func (s *Service) stopTimer() {
 	state := s.adaptiveTimer.stop()
 	s.pressure.Store(uint32(tun.MemoryPressureNone))
+	h2window.SetMemoryPressure(false) //H
 	if s.recorder != nil {
 		s.recorder.instanceStopped(state)
 	}

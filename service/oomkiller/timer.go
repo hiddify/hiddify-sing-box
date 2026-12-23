@@ -1,6 +1,7 @@
 package oomkiller
 
 import (
+	"cmp" //H
 	"context"
 	"runtime"
 	runtimeDebug "runtime/debug"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/hiddify/h2window" //H
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-tun"
@@ -58,6 +60,7 @@ type timerConfig struct {
 	maxInterval     time.Duration
 	policyMode      policyMode
 	killerDisabled  bool
+	stalledTimeout  time.Duration //H
 }
 
 func buildTimerConfig(options option.OOMKillerServiceOptions, memoryLimit uint64, policyMode policyMode, killerDisabled bool) (timerConfig, error) {
@@ -100,6 +103,7 @@ func buildTimerConfig(options option.OOMKillerServiceOptions, memoryLimit uint64
 		maxInterval:     maxInterval,
 		policyMode:      policyMode,
 		killerDisabled:  killerDisabled,
+		stalledTimeout:  cmp.Or(time.Duration(options.StalledTimeout.Build()), defaultStalledTimeout), //H
 	}, nil
 }
 
@@ -123,6 +127,7 @@ type adaptiveTimer struct {
 	recorder        *Recorder
 	pressure        *atomic.Uint32
 	limitThresholds pressureThresholds
+	stalled         stalledConnections //H: nil unless they may be closed
 
 	access          sync.Mutex
 	timer           *time.Timer
@@ -147,6 +152,7 @@ func newAdaptiveTimer(logger log.ContextLogger, network adapter.NetworkManager, 
 	if config.policyMode == policyModeMemoryLimit || config.policyMode == policyModeNetworkExtension {
 		t.limitThresholds = computeLimitThresholds(config.memoryLimit, config.safetyMargin)
 	}
+	t.hWatchStalled() //H
 	return t
 }
 
@@ -236,6 +242,7 @@ func (t *adaptiveTimer) poll() {
 	state := t.state
 	t.access.Unlock()
 	t.pressure.Store(uint32(state.memoryPressure()))
+	h2window.SetMemoryPressure(state != pressureStateNormal) //H
 	var connections int
 	if t.connections != nil {
 		connections = t.connections.Count()
@@ -250,6 +257,9 @@ func (t *adaptiveTimer) poll() {
 		t.releaseIdleMemory(sample, connections)
 		return
 	}
+	if t.hCloseStalled(sample) { //H
+		return //H
+	} //H
 	var reason string
 	if rateTriggered {
 		reason = resetReasonRate
@@ -358,6 +368,7 @@ func (t *adaptiveTimer) releaseMemory() {
 		t.cacheFile.Flush()
 	}
 	t.pressure.Store(uint32(tun.MemoryPressureCritical))
+	h2window.SetMemoryPressure(true) //H
 	badCleanup()
 	runtimeDebug.FreeOSMemory()
 	t.access.Lock()
