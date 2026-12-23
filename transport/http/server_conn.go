@@ -70,6 +70,10 @@ func (c *serverConn) serveRequest() (requestResult, error) {
 	}
 	tunnelProtocol, tunnelHandler := c.server.upgradeTunnelHandler(request)
 	if tunnelHandler != nil {
+		if !tunnelServesPath(tunnelHandler, request) { //H
+			c.server.logger.ErrorContext(c.ctx, "process connection from ", c.source, ": unexpected path: ", request.URL.Path)          //H
+			return c.reject(request, requestKeepAlive(request), http.StatusNotFound, nil, E.New("unexpected path: ", request.URL.Path)) //H
+		} //H
 		tunnelCtx, tunnelAuthErr := c.server.authenticate(c.ctx, request, "Authorization")
 		if tunnelAuthErr != nil {
 			c.server.logger.ErrorContext(c.ctx, E.Cause(tunnelAuthErr, "process connection from ", c.source))
