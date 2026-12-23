@@ -65,7 +65,7 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
   again.
 - Some events test at once: a connection that fails through a balancer member, a selector that
   switches to another outbound (the new selection is tested, and so are the outbounds that
-  depend on the selector), or an outbound that finished connecting, such as Psiphon or DNSTT.
+  depend on the selector), or an outbound that finished connecting, such as Psiphon, WARP or DNSTT.
   Such a test runs right away, beside the cycle's tests, not behind them: it does not wait for
   one of the `workers`, which a cycle of timeouts can hold for seconds. Its result reaches the
   groups' subscribers at once, past `debounce_window`.
