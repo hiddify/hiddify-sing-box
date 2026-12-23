@@ -78,3 +78,84 @@ func TestH_MASQUEExcludeAddresses(t *testing.T) {
 		require.NotEqual(t, excluded.Addr(), addrPort.Addr())
 	}
 }
+
+// Every HTTP/3 probe goes to the same two gateways, so by default few run at once; HTTP/2 has a
+// whole range, and concurrency is still the user's to set.
+func TestH_MASQUEScanConcurrency(t *testing.T) {
+	most := func(http2 bool, concurrency int) int {
+		var (
+			access       sync.Mutex
+			running, max int
+		)
+		probe := func(ctx context.Context, addrPort netip.AddrPort) (time.Duration, error) {
+			access.Lock()
+			running++
+			if running > max {
+				max = running
+			}
+			access.Unlock()
+			time.Sleep(30 * time.Millisecond)
+			access.Lock()
+			running--
+			access.Unlock()
+			return 0, errors.New("no answer")
+		}
+		scanner := hScannerWith(t, &option.WARPScannerOptions{Enabled: true, Concurrency: concurrency}, probe)
+		_, _, err := scanner.scanRound(context.Background(), http2, nil, false)
+		require.Error(t, err)
+		return max
+	}
+	require.LessOrEqual(t, most(false, 0), http3Concurrency)
+	require.Greater(t, most(true, 0), http3Concurrency)
+	require.Greater(t, most(false, 12), http3Concurrency)
+}
+
+// The tunnels of a profile that start together, or lose their endpoint together, share one round:
+// each on its own, they probe the same gateways many times over.
+func TestH_MASQUEScanShared(t *testing.T) {
+	const tunnels = 8
+	var (
+		access sync.Mutex
+		probed = map[netip.AddrPort]int{}
+	)
+	probe := func(ctx context.Context, addrPort netip.AddrPort) (time.Duration, error) {
+		access.Lock()
+		probed[addrPort]++
+		access.Unlock()
+		time.Sleep(50 * time.Millisecond)
+		return time.Millisecond, nil
+	}
+	store := edgescan.OpenStore(nil, t.Name())
+	var scanners []*masqueScanner
+	for range tunnels {
+		scanner := hScannerWith(t, &option.WARPScannerOptions{Enabled: true}, probe)
+		scanner.store, scanner.book = store, store.Book(edgescan.KindWARPMASQUE)
+		scanners = append(scanners, scanner)
+	}
+	together := func(scan func(scanner *masqueScanner) net.Addr) {
+		clear(probed)
+		var wait sync.WaitGroup
+		for _, scanner := range scanners {
+			wait.Add(1)
+			go func() {
+				defer wait.Done()
+				require.NotNil(t, scan(scanner))
+			}()
+		}
+		wait.Wait()
+		for addrPort, times := range probed {
+			require.Equal(t, 1, times, addrPort)
+		}
+	}
+	together(func(scanner *masqueScanner) net.Addr {
+		endpoint, err := scanner.Scan(false, nil)
+		require.NoError(t, err)
+		return endpoint
+	})
+	failed := endpointAddr(netip.MustParseAddrPort("162.159.198.1:443"), false)
+	together(func(scanner *masqueScanner) net.Addr {
+		next := scanner.NextEndpoint(failed, false)
+		require.NotEqual(t, failed.String(), next.String())
+		return next
+	})
+}

@@ -169,7 +169,7 @@ func (s *masqueScanner) Scan(http2 bool, exclude []netip.AddrPort) (net.Addr, er
 		return endpoint, nil
 	}
 	s.status.Begin()
-	results, noise, err := s.scanRound(s.ctx, http2, exclude, false)
+	results, noise, err := s.sharedRound(http2, exclude)
 	if err != nil {
 		s.status.NotFound()
 		return nil, err
@@ -186,6 +186,29 @@ func (s *masqueScanner) use(results []warpscan.Result, http2 bool, noise string)
 	return endpointAddr(best.AddrPort, http2)
 }
 
+// scanFound is what a shared scan found: the endpoints and the noise they answered with.
+type scanFound struct {
+	results []warpscan.Result
+	noise   string
+}
+
+// sharedRound is one round of a scan, without exclude, which the tunnels that scan the same network
+// at the same time share, as they share a search (see search).
+func (s *masqueScanner) sharedRound(http2 bool, exclude []netip.AddrPort) ([]warpscan.Result, string, error) {
+	value, err := s.store.Do(s.ctx, s.searchKey(http2, false)+"|round", func(ctx context.Context) (any, error) {
+		results, noise, err := s.scanRound(ctx, http2, exclude, false)
+		return scanFound{results, noise}, err
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	shared := value.(scanFound)
+	if results := excludeResults(shared.results, exclude); len(results) > 0 {
+		return results, shared.noise, nil
+	}
+	return s.scanRound(s.ctx, http2, exclude, false) // every answer of the shared round is excluded here
+}
+
 // search finds the best answering endpoint of the HTTP version, without exclude, round after
 // round for the search time, or without a limit in a deep search (see edgescan.SearchLimit); an
 // exhausted search offers a deep search. The WARP over MASQUE tunnels that search the same network at the
@@ -194,10 +217,6 @@ func (s *masqueScanner) search(http2 bool, exclude []netip.AddrPort, deepAsked b
 	timeout, deep := edgescan.SearchLimit(searchOptions(s.options.Scanner), deepAsked)
 	if !edgescan.Direct(s.ctx, s.options.Detour) {
 		timeout, deep = -1, false // behind another proxy: one round, as before (see edgescan.Search)
-	}
-	type found struct { // the endpoints and the noise they answered with
-		results []warpscan.Result
-		noise   string
 	}
 	run := func(ctx context.Context) (any, error) {
 		var noise string
@@ -208,15 +227,15 @@ func (s *masqueScanner) search(http2 bool, exclude []netip.AddrPort, deepAsked b
 			}
 			return results, err
 		})
-		return found{results, noise}, err
+		return scanFound{results, noise}, err
 	}
 	s.status.Begin()
 	value, err := s.store.Do(s.ctx, s.searchKey(http2, deep), run)
-	shared, _ := value.(found)
+	shared, _ := value.(scanFound)
 	results := excludeResults(shared.results, exclude)
 	if err == nil && len(results) == 0 { // every answer of the shared search is excluded here
 		value, err = run(s.ctx)
-		shared, _ = value.(found)
+		shared, _ = value.(scanFound)
 		results = shared.results
 	}
 	switch {
@@ -269,6 +288,11 @@ func excludeResults(results []warpscan.Result, exclude []netip.AddrPort) []warps
 	return kept
 }
 
+// http3Concurrency is the number of HTTP/3 probes run at once when the options name none. Every
+// HTTP/3 probe goes to one of the two gateways of the address family, and a filter that sees many
+// QUIC handshakes to one address at once blocks it for minutes, for every client on the network.
+const http3Concurrency = 4
+
 // scanRound is one round of a search: with search_noise, one scan per noise until one gets an
 // answer (see scanNoises). It returns the noise the endpoints answered with.
 func (s *masqueScanner) scanRound(ctx context.Context, http2 bool, exclude []netip.AddrPort, deep bool) ([]warpscan.Result, string, error) {
@@ -283,6 +307,9 @@ func (s *masqueScanner) scanRound(ctx context.Context, http2 bool, exclude []net
 	}
 	networkName := network.Name + versionSuffix(http2)
 	results, noise, err := s.scanNoises(ctx, networkName, func(options *masqueScannerOptions, probe warpscan.Probe) ([]warpscan.Result, error) {
+		if !http2 && options.Concurrency == 0 && options.Mode == "" {
+			options.Concurrency = http3Concurrency
+		}
 		return warpscan.Scan(ctx, s.logger, warpscan.Request{
 			Deep:     deep,
 			Options:  options,
@@ -360,7 +387,7 @@ func (s *masqueScanner) NextEndpoint(failed net.Addr, http2 bool) net.Addr {
 			exclude = append(exclude, addrPort)
 		}
 		s.status.Begin()
-		results, noise, err := s.scanRound(s.ctx, http2, exclude, false)
+		results, noise, err := s.sharedRound(http2, exclude)
 		if err != nil {
 			s.status.NotFound()
 			s.logger.WarnContext(s.ctx, err, ", keeping ", failed, "; searching on")

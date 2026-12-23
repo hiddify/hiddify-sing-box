@@ -172,7 +172,9 @@ time limit and runs `deep_concurrency` probes at once (twice `concurrency`); whe
 endpoint, WARP switches to it. `search_timeout` is the one setting: below zero, the search is a
 deep one from the start (the endpoint starts with a 1 minute search, then goes on deep in the
 background); above 3 minutes, a deep one with that limit. Phones scan with fewer workers than
-desktops: `concurrency` is 8 on Android and iOS and 32 elsewhere, and all the scans of the
+desktops: `concurrency` is 8 on Android and iOS and 32 elsewhere (4 everywhere for MASQUE over
+HTTP/3, whose probes all go to the same two gateways: a filter that sees many QUIC handshakes to
+one address at once blocks it for minutes), and all the scans of the
 process together run at most 32 probes at once on a phone and 128 on a desktop, however many WARP
 endpoints and Psiphon outbounds search.
 

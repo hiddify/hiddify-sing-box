@@ -251,7 +251,7 @@ WARP شما را با WireGuard، با AmneziaWG وقتی `awg` را تنظیم 
 | `max_rtt` | duration | `1s` | کندترین handshake پذیرفتنی. |
 | `timeout` | duration | `2s` | مدت انتظار هر probe برای پاسخ. |
 | `count` | number | `64` | حداکثر endpointهای امتحان‌شده در یک دور اسکن. endpointهای شناخته‌شده همیشه امتحان می‌شوند. |
-| `concurrency` | number | `8` روی Android و iOS، `32` در جاهای دیگر | تعداد probeهای هم‌زمان. |
+| `concurrency` | number | `8` روی Android و iOS، `32` در جاهای دیگر؛ `4` برای MASQUE روی HTTP/3 | تعداد probeهای هم‌زمان. |
 | `search_noise` | bool | `false` | دنبال noiseی هم می‌گردد که عبور کند. پایین‌تر را ببینید. |
 | `noise_presets` | list of strings | همهٔ پیش‌تنظیم‌ها | پیش‌تنظیم‌هایی که `search_noise` به‌ترتیب امتحان می‌کند. |
 | `search_timeout` | duration | `1m` | مدتی که جست‌وجو دور به دور ادامه می‌دهد و بعد دست می‌کشد و جست‌وجوی عمیق را پیشنهاد می‌کند. جست‌وجوی عمیق حدی ندارد یا حد بلندی دارد: کمتر از صفر یعنی جست‌وجوی عمیق از اول، بیشتر از `3m` یعنی جست‌وجوی عمیق با همان حد. |
