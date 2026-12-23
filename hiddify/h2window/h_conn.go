@@ -29,6 +29,11 @@ const (
 	// growthBudget is how much all windows of the process together may be above their first size: what
 	// was granted can not be taken back from a stream nobody reads any more.
 	growthBudget = 12 << 20
+	// idleAfter is how long a stream must carry next to nothing for its window to leave the budget.
+	// Two streams that were fast and stay open would hold all of it, and every new one stay slow.
+	idleAfter = 3 * time.Second
+	// useStep is the least that counts as use: a keep-alive now and then does not.
+	useStep = startWindow / 2
 
 	// The round trip assumed until it is measured, and the least one counted with: it is measured
 	// once, on a quiet connection, and gets several times longer when a mobile link is busy.
@@ -73,7 +78,10 @@ const (
 
 var (
 	memoryPressure atomic.Uint32
-	grown          atomic.Int64 // what the windows of the process are above their first size, of growthBudget
+	grown          atomic.Int64 // what the windows that count are above their first size, of growthBudget
+
+	budgetAccess sync.Mutex           // taken after a Conn's access
+	aboveStart   map[*stream]struct{} // the streams with a window above their first size
 )
 
 // SetMemoryPressure tells how short of memory the process is. The OOM killer calls it.
@@ -111,8 +119,8 @@ type Conn struct {
 }
 
 type stream struct {
-	window     int64 // what the server may have on the way and unread
-	unread     int64 // received, and not yet given back by the client
+	window     int64        // what the server may have on the way and unread
+	unread     atomic.Int64 // received, and not yet given back by the client
 	roundStart time.Time
 	round      int64 // received since roundStart
 
@@ -122,7 +130,15 @@ type stream struct {
 	// what the server may have sent in all, and what it is still to be granted when the client
 	// allows more
 	allowance, owed int64
+
+	step     int64        // received since lastUsed
+	lastUsed atomic.Int64 // when useStep was last full, in Unix nanoseconds
+	above    int64        // of window, the part for growthBudget; under budgetAccess
+	idle     atomic.Bool  // above does not count now; changed under budgetAccess
 }
+
+// took counts what the client has read.
+func (s *stream) took(n int64) { s.unread.Store(max(0, s.unread.Load()-n)) }
 
 // NewConn is for the connection the HTTP/2 client uses, inside TLS, before anything is written.
 func NewConn(conn net.Conn) net.Conn {
@@ -313,7 +329,9 @@ func (c *Conn) sent(kind byte, id uint32) {
 		} else if c.clientWindow <= c.start {
 			return
 		}
-		c.streams[id] = &stream{window: window, allowance: window, roundStart: time.Now()}
+		s := &stream{window: window, allowance: window, roundStart: time.Now()}
+		s.lastUsed.Store(s.roundStart.UnixNano())
+		c.streams[id] = s
 	case frameRSTStream:
 		c.closeStream(id)
 	}
@@ -357,7 +375,7 @@ func (c *Conn) change(kind, flags byte, id uint32, payload []byte) (keep bool) {
 		}
 		s.granted += increment
 		s.allowance += increment
-		s.unread = max(0, s.unread-increment)
+		s.took(increment)
 		return true
 	}
 	binary.BigEndian.PutUint32(payload, uint32(c.update(s, increment, time.Now())))
@@ -375,21 +393,27 @@ func (c *Conn) announced(initial int64) {
 
 // update is the increment to send when the client has read increment bytes of a stream.
 func (c *Conn) update(s *stream, increment int64, now time.Time) int64 {
-	s.unread = max(0, s.unread-increment)
-	least := c.start
+	s.took(increment)
+	unread := s.unread.Load()
 	pressure := Pressure(memoryPressure.Load())
+	least := c.start
 	if pressure == PressureCritical {
 		least = c.least
 	}
+	excess := s.window - least
+	if pressure == PressureNone && unread < s.window/2 {
+		// all is well with this stream, but idle ones that carry data again may need their share back
+		excess = min(excess, grown.Load()-growthBudget)
+	}
 	switch {
-	case s.window > least && (pressure != PressureNone || s.unread >= s.window/2):
+	case excess > 0:
 		// an increment of 0 is an error in HTTP/2
-		by := min(increment-1, s.window-least)
+		by := min(increment-1, excess)
 		if by > 0 {
 			c.setWindow(s, s.window-by)
 			return increment - by
 		}
-	case pressure == PressureNone && s.unread <= s.window/4:
+	case pressure == PressureNone && unread <= s.window/4:
 		// Half a window in two round trips: the window may be what holds the stream back. It
 		// stops growing at four times what the speed needs, so a round trip that gets longer
 		// under load does not hold it back either.
@@ -397,8 +421,7 @@ func (c *Conn) update(s *stream, increment int64, now time.Time) int64 {
 			break
 		}
 		by := min(s.window, c.clientWindow-s.window)
-		if by > 0 && c.reserve(s.window, by) {
-			s.window += by
+		if by > 0 && c.grow(s, by, now) {
 			s.round, s.roundStart = 0, now
 			return increment + by
 		}
@@ -406,21 +429,75 @@ func (c *Conn) update(s *stream, increment int64, now time.Time) int64 {
 	return increment
 }
 
-// aboveStart is the part of a window that counts for growthBudget.
-func (c *Conn) aboveStart(window int64) int64 { return max(0, window-c.start) }
-
 func (c *Conn) setWindow(s *stream, window int64) {
-	grown.Add(c.aboveStart(window) - c.aboveStart(s.window))
 	s.window = window
+	if above := max(0, window-c.start); above != 0 || s.above != 0 {
+		budgetAccess.Lock()
+		s.setAbove(above)
+		budgetAccess.Unlock()
+	}
 }
 
-func (c *Conn) reserve(window, by int64) bool {
-	need := c.aboveStart(window+by) - c.aboveStart(window)
-	if grown.Add(need) > growthBudget {
-		grown.Add(-need)
-		return false
+// grow makes a window larger if the budget allows it, with what idle streams have of it.
+func (c *Conn) grow(s *stream, by int64, now time.Time) bool {
+	above := max(0, s.window+by-c.start)
+	budgetAccess.Lock()
+	defer budgetAccess.Unlock()
+	need := above - s.above
+	if grown.Load()+need > growthBudget {
+		for other := range aboveStart {
+			if other != s && !other.idle.Load() && other.isIdle(now) {
+				other.idle.Store(true)
+				grown.Add(-other.above)
+			}
+		}
+		if grown.Load()+need > growthBudget {
+			return false
+		}
 	}
+	s.window += by
+	s.setAbove(above)
 	return true
+}
+
+// setAbove needs budgetAccess, as the two below.
+func (s *stream) setAbove(above int64) {
+	if !s.idle.Load() {
+		grown.Add(above - s.above)
+	}
+	s.above = above
+	if above > 0 {
+		if aboveStart == nil {
+			aboveStart = make(map[*stream]struct{})
+		}
+		aboveStart[s] = struct{}{}
+	} else {
+		delete(aboveStart, s)
+		s.idle.Store(false)
+	}
+}
+
+// isIdle is whether a stream carries next to nothing, and nothing of it waits: one that nobody
+// reads (a paused video) keeps its share, as its window is memory.
+func (s *stream) isIdle(now time.Time) bool {
+	return now.UnixNano()-s.lastUsed.Load() > int64(idleAfter) && s.unread.Load() < useStep
+}
+
+// used counts what came. A stream that was idle has its share of the budget again, which may then
+// be exceeded: update shrinks the windows that carry data until all fit.
+func (s *stream) used(n int64, now time.Time) {
+	if s.step += n; s.step < useStep {
+		return
+	}
+	s.step = 0
+	s.lastUsed.Store(now.UnixNano())
+	if s.idle.Load() {
+		budgetAccess.Lock()
+		if s.idle.Swap(false) {
+			grown.Add(s.above)
+		}
+		budgetAccess.Unlock()
+	}
 }
 
 func (c *Conn) closeStream(id uint32) {
@@ -486,11 +563,13 @@ func (c *Conn) received(length int, kind, flags byte, id uint32) {
 		return
 	}
 	if kind == frameData {
-		if now := time.Now(); now.Sub(s.roundStart) > 2*c.rtt {
+		now := time.Now()
+		if now.Sub(s.roundStart) > 2*c.rtt {
 			s.round, s.roundStart = 0, now
 		}
-		s.unread += int64(length)
+		s.unread.Add(int64(length))
 		s.round += int64(length)
+		s.used(int64(length), now)
 	}
 }
 

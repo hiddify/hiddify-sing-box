@@ -192,6 +192,54 @@ func TestH_MemoryWarning(t *testing.T) {
 	require.EqualValues(t, startWindow, conn.streams[1].window)
 }
 
+// Streams that were fast and stay open without data must not keep the budget from new ones.
+func TestH_IdleStreamsGiveUpTheirShare(t *testing.T) {
+	requireBudgetFree(t)
+	conn := newConn(memoryConn{}, startWindow, pressureWindow)
+	defer conn.end()
+	conn.clientWindow = 4 << 20
+	now := time.Now()
+	// fast reads until the window is as large as the budget lets it be
+	run := func(id uint32) int64 {
+		s := conn.streams[id]
+		for range 200 {
+			conn.received(16<<10, frameData, 0, id)
+			conn.update(s, 16<<10, now)
+			s.roundStart = now
+		}
+		return s.window
+	}
+	for id := uint32(1); id <= 9; id += 2 {
+		conn.sent(frameHeaders, id)
+	}
+	for id := uint32(1); id <= 7; id += 2 {
+		run(id)
+	}
+	require.LessOrEqual(t, grown.Load(), int64(growthBudget))
+	require.Less(t, run(9), int64(2<<20)) // all in use: too little is left
+
+	for id := uint32(1); id <= 7; id += 2 {
+		conn.streams[id].lastUsed.Store(now.Add(-2 * idleAfter).UnixNano())
+	}
+	conn.streams[1].unread.Store(1 << 20) // not read: this one is memory, and keeps its share
+	require.EqualValues(t, 4<<20, run(9))
+	require.False(t, conn.streams[1].idle.Load())
+	require.True(t, conn.streams[3].idle.Load())
+	require.LessOrEqual(t, grown.Load(), int64(growthBudget))
+
+	// they carry data again: their windows count, and all shrink until they fit
+	for range 3 {
+		for id := uint32(3); id <= 9; id += 2 {
+			run(id)
+		}
+	}
+	require.False(t, conn.streams[3].idle.Load())
+	require.LessOrEqual(t, grown.Load(), int64(growthBudget))
+	conn.end()
+	require.Zero(t, grown.Load())
+	require.Empty(t, aboveStart)
+}
+
 // All streams together grow by no more than the budget, and a stream without a share still runs.
 func TestH_GrowthBudget(t *testing.T) {
 	require.Zero(t, grown.Load())
