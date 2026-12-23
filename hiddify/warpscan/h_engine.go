@@ -19,6 +19,7 @@ type (
 	NetworkInfo = edgescan.NetworkInfo
 	Status      = edgescan.Status
 	Record      = edgescan.Record
+	ProbeLimit  = edgescan.ProbeLimit
 )
 
 const (

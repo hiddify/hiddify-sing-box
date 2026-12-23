@@ -422,7 +422,8 @@ do about it. Items marked **Required** break or misbehave until they are handled
   start, above 3 minutes a deep one with that limit; `deep_concurrency`, `block_bits_ipv4`,
   `block_bits_ipv6`) are in the scanner objects of `warp` and `psiphon`; hiddify-core
   sets them on the unblocker hop only. Scans run 8 (WARP) or 16 (Psiphon) probes at once on
-  phones and 32 or 48 on desktops, and at most 32 or 128 for the whole process. The scanners that
+  phones and 32 or 48 on desktops, and at most 32 or 128 for the whole process; MASQUE scans run 4 at once on each HTTP version, all outbounds
+  together, unless `concurrency` is set: leave it unset, as more can get the route blocked. The scanners that
   reach the network directly (no detour, or a direct one) share one store for the process,
   under the cache key `edge-scanner`; it is kept 30 days, in a compact form that an older core
   cannot read (it starts over). A Psiphon outbound with a `direct` detour is a first hop too.

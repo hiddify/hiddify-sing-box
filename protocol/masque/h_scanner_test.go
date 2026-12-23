@@ -71,7 +71,7 @@ func TestH_MASQUEExcludeAddresses(t *testing.T) {
 	require.Nil(t, scanner.tryLastWay(false, nil), "an excluded last way is not taken")
 	require.Empty(t, probed)
 
-	got, err := scanner.Scan(false, nil)
+	got, err := scanner.Scan(context.Background(), false, nil)
 	require.NoError(t, err)
 	require.Equal(t, "162.159.198.2", got.(*net.UDPAddr).AddrPort().Addr().String())
 	for _, addrPort := range probed {

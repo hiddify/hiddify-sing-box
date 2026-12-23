@@ -24,7 +24,7 @@ func hProfileConfig() *Config {
 	}
 }
 
-func hSelect(t *testing.T, mode string, useIPv6 bool, scan func(bool) (net.Addr, error)) (net.Addr, net.Addr, string, error) {
+func hSelect(t *testing.T, mode string, useIPv6 bool, scan func(context.Context, bool) (net.Addr, error)) (net.Addr, net.Addr, string, error) {
 	t.Helper()
 	return selectEndpoints(context.Background(), log.NewNOPFactory().Logger(), hProfileConfig(), mode, useIPv6, M.Socksaddr{}, scan)
 }
@@ -46,14 +46,14 @@ func TestH_SelectEndpointsScanner(t *testing.T) {
 		false: &net.UDPAddr{IP: net.ParseIP("2606:4700:103::2"), Port: 4443},
 		true:  &net.TCPAddr{IP: net.ParseIP("2606:4700:103::5"), Port: 443},
 	}
-	scan := func(http2 bool) (net.Addr, error) { return scanned[http2], nil }
+	scan := func(_ context.Context, http2 bool) (net.Addr, error) { return scanned[http2], nil }
 	endpoint, h2Endpoint, mode, err := hSelect(t, masque.ModeAuto, true, scan)
 	require.NoError(t, err)
 	require.Equal(t, masque.ModeAuto, mode, "the scanner found an HTTP/2 IPv6 endpoint")
 	require.Equal(t, scanned[false], endpoint)
 	require.Equal(t, scanned[true], h2Endpoint)
 
-	endpoint, h2Endpoint, mode, err = hSelect(t, masque.ModeAuto, false, func(bool) (net.Addr, error) { return nil, errors.New("nothing answers") })
+	endpoint, h2Endpoint, mode, err = hSelect(t, masque.ModeAuto, false, func(context.Context, bool) (net.Addr, error) { return nil, errors.New("nothing answers") })
 	require.NoError(t, err)
 	require.Equal(t, masque.ModeAuto, mode)
 	require.Equal(t, "162.159.198.1:443", endpoint.String(), "a failed scan falls back to the profile")
@@ -64,7 +64,7 @@ func TestH_SelectEndpointsScanner(t *testing.T) {
 // HTTP/2 one back.
 func TestH_SelectEndpointsScansInParallel(t *testing.T) {
 	h2Started := make(chan struct{})
-	scan := func(http2 bool) (net.Addr, error) {
+	scan := func(_ context.Context, http2 bool) (net.Addr, error) {
 		if http2 {
 			close(h2Started)
 			return &net.TCPAddr{IP: net.ParseIP("162.159.198.9"), Port: 443}, nil

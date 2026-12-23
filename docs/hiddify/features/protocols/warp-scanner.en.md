@@ -176,6 +176,15 @@ desktops: `concurrency` is 8 on Android and iOS and 32 elsewhere, and all the sc
 process together run at most 32 probes at once on a phone and 128 on a desktop, however many WARP
 endpoints and Psiphon outbounds search.
 
+**MASQUE probes few at a time.** MASQUE has few servers (over HTTP/3 two addresses, 14 targets
+with their ports), and a filter that sees many handshakes to them at once can block the route for
+minutes, for other clients too. So the MASQUE scans that reach the network directly run at most 4
+probes at once on each HTTP version, all the outbounds together, a deep search too, on phones and
+desktops. `concurrency` (or `deep_concurrency` for a deep search) lifts this for the outbound
+that sets it. The start waits for a scan at most `search_timeout` (1 minute), and with `vhttp`
+`auto` at most 5 seconds more once one HTTP version has an endpoint; then it takes the
+profile's endpoint, and looks for another when that one does not connect.
+
 **Behind another proxy** (a `detour` that is not `direct`), a search is a single round, as
 before: it searches that proxy's network, and waiting minutes there only delays the fallback to
 the profile's endpoint.

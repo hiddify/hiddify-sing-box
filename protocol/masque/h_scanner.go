@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"slices"
@@ -160,21 +161,88 @@ func (s *masqueScanner) save() {
 	}
 }
 
+// nextEndpointWait is the longest a tunnel, which holds its lock, waits for another endpoint; the
+// search goes on in the background (see NextEndpoint).
+const nextEndpointWait = 15 * time.Second
+
+// foundEndpoints are the endpoints a scan found, and the noise they answered with.
+type foundEndpoints struct {
+	results []warpscan.Result
+	noise   string
+}
+
+// sharedRound is one round of a search, for at most timeout (no limit when zero). The tunnels that
+// ask for the same at the same time share it (see edgescan.Store.Do): the proxies of a profile
+// start together, and each scanning by itself sends its probes to the same few servers.
+func (s *masqueScanner) sharedRound(ctx context.Context, http2 bool, exclude []netip.AddrPort, timeout time.Duration) (foundEndpoints, error) {
+	roundCtx, cancel := ctx, context.CancelFunc(func() {})
+	if timeout > 0 {
+		roundCtx, cancel = context.WithTimeout(ctx, timeout)
+	}
+	defer cancel()
+	value, err := s.store.Do(roundCtx, s.roundKey(http2, exclude), func(ctx context.Context) (any, error) {
+		results, noise, err := s.scanRound(ctx, http2, exclude, false)
+		return foundEndpoints{results, noise}, err
+	})
+	if err != nil {
+		if ctx.Err() == nil && roundCtx.Err() != nil {
+			err = E.New("WARP scanner: nothing answered in ", timeout)
+		}
+		return foundEndpoints{}, err
+	}
+	return value.(foundEndpoints), nil
+}
+
+// roundKey names a round for sharing. Unlike a search (see searchKey), it ends after one round and
+// what it excludes is part of its name.
+func (s *masqueScanner) roundKey(http2 bool, exclude []netip.AddrPort) string {
+	return fmt.Sprint(s.searchKey(http2, false), "|round|", exclude)
+}
+
+// roundTimeout is how long the tunnel's start waits for a round: search_timeout, or the default
+// one for a deep search, which goes on after the start. Behind another proxy there is no limit but
+// the round's own end (see edgescan.Search).
+func (s *masqueScanner) roundTimeout() time.Duration {
+	if !edgescan.Direct(s.ctx, s.options.Detour) {
+		return 0
+	}
+	timeout, deep := edgescan.SearchLimit(searchOptions(s.options.Scanner), false)
+	if deep {
+		return edgescan.DefaultSearchTimeout
+	}
+	return timeout
+}
+
 // Scan finds the best answering endpoint of the HTTP version, without exclude, in one round: the
-// tunnel's start waits for it.
+// tunnel's start waits for it, until ctx ends.
 // The first scan of each HTTP version checks the way that worked last (see edgescan.LastWay)
 // before anything else, and takes it when it answers.
-func (s *masqueScanner) Scan(http2 bool, exclude []netip.AddrPort) (net.Addr, error) {
+func (s *masqueScanner) Scan(ctx context.Context, http2 bool, exclude []netip.AddrPort) (net.Addr, error) {
 	if endpoint := s.tryLastWay(http2, exclude); endpoint != nil {
 		return endpoint, nil
 	}
 	s.status.Begin()
-	results, noise, err := s.scanRound(s.ctx, http2, exclude, false)
+	found, err := s.sharedRound(ctx, http2, exclude, s.roundTimeout())
 	if err != nil {
 		s.status.NotFound()
 		return nil, err
 	}
-	return s.use(results, http2, noise), nil
+	return s.use(found.results, http2, found.noise), nil
+}
+
+// startScan is the scan the tunnel's start waits for. It ends with the outbound, so a closed one
+// does not keep the probes of MASQUELimit from the others.
+func (w *Outbound) startScan(ctx context.Context, scanner *masqueScanner, http2 bool) (net.Addr, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-w.done:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return scanner.Scan(ctx, http2, nil)
 }
 
 // use takes the best of results, found with noise.
@@ -195,10 +263,6 @@ func (s *masqueScanner) search(http2 bool, exclude []netip.AddrPort, deepAsked b
 	if !edgescan.Direct(s.ctx, s.options.Detour) {
 		timeout, deep = -1, false // behind another proxy: one round, as before (see edgescan.Search)
 	}
-	type found struct { // the endpoints and the noise they answered with
-		results []warpscan.Result
-		noise   string
-	}
 	run := func(ctx context.Context) (any, error) {
 		var noise string
 		results, err := edgescan.Search(ctx, s.logger, timeout, func(ctx context.Context) ([]warpscan.Result, error) {
@@ -208,15 +272,15 @@ func (s *masqueScanner) search(http2 bool, exclude []netip.AddrPort, deepAsked b
 			}
 			return results, err
 		})
-		return found{results, noise}, err
+		return foundEndpoints{results, noise}, err
 	}
 	s.status.Begin()
 	value, err := s.store.Do(s.ctx, s.searchKey(http2, deep), run)
-	shared, _ := value.(found)
+	shared, _ := value.(foundEndpoints)
 	results := excludeResults(shared.results, exclude)
 	if err == nil && len(results) == 0 { // every answer of the shared search is excluded here
 		value, err = run(s.ctx)
-		shared, _ = value.(found)
+		shared, _ = value.(foundEndpoints)
 		results = shared.results
 	}
 	switch {
@@ -247,11 +311,11 @@ func (s *masqueScanner) searchKey(http2 bool, deep bool) string {
 		Scanner     any
 		IPv6        bool
 		Deep        bool
-		ServerName  string   `json:",omitempty"` // the probes' configured server name
-		ServerNames []string `json:",omitempty"` // and the others searched
-		Opener      string   `json:",omitempty"` // what goes ahead of the QUIC handshake
-		DisableSNI  bool     `json:",omitempty"` // the configured server name is not sent
-	}{s.options.Scanner, s.options.UseIPv6, deep, s.options.ServerName, s.options.ServerNames, s.options.Opener, s.options.MASQUEOutboundTLSOptions.DisableSNI})
+		ServerName  string                          `json:",omitempty"` // the probes' configured server name
+		ServerNames []string                        `json:",omitempty"` // and the others searched
+		Opener      string                          `json:",omitempty"` // what goes ahead of the QUIC handshake
+		TLS         option.MASQUEOutboundTLSOptions // what else shapes the handshake a filter sees
+	}{s.options.Scanner, s.options.UseIPv6, deep, s.options.ServerName, s.options.ServerNames, s.options.Opener, s.options.MASQUEOutboundTLSOptions})
 	sum := sha256.Sum256(content)
 	return edgescan.KindWARPMASQUE + "|" + s.currentNetwork().Name + versionSuffix(http2) + "|" + hex.EncodeToString(sum[:8])
 }
@@ -281,6 +345,10 @@ func (s *masqueScanner) scanRound(ctx context.Context, http2 bool, exclude []net
 	if http2 {
 		defaults.CIDRs = warpscan.MASQUEHTTP2CIDRs
 	}
+	var limit *warpscan.ProbeLimit // behind another proxy, the probes go out on that proxy's network
+	if edgescan.Direct(s.ctx, s.options.Detour) {
+		limit = warpscan.MASQUELimit(http2)
+	}
 	networkName := network.Name + versionSuffix(http2)
 	results, noise, err := s.scanNoises(ctx, networkName, func(options *masqueScannerOptions, probe warpscan.Probe) ([]warpscan.Result, error) {
 		return warpscan.Scan(ctx, s.logger, warpscan.Request{
@@ -293,6 +361,7 @@ func (s *masqueScanner) scanRound(ctx context.Context, http2 bool, exclude []net
 			Network:  networkName,
 			Exclude:  exclude,
 			Probe:    probe,
+			Limit:    limit,
 		})
 	}, http2)
 	s.save()
@@ -346,8 +415,9 @@ func (s *masqueScanner) tryLastWay(http2 bool, exclude []netip.AddrPort) net.Add
 
 // NextEndpoint looks for another endpoint than failed, and counts the failure once another one
 // answers: when none does, the network is down, not the endpoint.
-// The tunnel asks while it holds its lock, so it gets one round, and the search goes on in the
-// background (see searchInBackground); its endpoint is the answer to the next ask.
+// The tunnel asks while it holds its lock, so it gets one round of at most nextEndpointWait, and
+// the search goes on in the background (see searchInBackground); its endpoint is the answer to the
+// next ask.
 func (s *masqueScanner) NextEndpoint(failed net.Addr, http2 bool) net.Addr {
 	addrPort, ok := addrPortOf(failed)
 	s.access.Lock()
@@ -360,14 +430,14 @@ func (s *masqueScanner) NextEndpoint(failed net.Addr, http2 bool) net.Addr {
 			exclude = append(exclude, addrPort)
 		}
 		s.status.Begin()
-		results, noise, err := s.scanRound(s.ctx, http2, exclude, false)
+		found, err := s.sharedRound(s.ctx, http2, exclude, nextEndpointWait)
 		if err != nil {
 			s.status.NotFound()
 			s.logger.WarnContext(s.ctx, err, ", keeping ", failed, "; searching on")
 			s.searchInBackground(http2, exclude, false)
 			return nil
 		}
-		next = s.use(results, http2, noise)
+		next = s.use(found.results, http2, found.noise)
 	}
 	if ok {
 		s.book.Failure(s.currentNetwork().Name+versionSuffix(http2), addrPort, time.Now())
@@ -430,18 +500,25 @@ func addrPortOf(addr net.Addr) (netip.AddrPort, bool) {
 	return netip.AddrPort{}, false
 }
 
+// otherVersionWait is how long auto mode goes on scanning one HTTP version once the other has an
+// endpoint: the tunnel can connect, and a version that is blocked would hold its start up for a
+// whole round. The tunnel looks for another endpoint of that version when it fails to connect. The
+// warp endpoint's auto mode gives MASQUE 20 seconds to connect, this wait included.
+var otherVersionWait = 5 * time.Second
+
 // selectEndpoints picks the HTTP/3 and, for auto, the HTTP/2 endpoint (both at once): peer when
 // it is set (the warp endpoint's server and server_port), the scanner's choice when it finds
 // one, otherwise the profile's. The profile has no HTTP/2 IPv6 endpoint, so with use_ipv6 and no
 // scanner result auto keeps to HTTP/3 instead of failing.
-func selectEndpoints(ctx context.Context, logger log.ContextLogger, config *Config, mode string, useIPv6 bool, peer M.Socksaddr, scan func(http2 bool) (net.Addr, error)) (endpoint net.Addr, h2Endpoint net.Addr, _ string, _ error) {
-	choose := func(http2 bool) (net.Addr, error) {
+func selectEndpoints(ctx context.Context, logger log.ContextLogger, config *Config, mode string, useIPv6 bool, peer M.Socksaddr, scan func(ctx context.Context, http2 bool) (net.Addr, error)) (endpoint net.Addr, h2Endpoint net.Addr, _ string, _ error) {
+	choose := func(scanCtx context.Context, http2 bool, onFound func()) (net.Addr, error) {
 		if hasPeer(peer) {
 			return fixedEndpoint(config, peer, http2, useIPv6)
 		}
 		if scan != nil {
-			scanned, err := scan(http2)
+			scanned, err := scan(scanCtx, http2)
 			if err == nil {
+				onFound()
 				return scanned, nil
 			}
 			logger.WarnContext(ctx, err, ", using the profile's endpoint")
@@ -449,7 +526,7 @@ func selectEndpoints(ctx context.Context, logger log.ContextLogger, config *Conf
 		return config.SelectEndpointFromConfig(http2, useIPv6, config.port())
 	}
 	if mode != masque.ModeAuto {
-		endpoint, err := choose(mode == masque.ModeHTTP2)
+		endpoint, err := choose(ctx, mode == masque.ModeHTTP2, func() {})
 		if err != nil {
 			return nil, nil, "", err
 		}
@@ -461,12 +538,16 @@ func selectEndpoints(ctx context.Context, logger log.ContextLogger, config *Conf
 		h2Err error
 		wait  sync.WaitGroup
 	)
+	h3Ctx, stopH3 := context.WithCancel(ctx)
+	defer stopH3()
+	h2Ctx, stopH2 := context.WithCancel(ctx)
+	defer stopH2()
 	wait.Add(1)
 	go func() {
 		defer wait.Done()
-		h2Endpoint, h2Err = choose(true)
+		h2Endpoint, h2Err = choose(h2Ctx, true, func() { time.AfterFunc(otherVersionWait, stopH3) })
 	}()
-	endpoint, err := choose(false)
+	endpoint, err := choose(h3Ctx, false, func() { time.AfterFunc(otherVersionWait, stopH2) })
 	wait.Wait()
 	if err != nil {
 		if h2Err != nil {

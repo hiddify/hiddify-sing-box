@@ -118,6 +118,10 @@ type Request struct {
 	Seeds []Target
 	// Deep runs the scan with options.DeepConcurrency (see Search).
 	Deep bool
+	// Limit, when set, is shared with other scans, which together run at most that many probes at
+	// once; it is the scan's concurrency too. A concurrency set in Options (or, for a deep scan,
+	// deep_concurrency) is the user's choice, and is not held to it; that of a mode is.
+	Limit *ProbeLimit
 	// Enough ends the scan once that many targets answered; 4 when zero.
 	Enough int
 	// EnoughPerSet, when set, counts at most that many answers of each set toward Enough, so a
@@ -187,6 +191,10 @@ func Scan(ctx context.Context, logger logger.ContextLogger, request Request) ([]
 		count = defaultCount
 	}
 	concurrency := options.Concurrency
+	limit := request.Limit
+	if request.Options != nil && (request.Options.Concurrency > 0 || request.Deep && request.Options.DeepConcurrency > 0) {
+		limit = nil
+	}
 	if concurrency <= 0 {
 		concurrency = PlatformDefault(8, 32)
 	}
@@ -196,6 +204,9 @@ func Scan(ctx context.Context, logger logger.ContextLogger, request Request) ([]
 		} else {
 			concurrency *= 2
 		}
+	}
+	if limit != nil {
+		concurrency = min(concurrency, cap(limit.slots))
 	}
 	enough := request.Enough
 	if enough <= 0 {
@@ -257,13 +268,19 @@ func Scan(ctx context.Context, logger logger.ContextLogger, request Request) ([]
 				if skip || scanCtx.Err() != nil {
 					continue
 				}
+				// the scan's own limit first: a probe that waits for it holds no slot of the process
+				if !limit.acquire(scanCtx) {
+					continue
+				}
 				if !acquireProbe(scanCtx) {
+					limit.release()
 					continue
 				}
 				probeCtx, probeCancel := context.WithTimeout(scanCtx, timeout)
 				rtt, err := probe(probeCtx, target)
 				probeCancel()
 				releaseProbe()
+				limit.release()
 				now := time.Now()
 				if err != nil {
 					if scanCtx.Err() != nil {

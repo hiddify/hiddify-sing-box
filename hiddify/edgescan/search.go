@@ -122,3 +122,33 @@ func acquireProbe(ctx context.Context) bool {
 }
 
 func releaseProbe() { <-probeSlots }
+
+// ProbeLimit bounds the probes that every scan with it runs at once, across the process: for a
+// kind of server with few addresses, where the scans of several outbounds would add up on the same
+// ones (see Request.Limit). A nil limit does not bound.
+type ProbeLimit struct {
+	slots chan struct{}
+}
+
+func NewProbeLimit(probes int) *ProbeLimit {
+	return &ProbeLimit{slots: make(chan struct{}, probes)}
+}
+
+// acquire waits for a probe of the limit; false when ctx ends first.
+func (l *ProbeLimit) acquire(ctx context.Context) bool {
+	if l == nil {
+		return true
+	}
+	select {
+	case l.slots <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (l *ProbeLimit) release() {
+	if l != nil {
+		<-l.slots
+	}
+}

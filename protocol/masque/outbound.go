@@ -211,7 +211,7 @@ func (w *Outbound) startTunnel(appConfig *Config) error {
 		return err
 	}
 	var scanner *masqueScanner
-	var scan func(http2 bool) (net.Addr, error)
+	var scan func(ctx context.Context, http2 bool) (net.Addr, error)
 	if options.Scanner != nil && options.Scanner.Enabled && !hasPeer(w.peer) { //H: look for endpoints that answer
 		scanner, err = newMASQUEScanner(ctx, logger, w.profileKey, options, outboundDialer, tlsConfig, &w.scanStatus)
 		if err != nil {
@@ -220,7 +220,7 @@ func (w *Outbound) startTunnel(appConfig *Config) error {
 		} else {
 			scanner.noises.setLabels(serverNameLabels(options)) //H: before the first scan
 			scanner.noises.setOpener(opener)                    //H: the probes send what the tunnel sends
-			scan = func(http2 bool) (net.Addr, error) { return scanner.Scan(http2, nil) }
+			scan = func(ctx context.Context, http2 bool) (net.Addr, error) { return w.startScan(ctx, scanner, http2) }
 		}
 	}
 	peer := w.peer

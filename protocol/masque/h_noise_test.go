@@ -64,7 +64,7 @@ func TestH_MASQUESearchNoise(t *testing.T) {
 	}
 	require.Equal(t, defaultServerName, noises.TLSConfig(false).ServerName())
 
-	got, err := scanner.Scan(false, nil)
+	got, err := scanner.Scan(context.Background(), false, nil)
 	require.NoError(t, err)
 	require.Equal(t, endpointAddr(endpoint, false).String(), got.String())
 	require.Equal(t, "www.speedtest.net", noises.TLSConfig(false).ServerName())

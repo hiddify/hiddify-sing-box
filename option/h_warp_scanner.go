@@ -34,7 +34,8 @@ type WARPScannerOptions struct {
 	// Count is the most addresses probed in one round of a scan; 64 when zero.
 	Count int `json:"count,omitempty"`
 	// Concurrency is the number of probes run at once; 8 on Android and iOS, 32 elsewhere, when
-	// zero.
+	// zero. MASQUE scans without it run at most 4 at once, all the outbounds together (see
+	// warpscan.MASQUELimit).
 	Concurrency int `json:"concurrency,omitempty"`
 	// ProbeInterval is the least time between the starts of two probes of a scan, and
 	// ProbeJitter a random extra of up to that much each time; no pacing when zero.

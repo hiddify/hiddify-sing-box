@@ -8,6 +8,7 @@ import (
 
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/sing-box/common/wholepacket"
+	"github.com/sagernet/sing-box/hiddify/edgescan"
 	qtls "github.com/sagernet/sing-quic"
 	"github.com/sagernet/sing/common/bufio"
 	M "github.com/sagernet/sing/common/metadata"
@@ -31,6 +32,25 @@ var (
 		netip.MustParsePrefix("2606:4700:103::/64"),
 	}
 )
+
+// masqueProbes is how many MASQUE probes run at once, of all the outbounds together, on each HTTP
+// version. HTTP/3 has two addresses, 14 targets with their ports, and a filter that sees a burst
+// of QUIC handshakes to them blocks the route for minutes, for other clients too
+// (hiddify-core#271). In the reporter's test eight proxies with one probe each connected, and one
+// whole scan at once did not. The scanner's concurrency option overrides it.
+const masqueProbes = 4
+
+var masqueLimits = map[bool]*ProbeLimit{
+	false: edgescan.NewProbeLimit(masqueProbes),
+	true:  edgescan.NewProbeLimit(masqueProbes),
+}
+
+// MASQUELimit is the limit of the probes of the HTTP version that reach the network directly. The
+// versions have one each: they are other servers, and one that is blocked must not hold up the
+// other.
+func MASQUELimit(useHTTP2 bool) *ProbeLimit {
+	return masqueLimits[useHTTP2]
+}
 
 // MASQUEOpener is the hook of the MASQUE opener (the packets sent before the QUIC Initial, see
 // the opener option of the masque outbound) in the HTTP/3 probe: it sends them on conn, the
