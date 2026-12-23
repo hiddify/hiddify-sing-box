@@ -341,6 +341,10 @@ func (t *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 			inet4DNSAddress, _ := t.tunOptions.Inet4DNSAddress()
 			inet6DNSAddress, _ := t.tunOptions.Inet6DNSAddress()
 			t.dnsHijackAddress = append(inet4DNSAddress, inet6DNSAddress...)
+			if C.IsDarwin && !t.usePlatformInterface { //H: the system is given another address there
+				darwinDNSAddress, _ := t.tunOptions.DarwinDNSAddress()               //H
+				t.dnsHijackAddress = append(t.dnsHijackAddress, darwinDNSAddress...) //H
+			} //H
 		}
 	case adapter.StartStateStart:
 		if !t.usePlatformInterface &&
