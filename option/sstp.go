@@ -23,6 +23,7 @@ type SSTPClientEndpointOptions struct {
 	SSTPEndpointOptions
 	OutboundTLSOptionsContainer
 	Host       string                   `json:"host,omitempty"`
+	Path       string                   `json:"path,omitempty"` //H
 	Username   string                   `json:"username,omitempty"`
 	Password   string                   `json:"password,omitempty"`
 	Identity   string                   `json:"identity,omitempty"`
@@ -46,6 +47,7 @@ type SSTPServerEndpointOptions struct {
 	ListenOptions
 	SSTPEndpointOptions
 	InboundTLSOptionsContainer
+	Path            string                           `json:"path,omitempty"` //H
 	Address         badoption.Listable[netip.Prefix] `json:"address"`
 	AdvertiseRoutes []netip.Prefix                   `json:"advertise_routes,omitempty"`
 	Users           []VPNServerUser                  `json:"users,omitempty"`

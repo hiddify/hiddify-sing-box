@@ -98,6 +98,7 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		Dialer:                 outboundDialer,
 		TLS:                    tlsConfig,
 		Host:                   options.Host,
+		Path:                   options.Path, //H
 		Username:               options.Username,
 		Password:               options.Password,
 		Identity:               options.Identity,

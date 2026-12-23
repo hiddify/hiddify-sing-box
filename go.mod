@@ -357,4 +357,6 @@ replace github.com/Psiphon-Labs/psiphon-tunnel-core => github.com/hiddify/psipho
 
 replace github.com/sagernet/sing-openvpn => ./replace/sing-openvpn
 
+replace github.com/sagernet/sing-sstp => ./replace/sing-sstp
+
 tool github.com/sagernet/sing-ffi/cmd/sing-ffi

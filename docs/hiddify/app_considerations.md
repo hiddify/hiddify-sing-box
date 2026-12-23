@@ -31,6 +31,13 @@ do about it. Items marked **Required** break or misbehave until they are handled
   like the other forks. An OpenVPN server's client is counted as its auth-user-pass user name (upstream's `AuthenticatedUsername`;
   the certificate common name fallback of earlier Hiddify builds is gone); a panel that gives users one shared client certificate sets
   `duplicate_cn`, or each new client replaces another's session.
+- **sing-sstp fork.** `replace/sing-sstp` (module `github.com/sagernet/sing-sstp`, fork
+  `github.com/hiddify/sing-sstp`, branch `hiddify`) adds the custom `path` and the server without TLS.
+  **Required:** hiddify-core's `go.mod` needs
+  `replace github.com/sagernet/sing-sstp => ./hiddify-sing-box/replace/sing-sstp`, and ray2sing's
+  `replace github.com/sagernet/sing-sstp => ../hiddify-sing-box/replace/sing-sstp`, in the same change
+  that takes this version. Without it a build with `with_sstp` stops with
+  `unknown field Path in struct literal of type "github.com/sagernet/sing-sstp".ClientOptions`.
 - **OpenVPN client status and untrusted certificates.** An `openvpn-client` endpoint whose client
   gave up (refused credentials with `auth-retry none`, an untrusted server certificate) now has the
   failed status and its error as the status error; hiddify-core shows it as the proxy's `error`.
@@ -735,7 +742,8 @@ The fork now follows upstream `testing` at `4047513ce96b` (after beta.1). Upstre
 changed the same code; Hiddify fixes were kept on top. For hiddify-core and the app:
 
 - **SSTP.** New `sstp-client` / `sstp-server` endpoints; tag `with_sstp` is in `TAGS`. hiddify-core
-  needs it in `PROTOCOL_TAGS`. See [SSTP](features/protocols/sstp.en.md).
+  needs it in `PROTOCOL_TAGS`. New `path` on both and `"tls": {"enabled": false}` on the server; an older core
+  refuses a config that has `path`. See [SSTP](features/protocols/sstp.en.md).
 - **TLS fragment is a string.** `tls_fragment` (route action and outbound TLS) is `segment`,
   `disorder` or `record`, not a bool; `tls_record_fragment` is gone. A bool `true` in an old profile
   has to become `"segment"`.

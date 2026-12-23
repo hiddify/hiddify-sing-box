@@ -40,7 +40,7 @@ an English and a Persian version.
 - [ShadowQUIC](features/protocols/shadowquic.en.md): a QUIC proxy whose JLS handshake passes for a real web site and authenticates by password, with no certificate; an outbound that reads `sq://` links, and an inbound that imitates any HTTP/3 site.
 - [TrustTunnel](features/protocols/trusttunnel.en.md): proxy traffic as HTTP CONNECT streams over HTTP/2 or HTTP/3.
 - [SSH](features/protocols/ssh.en.md): an SSH server inbound for port forwarding, plus UDP over TCP and a background connection for the SSH outbound.
-- [SSTP](features/protocols/sstp.en.md): the SSTP client endpoint (VPN inside HTTPS) from upstream, built in with `with_sstp`, with `sstp://` links in hiddify-core.
+- [SSTP](features/protocols/sstp.en.md): the SSTP client endpoint (VPN inside HTTPS) from upstream, built in with `with_sstp`, with `sstp://` links in hiddify-core; a custom `path` and a server without TLS for use behind an HTTPS proxy.
 - [Psiphon](features/protocols/psiphon.en.md): connect through the Psiphon network with no server of your own, pick the exit country, and front through the CDN edges a scanner finds on your network.
 - [DNSTT](features/protocols/dnstt.en.md): carry traffic inside DNS queries through public resolvers, which it finds by itself.
 - [MasterDNS](features/protocols/masterdns.en.md): the MasterDnsVPN tunnel over public resolvers, with a small header, packet duplication over several resolvers and MTU tests; the server connects to the destination itself.

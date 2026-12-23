@@ -364,3 +364,5 @@ replace github.com/metacubex/utls => github.com/Leadaxe/utls-lx v1.8.8-0.2026101
 replace github.com/sagernet/sing => ../replace/sing
 
 replace github.com/sagernet/sing-openvpn => ../replace/sing-openvpn
+
+replace github.com/sagernet/sing-sstp => ../replace/sing-sstp

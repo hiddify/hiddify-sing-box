@@ -35,7 +35,7 @@ type ServerEndpoint struct {
 }
 
 func NewServerEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.SSTPServerEndpointOptions) (adapter.Endpoint, error) {
-	if options.TLS == nil || !options.TLS.Enabled {
+	if options.TLS == nil || !options.TLS.Enabled && !isPlainServer(options.TLS) { //H
 		return nil, C.ErrTLSRequired
 	}
 	userAddressPools, err := option.BuildVPNAddressPools(options.Users, options.Address)
@@ -86,6 +86,11 @@ func NewServerEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		IncomingPacketHeadroom: func() int { return s.device.FrontHeadroom() },
 		OnRejectedPackets:      s.writeRejectedPackets,
 	}
+	serverOptions.Path = options.Path          //H
+	serverOptions.Plaintext = tlsConfig == nil //H
+	if serverOptions.Plaintext {               //H
+		warnPlainServer(logger, options.ListenOptions) //H
+	} //H
 	if options.EAPTLS != nil {
 		serverOptions.ClientCAs, err = serverClientCAs(ctx, *options.EAPTLS)
 		if err != nil {
@@ -113,11 +118,10 @@ func (s *ServerEndpoint) Start(stage adapter.StartStage, scope *adapter.Scope) e
 	case adapter.StartStateInitialize:
 		return s.initializeDevice(scope, s.writePacketBuffers)
 	case adapter.StartStatePostStart:
-		err := s.tlsConfig.Start()
+		err := s.startTLS(scope) //H
 		if err != nil {
 			return E.Cause(err, "start TLS")
 		}
-		scope.Add(s.tlsConfig.Close)
 		err = s.device.Start()
 		if err != nil {
 			return E.Cause(err, "start device")
