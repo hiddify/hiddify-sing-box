@@ -215,6 +215,8 @@ do about it. Items marked **Required** break or misbehave until they are handled
   killer's limit (40 MB of 50). `oom_reports/` go in the diagnostics zip. In low-memory builds
   (iOS) a busy relayed connection no longer switches to batches of 64 KB buffers, and an idle one
   holds none.
+- **HTTP/2 receive windows on iOS.** They follow what is read and the OOM killer's memory pressure
+  (`hiddify/h2window`), also gRPC's. Nothing to set.
 - **A new log level is hot reloaded.** A config that changes only `log.level` now hot reloads
   (`HotReloadResult.LogLevel`): Report a problem's verbose level, its end, or a level picked on
   the logs page no longer restart the core and the VPN. The rest of `log` (output, timestamp,

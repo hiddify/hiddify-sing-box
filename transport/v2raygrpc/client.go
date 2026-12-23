@@ -43,12 +43,12 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 			tlsConfig.SetNextProtos([]string{"h2"})
 		}
 		dialer = tls.NewDialer(dialer, tlsConfig)
-		dialOptions = append(dialOptions, grpc.WithTransportCredentials(NewTLSTransportCredentials(tlsConfig)))
+		dialOptions = append(dialOptions, grpc.WithTransportCredentials(hWithMemory(NewTLSTransportCredentials(tlsConfig)))) //H
 		if tlsConfig.ServerName() != "" {
 			dialOptions = append(dialOptions, grpc.WithAuthority(tlsConfig.ServerName()))
 		}
 	} else {
-		dialOptions = append(dialOptions, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		dialOptions = append(dialOptions, grpc.WithTransportCredentials(hWithMemory(insecure.NewCredentials()))) //H
 	}
 	if options.IdleTimeout > 0 {
 		dialOptions = append(dialOptions, grpc.WithKeepaliveParams(keepalive.ClientParameters{
@@ -69,6 +69,7 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 	dialOptions = append(dialOptions, grpc.WithContextDialer(func(ctx context.Context, server string) (net.Conn, error) {
 		return dialer.DialContext(ctx, N.NetworkTCP, M.ParseSocksaddr(server))
 	}))
+	dialOptions = append(dialOptions, hMemoryOptions()...) //H
 	//nolint:staticcheck
 	dialOptions = append(dialOptions, grpc.WithReturnConnectionError())
 	serviceName, streamName := grpcname.Names(options.ServiceName) //H
@@ -145,7 +146,14 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 	if !stopPropagation() {
 		return nil, context.Cause(ctx)
 	}
-	return NewGRPCConn(stream, cancel), nil
+	reader, err := newHReader(stream) //H
+	if err != nil {                   //H
+		cancel(err)     //H
+		return nil, err //H
+	} //H
+	conn := NewGRPCConn(stream, cancel)            //H
+	conn.(*GRPCClientConn).GRPCConn.hRead = reader //H
+	return conn, nil                               //H
 }
 
 func (c *Client) Close() error {
