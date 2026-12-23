@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sagernet/sing-box/hiddify/h2window" //H
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/pipe"
 	"github.com/sagernet/sing/common/x/list"
@@ -55,7 +56,7 @@ type clientConn struct {
 
 func newClientConn(conn net.Conn, config Config, closeIdle *atomic.Bool) *clientConn {
 	cc := &clientConn{
-		conn:          conn,
+		conn:          h2window.NewConn(conn), //H: a slow download held 4 MB
 		config:        config,
 		done:          make(chan struct{}),
 		settings:      make(chan struct{}),

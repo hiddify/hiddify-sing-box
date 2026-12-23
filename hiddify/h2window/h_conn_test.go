@@ -1,0 +1,248 @@
+package h2window
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"io"
+	"net"
+	"net/http"
+	"strconv"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"golang.org/x/net/http2"
+)
+
+// delayed is a link that brings what is written on one end to the other after delay.
+func delayed(t *testing.T, delay time.Duration) (client, server net.Conn) {
+	c1, c2 := net.Pipe()
+	s1, s2 := net.Pipe()
+	pump := func(dst io.WriteCloser, src io.Reader) {
+		type chunk struct {
+			data []byte
+			at   time.Time
+		}
+		queue := make(chan chunk, 1<<16)
+		go func() {
+			defer close(queue)
+			for {
+				buffer := make([]byte, 32<<10)
+				n, err := src.Read(buffer)
+				if n > 0 {
+					queue <- chunk{buffer[:n], time.Now().Add(delay)}
+				}
+				if err != nil {
+					return
+				}
+			}
+		}()
+		defer dst.Close()
+		for c := range queue {
+			time.Sleep(time.Until(c.at))
+			if _, err := dst.Write(c.data); err != nil {
+				for range queue {
+				}
+				return
+			}
+		}
+	}
+	go pump(s1, c2)
+	go pump(c2, s1)
+	t.Cleanup(func() { c1.Close(); s2.Close() })
+	return c1, s2
+}
+
+func pattern(n int) []byte {
+	out := make([]byte, n)
+	for i := range out {
+		out[i] = byte(i * 7 / 3)
+	}
+	return out
+}
+
+// open starts a server that sends "size" bytes, and gives a client to it; sent counts what the
+// server got rid of.
+func open(t *testing.T, delay time.Duration, wrap func(net.Conn) net.Conn) (get func(size int) io.ReadCloser, sent *atomic.Int64) {
+	sent = new(atomic.Int64)
+	client, server := delayed(t, delay)
+	go (&http2.Server{}).ServeConn(server, &http2.ServeConnOpts{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		size, _ := strconv.Atoi(r.URL.Query().Get("size"))
+		data := pattern(size)
+		for len(data) > 0 {
+			n, err := w.Write(data[:min(16<<10, len(data))])
+			if err != nil {
+				return
+			}
+			sent.Add(int64(n))
+			data = data[n:]
+		}
+	})})
+	transport := &http2.Transport{DialTLSContext: func(context.Context, string, string, *tls.Config) (net.Conn, error) {
+		return wrap(client), nil
+	}}
+	t.Cleanup(transport.CloseIdleConnections)
+	return func(size int) io.ReadCloser {
+		response, err := transport.RoundTrip(must(http.NewRequest("GET", "https://a/?size="+strconv.Itoa(size), nil)))
+		require.NoError(t, err)
+		return response.Body
+	}, sent
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+func managed(c net.Conn) net.Conn { return newConn(c, startWindow, pressureWindow) }
+
+func requireBudgetFree(t *testing.T) {
+	require.Eventually(t, func() bool { return grown.Load() == 0 }, 5*time.Second, 10*time.Millisecond)
+}
+
+// What nobody reads stays with the server.
+func TestH_UnreadStreamsHoldLittle(t *testing.T) {
+	get, sent := open(t, 0, managed)
+	const streams = 20
+	for range streams {
+		defer get(8 << 20).Close()
+	}
+	time.Sleep(time.Second)
+	// the server counts a buffer of its own for each stream as sent
+	require.LessOrEqual(t, sent.Load(), int64(streams*(startWindow+32<<10)))
+	require.Zero(t, grown.Load())
+}
+
+// At 100 ms of round trip a fixed 256 KB carries 20 Mbit/s: the window has to grow.
+func TestH_FastDownloadIsNotHeldBack(t *testing.T) {
+	get, _ := open(t, 50*time.Millisecond, managed)
+	const size = 64 << 20
+	start := time.Now()
+	body := get(size)
+	got, err := io.ReadAll(body)
+	require.NoError(t, err)
+	require.True(t, bytes.Equal(pattern(size), got))
+	speed := float64(size) * 8 / 1e6 / time.Since(start).Seconds()
+	t.Logf("%.0f Mbit/s", speed)
+	// 200 here; the race detector alone holds it to 80, with or without the package
+	require.Greater(t, speed, 35.0)
+	requireBudgetFree(t)
+}
+
+// A stream that was fast and then is read slowly gets its window back to the smallest.
+func TestH_WindowShrinksForSlowReader(t *testing.T) {
+	var conn *Conn
+	get, _ := open(t, 10*time.Millisecond, func(c net.Conn) net.Conn { conn = newConn(c, startWindow, pressureWindow); return conn })
+	body := get(256 << 20)
+	defer body.Close()
+	window := func() int64 {
+		conn.access.Lock()
+		defer conn.access.Unlock()
+		return conn.streams[1].window
+	}
+	_, err := io.CopyN(io.Discard, body, 64<<20)
+	require.NoError(t, err)
+	require.Greater(t, window(), int64(1<<20))
+	buffer := make([]byte, 64<<10)
+	for deadline := time.Now().Add(20 * time.Second); window() > startWindow && time.Now().Before(deadline); {
+		time.Sleep(15 * time.Millisecond)
+		_, err = io.ReadFull(body, buffer)
+		require.NoError(t, err)
+	}
+	require.LessOrEqual(t, window(), int64(startWindow))
+	body.Close()
+	requireBudgetFree(t)
+}
+
+// Short of memory, no window grows, and the ones there are shrink; the data still comes whole.
+func TestH_MemoryPressure(t *testing.T) {
+	SetMemoryPressure(true)
+	defer SetMemoryPressure(false)
+	var conn *Conn
+	get, _ := open(t, 5*time.Millisecond, func(c net.Conn) net.Conn { conn = newConn(c, startWindow, pressureWindow); return conn })
+	const size = 4 << 20
+	body := get(size)
+	first := make([]byte, size/2)
+	_, err := io.ReadFull(body, first)
+	require.NoError(t, err)
+	conn.access.Lock()
+	require.EqualValues(t, pressureWindow, conn.streams[1].window)
+	conn.access.Unlock()
+	rest, err := io.ReadAll(body)
+	require.NoError(t, err)
+	require.True(t, bytes.Equal(pattern(size), append(first, rest...)))
+}
+
+// All streams together grow by no more than the budget, and a stream without a share still runs.
+func TestH_GrowthBudget(t *testing.T) {
+	require.Zero(t, grown.Load())
+	grown.Store(growthBudget)
+	defer grown.Add(-growthBudget)
+	get, _ := open(t, 5*time.Millisecond, managed)
+	got, err := io.ReadAll(get(4 << 20))
+	require.NoError(t, err)
+	require.Len(t, got, 4<<20)
+	require.EqualValues(t, growthBudget, grown.Load())
+}
+
+// chunked writes in pieces of n bytes: bufio cuts the client's frames where its buffer ends.
+type chunked struct {
+	*Conn
+	n int
+}
+
+func (c chunked) Write(p []byte) (int, error) {
+	for i := 0; i < len(p); i += c.n {
+		if _, err := c.Conn.Write(p[i:min(i+c.n, len(p))]); err != nil {
+			return i, err
+		}
+	}
+	return len(p), nil
+}
+
+// However the client's writes cut its frames, the server gets whole ones.
+func TestH_CutFrames(t *testing.T) {
+	for _, n := range []int{1, 3, 10, 13} {
+		get, _ := open(t, 0, func(c net.Conn) net.Conn { return chunked{newConn(c, startWindow, pressureWindow), n} })
+		const size = 3 << 20
+		got, err := io.ReadAll(get(size))
+		require.NoError(t, err, n)
+		require.True(t, bytes.Equal(pattern(size), got), n)
+	}
+}
+
+func TestH_OffElsewhere(t *testing.T) {
+	c, _ := net.Pipe()
+	if !Enabled {
+		require.Equal(t, c, NewConn(c))
+	}
+}
+
+type memoryConn struct {
+	net.Conn
+	data []byte
+}
+
+func (c memoryConn) Read(p []byte) (int, error)  { return copy(p, c.data), nil }
+func (c memoryConn) Write(p []byte) (int, error) { return len(p), nil }
+
+// What the package costs for each 16 KB received and the WINDOW_UPDATE that follows.
+func BenchmarkFrame(b *testing.B) {
+	frame := append([]byte{0, 0x40, 0, frameData, 0, 0, 0, 0, 1}, make([]byte, 16<<10)...)
+	conn := newConn(memoryConn{data: frame}, startWindow, pressureWindow)
+	conn.skip, conn.clientWindow = 0, 4<<20
+	conn.sent(frameHeaders, 1)
+	update := []byte{0, 0, 4, frameWindowUpdate, 0, 0, 0, 0, 1, 0, 0, 0x40, 0}
+	buffer := make([]byte, len(frame))
+	b.SetBytes(16 << 10)
+	b.ReportAllocs()
+	for b.Loop() {
+		conn.Read(buffer)
+		conn.Write(update)
+	}
+	conn.end()
+}

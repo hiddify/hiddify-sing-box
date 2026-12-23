@@ -24,7 +24,8 @@ import (
 	"github.com/sagernet/sing-box/common/xray/pipe"
 	"github.com/sagernet/sing-box/common/xray/signal/done"
 	"github.com/sagernet/sing-box/common/xray/uuid"
-	"github.com/sagernet/sing-box/hiddify/h2frame" //H
+	"github.com/sagernet/sing-box/hiddify/h2frame"  //H
+	"github.com/sagernet/sing-box/hiddify/h2window" //H
 	"github.com/sagernet/sing-box/option"
 	qtls "github.com/sagernet/sing-quic"
 	"github.com/sagernet/sing/common"
@@ -409,7 +410,7 @@ func createHTTPClient(dest M.Socksaddr, dialer N.Dialer, options *option.V2RayXH
 				if err != nil {                    //H
 					return nil, err //H
 				} //H
-				return h2frame.NewConn(conn), nil //H: an open upload held a buffer of 512 KB
+				return h2window.NewConn(h2frame.NewConn(conn)), nil //H: an open upload held a buffer of 512 KB, a slow download 4 MB
 			},
 			IdleConnTimeout: net.ConnIdleTimeout,
 			ReadIdleTimeout: keepAlivePeriod,

@@ -1,0 +1,468 @@
+// Package h2window makes the receive windows of an HTTP/2 client follow what is read and how much
+// memory there is.
+//
+// Go's HTTP/2 client lets the server send 4 MB on every stream before anything of it is read. A
+// download that an app takes slower than the network brings it (a paused video, a browser that
+// waits for its disk) fills that window, and the data waits in memory: twenty of them took 80 MB,
+// and iOS ends a VPN process at 50 MB. A small fixed window would hold that memory back, and every
+// fast download too: a stream carries at most one window per round trip.
+//
+// So a stream starts with a small window. While its data is read as it comes and the window is
+// what limits it, the window doubles, up to the client's own; when data waits, or the process is
+// short of memory, it shrinks again.
+package h2window
+
+import (
+	"encoding/binary"
+	"net"
+	"runtime"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+const (
+	// startWindow is a stream's first window, and the least it shrinks to while memory is enough.
+	startWindow = 256 << 10
+	// pressureWindow is what a window shrinks to when the process is short of memory.
+	pressureWindow = 64 << 10
+	// growthBudget is how much all windows of the process together may be above their first size: what
+	// was granted can not be taken back from a stream nobody reads any more.
+	growthBudget = 12 << 20
+
+	// The round trip assumed until it is measured, and the least one counted with: it is measured
+	// once, on a quiet connection, and gets several times longer when a mobile link is busy.
+	defaultRTT = 100 * time.Millisecond
+	minRTT     = 50 * time.Millisecond
+
+	// leastGrant is the least worth a WINDOW_UPDATE of its own.
+	leastGrant = 32 << 10
+
+	// defaultWindow is HTTP/2's initial window where no SETTINGS changed it.
+	defaultWindow = 64<<10 - 1
+
+	prefaceLen = 24 // "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+	headerLen  = 9  // of a frame: length (3), type, flags, stream (4)
+
+	frameData         = 0x0
+	frameHeaders      = 0x1
+	frameRSTStream    = 0x3
+	frameSettings     = 0x4
+	frameWindowUpdate = 0x8
+	frameContinuation = 0x9
+
+	flagEndStream  = 0x1 // of DATA and HEADERS
+	flagEndHeaders = 0x4 // of HEADERS and CONTINUATION
+	flagAck        = 0x1 // of SETTINGS
+
+	settingInitialWindowSize = 0x4
+)
+
+// Enabled says whether NewConn does anything. Only an iOS VPN process has a limit this tight. A
+// variable for the tests.
+var Enabled = runtime.GOOS == "ios"
+
+var (
+	underPressure atomic.Bool
+	grown         atomic.Int64 // what the windows of the process are above their first size, of growthBudget
+)
+
+// SetMemoryPressure tells whether the process is short of memory. The OOM killer calls it.
+func SetMemoryPressure(pressure bool) { underPressure.Store(pressure) }
+
+// Conn is a client's connection to an HTTP/2 server. It announces a smaller initial window than the
+// client does, and changes the increments of the client's WINDOW_UPDATE frames, one of which
+// follows what is read from a stream. The server is never allowed more than the client allowed.
+type Conn struct {
+	net.Conn
+	start    int64 // a stream's first window
+	least    int64 // what it shrinks to under memory pressure
+	reported bool  // see NewReportedConn
+
+	writeAccess sync.Mutex // taken before access; guards the two below
+	skip        int        // bytes until the next frame the client writes
+	held        []byte     // the start of a frame of which the rest is to come
+	inHeaders   bool       // between the frames of one header block, where no other may come
+
+	// of Read, which the client does not call twice at once
+	header   [headerLen]byte
+	have     int // how much of header is read
+	incoming int // how much of the frame's payload is to come
+
+	access       sync.Mutex
+	closed       bool
+	clientWindow int64 // the initial window the client announced; 0 until then
+	initial      int64 // for NewReportedConn: the one the server was told
+	settingsSent time.Time
+	settled      bool // the server answered the first SETTINGS
+	rtt          time.Duration
+	streams      map[uint32]*stream
+	grants       []byte // WINDOW_UPDATE frames to write between two of the client's
+}
+
+type stream struct {
+	window     int64 // what the server may have on the way and unread
+	unread     int64 // received, and not yet given back by the client
+	roundStart time.Time
+	round      int64 // received since roundStart
+
+	// for NewReportedConn, in all: what the reader reported, what the client told the server, and
+	// what of it the server was granted
+	reported, told, granted int64
+	// what the server may have sent in all, and what it is still to be granted when the client
+	// allows more
+	allowance, owed int64
+}
+
+// NewConn is for the connection the HTTP/2 client uses, inside TLS, before anything is written.
+func NewConn(conn net.Conn) net.Conn {
+	if !Enabled {
+		return conn
+	}
+	return newConn(conn, startWindow, pressureWindow)
+}
+
+// NewReportedConn is for grpc-go, which starts with HTTP/2's own window of 64 KB and measures the
+// link with PINGs to raise it, by SETTINGS, up to 16 MB for every stream. All of that stays as it
+// is on the wire, but the SETTINGS ask for no more than startWindow. Up to there grpc-go's
+// WINDOW_UPDATEs pass unchanged. Above it they come too late, after a quarter of a window larger
+// than the server has: whoever reads the streams says what was read with Consumed, and that is
+// granted in their place. No message may be larger than half of startWindow.
+func NewReportedConn(conn net.Conn) *Conn {
+	c := newConn(conn, startWindow, startWindow)
+	c.reported = true
+	c.clientWindow, c.initial = defaultWindow, defaultWindow
+	return c
+}
+
+// controlled is whether the windows of a reported connection are the package's.
+func (c *Conn) controlled() bool { return c.clientWindow >= c.start }
+
+func newConn(conn net.Conn, start, least int64) *Conn {
+	return &Conn{Conn: conn, start: start, least: least, skip: prefaceLen, rtt: defaultRTT, streams: make(map[uint32]*stream)}
+}
+
+func (c *Conn) Upstream() any { return c.Conn }
+
+func (c *Conn) Close() error {
+	c.end()
+	return c.Conn.Close()
+}
+
+// end gives back what the streams have of the budget.
+func (c *Conn) end() {
+	c.access.Lock()
+	defer c.access.Unlock()
+	c.closed = true
+	for id := range c.streams {
+		c.closeStream(id)
+	}
+}
+
+func (c *Conn) Write(p []byte) (int, error) {
+	c.writeAccess.Lock()
+	defer c.writeAccess.Unlock()
+	data := p
+	owned := false // whether data may be changed: p is the caller's
+	if len(c.held) > 0 {
+		data = append(c.held, p...)
+		c.held = nil
+		owned = true
+	}
+	i := 0
+	for i < len(data) {
+		if c.skip > 0 {
+			n := min(c.skip, len(data)-i)
+			c.skip -= n
+			i += n
+			continue
+		}
+		rest := data[i:]
+		if len(rest) < headerLen {
+			break
+		}
+		length, kind, flags, id := parseHeader(rest)
+		if kind == frameWindowUpdate || kind == frameSettings {
+			if len(rest) < headerLen+length {
+				break
+			}
+			if !owned {
+				data = append([]byte(nil), data...)
+				owned = true
+			}
+			if !c.change(kind, flags, id, data[i+headerLen:i+headerLen+length]) {
+				data = append(data[:i], data[i+headerLen+length:]...)
+				continue
+			}
+		} else {
+			c.sent(kind, id)
+			c.inHeaders = (kind == frameHeaders || kind == frameContinuation) && flags&flagEndHeaders == 0
+		}
+		c.skip = headerLen + length
+	}
+	if i < len(data) {
+		// a frame cut by the client's write buffer: the rest comes with its next write
+		c.held = append([]byte(nil), data[i:]...)
+	}
+	return len(p), c.send(data[:i:i])
+}
+
+// send writes data, and the grants after it when it ends between two frames.
+func (c *Conn) send(data []byte) error {
+	if c.skip == 0 && !c.inHeaders {
+		c.access.Lock()
+		data = append(data, c.grants...)
+		c.grants = c.grants[:0]
+		c.access.Unlock()
+	}
+	if len(data) == 0 {
+		return nil
+	}
+	_, err := c.Conn.Write(data)
+	return err
+}
+
+// Consumed tells that n bytes of a stream were read, for NewReportedConn. It may be less than what
+// was: the client's own count makes up for it.
+func (c *Conn) Consumed(id uint32, n int) {
+	c.access.Lock()
+	s := c.streams[id]
+	if s == nil {
+		c.access.Unlock()
+		return
+	}
+	s.reported += int64(n)
+	if c.controlled() {
+		c.credit(id, s)
+	}
+	ready := len(c.grants) > 0
+	c.access.Unlock()
+	if ready {
+		c.writeAccess.Lock()
+		defer c.writeAccess.Unlock()
+		_ = c.send(nil) // the client finds a broken connection by itself
+	}
+}
+
+// credit grants what was read of a stream since the last grant, once it is worth a frame. Neither
+// count is ever above what was read, so the larger one is right.
+//
+// grpc-go takes no more than its window above what it told the server, so a grant beyond that waits
+// for its next WINDOW_UPDATE. The window must come this close to grpc-go's: it raises its own only
+// while two thirds of it arrive in a round trip, and with less a download stayed slow for good.
+func (c *Conn) credit(id uint32, s *stream) {
+	if read := max(s.reported, s.told) - s.granted; read >= max(leastGrant, s.window/8) {
+		s.granted += read
+		s.owed += c.update(s, read, time.Now())
+	}
+	increment := min(s.owed, c.clientWindow+s.told-s.allowance)
+	if increment < min(leastGrant, s.owed) || increment <= 0 {
+		return
+	}
+	s.owed -= increment
+	s.allowance += increment
+	frame := [headerLen + 4]byte{2: 4, 3: frameWindowUpdate}
+	binary.BigEndian.PutUint32(frame[5:], id)
+	binary.BigEndian.PutUint32(frame[headerLen:], uint32(increment))
+	c.grants = append(c.grants, frame[:]...)
+}
+
+func (c *Conn) sent(kind byte, id uint32) {
+	c.access.Lock()
+	defer c.access.Unlock()
+	switch kind {
+	case frameHeaders:
+		// a second HEADERS of a stream is its trailers
+		if c.closed || c.streams[id] != nil {
+			return
+		}
+		window := c.start
+		if c.reported {
+			window = c.initial
+		} else if c.clientWindow <= c.start {
+			return
+		}
+		c.streams[id] = &stream{window: window, allowance: window, roundStart: time.Now()}
+	case frameRSTStream:
+		c.closeStream(id)
+	}
+}
+
+// change rewrites the payload of a SETTINGS or WINDOW_UPDATE frame of the client, or says that the
+// frame is to be left out.
+func (c *Conn) change(kind, flags byte, id uint32, payload []byte) (keep bool) {
+	c.access.Lock()
+	defer c.access.Unlock()
+	if kind == frameSettings {
+		if flags&flagAck != 0 || !c.settingsSent.IsZero() && !c.reported {
+			return true
+		}
+		if c.settingsSent.IsZero() {
+			c.settingsSent = time.Now()
+		}
+		for ; len(payload) >= 6; payload = payload[6:] {
+			if binary.BigEndian.Uint16(payload) == settingInitialWindowSize {
+				c.clientWindow = int64(binary.BigEndian.Uint32(payload[2:]))
+				if c.clientWindow > c.start {
+					binary.BigEndian.PutUint32(payload[2:], uint32(c.start))
+				}
+				if c.reported {
+					c.announced(min(c.clientWindow, c.start))
+				}
+			}
+		}
+		return true
+	}
+	s := c.streams[id]
+	if s == nil || len(payload) != 4 {
+		return true
+	}
+	increment := int64(binary.BigEndian.Uint32(payload) & (1<<31 - 1))
+	if c.reported {
+		s.told += increment
+		if c.controlled() {
+			c.credit(id, s)
+			return false
+		}
+		s.granted += increment
+		s.allowance += increment
+		s.unread = max(0, s.unread-increment)
+		return true
+	}
+	binary.BigEndian.PutUint32(payload, uint32(c.update(s, increment, time.Now())))
+	return true
+}
+
+// announced follows a new initial window, which changes the window of every open stream too.
+func (c *Conn) announced(initial int64) {
+	for _, s := range c.streams {
+		c.setWindow(s, s.window+initial-c.initial)
+		s.allowance += initial - c.initial
+	}
+	c.initial = initial
+}
+
+// update is the increment to send when the client has read increment bytes of a stream.
+func (c *Conn) update(s *stream, increment int64, now time.Time) int64 {
+	s.unread = max(0, s.unread-increment)
+	least := c.start
+	pressure := underPressure.Load()
+	if pressure {
+		least = c.least
+	}
+	switch {
+	case s.window > least && (pressure || s.unread >= s.window/2):
+		// an increment of 0 is an error in HTTP/2
+		by := min(increment-1, s.window-least)
+		if by > 0 {
+			c.setWindow(s, s.window-by)
+			return increment - by
+		}
+	case !pressure && s.unread <= s.window/4:
+		// Half a window in two round trips: the window may be what holds the stream back. It
+		// stops growing at four times what the speed needs, so a round trip that gets longer
+		// under load does not hold it back either.
+		if s.round < s.window/2 || now.Sub(s.roundStart) > 2*c.rtt {
+			break
+		}
+		by := min(s.window, c.clientWindow-s.window)
+		if by > 0 && c.reserve(s.window, by) {
+			s.window += by
+			s.round, s.roundStart = 0, now
+			return increment + by
+		}
+	}
+	return increment
+}
+
+// aboveStart is the part of a window that counts for growthBudget.
+func (c *Conn) aboveStart(window int64) int64 { return max(0, window-c.start) }
+
+func (c *Conn) setWindow(s *stream, window int64) {
+	grown.Add(c.aboveStart(window) - c.aboveStart(s.window))
+	s.window = window
+}
+
+func (c *Conn) reserve(window, by int64) bool {
+	need := c.aboveStart(window+by) - c.aboveStart(window)
+	if grown.Add(need) > growthBudget {
+		grown.Add(-need)
+		return false
+	}
+	return true
+}
+
+func (c *Conn) closeStream(id uint32) {
+	if s := c.streams[id]; s != nil {
+		c.setWindow(s, 0)
+		delete(c.streams, id)
+	}
+}
+
+func (c *Conn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	c.scan(p[:n])
+	if err != nil {
+		if netErr, ok := err.(net.Error); !ok || !netErr.Timeout() {
+			c.end()
+		}
+	}
+	return n, err
+}
+
+func (c *Conn) scan(p []byte) {
+	for len(p) > 0 {
+		if c.incoming > 0 {
+			n := min(c.incoming, len(p))
+			c.incoming -= n
+			p = p[n:]
+			continue
+		}
+		n := copy(c.header[c.have:], p)
+		c.have += n
+		p = p[n:]
+		if c.have < headerLen {
+			return
+		}
+		c.have = 0
+		length, kind, flags, id := parseHeader(c.header[:])
+		c.incoming = length
+		c.received(length, kind, flags, id)
+	}
+}
+
+func (c *Conn) received(length int, kind, flags byte, id uint32) {
+	switch kind {
+	case frameData, frameHeaders, frameRSTStream, frameSettings:
+	default:
+		return
+	}
+	c.access.Lock()
+	defer c.access.Unlock()
+	if kind == frameSettings {
+		if flags&flagAck != 0 && !c.settingsSent.IsZero() && !c.settled {
+			c.settled = true
+			c.rtt = max(minRTT, time.Since(c.settingsSent))
+		}
+		return
+	}
+	s := c.streams[id]
+	if s == nil {
+		return
+	}
+	if kind == frameRSTStream || flags&flagEndStream != 0 {
+		c.closeStream(id) // the client gives no more window to it
+		return
+	}
+	if kind == frameData {
+		if now := time.Now(); now.Sub(s.roundStart) > 2*c.rtt {
+			s.round, s.roundStart = 0, now
+		}
+		s.unread += int64(length)
+		s.round += int64(length)
+	}
+}
+
+func parseHeader(h []byte) (length int, kind, flags byte, id uint32) {
+	return int(h[0])<<16 | int(h[1])<<8 | int(h[2]), h[3], h[4], binary.BigEndian.Uint32(h[5:]) & (1<<31 - 1)
+}
