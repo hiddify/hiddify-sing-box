@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -84,4 +85,29 @@ func TestH_ReportedWindowFollowsTheClients(t *testing.T) {
 	require.GreaterOrEqual(t, least, int64(window*7/10), "too little for grpc-go to raise its window")
 	conn.end()
 	requireBudgetFree(t)
+}
+
+// What was read counts as read before it is granted, which waits for an eighth of the window.
+func TestH_ReportedIdleStreamGivesUpItsShare(t *testing.T) {
+	conn := NewLazyConn(memoryConn{})
+	defer conn.end()
+	conn.clientWindow, conn.initial = 4<<20, startWindow
+	conn.sent(frameHeaders, 1)
+	s := conn.streams[1]
+	for range 1000 {
+		conn.received(16<<10, frameData, 0, 1)
+		conn.Consumed(1, 16<<10)
+		s.roundStart = time.Now()
+	}
+	require.EqualValues(t, 4<<20, s.window)
+	for s.unread.Load() > 0 { // up to the next grant
+		conn.received(16<<10, frameData, 0, 1)
+		conn.Consumed(1, 16<<10)
+	}
+	conn.received(400<<10, frameData, 0, 1)
+	later := time.Now().Add(2 * idleAfter)
+	require.False(t, s.isIdle(later)) // nobody has read it yet
+	conn.Consumed(1, 400<<10)
+	require.Greater(t, s.unread.Load(), int64(useStep)) // read, but not worth a grant
+	require.True(t, s.isIdle(later))
 }

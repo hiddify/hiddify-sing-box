@@ -131,6 +131,7 @@ type stream struct {
 	// allows more
 	allowance, owed int64
 
+	read     atomic.Int64 // of unread, what was read but not granted yet: up to an eighth of the window
 	step     int64        // received since lastUsed
 	lastUsed atomic.Int64 // when useStep was last full, in Unix nanoseconds
 	above    int64        // of window, the part for growthBudget; under budgetAccess
@@ -294,10 +295,13 @@ func (c *Conn) Consumed(id uint32, n int) {
 // for its next WINDOW_UPDATE. The window must come this close to grpc-go's: it raises its own only
 // while two thirds of it arrive in a round trip, and with less a download stayed slow for good.
 func (c *Conn) credit(id uint32, s *stream) {
-	if read := max(s.reported, s.told) - s.granted; read >= max(leastGrant, s.window/8) {
+	read := max(s.reported, s.told) - s.granted
+	if read >= max(leastGrant, s.window/8) {
 		s.granted += read
 		s.owed += c.update(s, read, time.Now())
+		read = 0
 	}
+	s.read.Store(read)
 	increment := min(s.owed, c.clientWindow+s.told-s.allowance)
 	if increment < min(leastGrant, s.owed) || increment <= 0 {
 		return
@@ -480,7 +484,7 @@ func (s *stream) setAbove(above int64) {
 // isIdle is whether a stream carries next to nothing, and nothing of it waits: one that nobody
 // reads (a paused video) keeps its share, as its window is memory.
 func (s *stream) isIdle(now time.Time) bool {
-	return now.UnixNano()-s.lastUsed.Load() > int64(idleAfter) && s.unread.Load() < useStep
+	return now.UnixNano()-s.lastUsed.Load() > int64(idleAfter) && s.unread.Load()-s.read.Load() < useStep
 }
 
 // used counts what came. A stream that was idle has its share of the budget again, which may then
