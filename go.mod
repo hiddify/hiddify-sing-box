@@ -357,4 +357,7 @@ replace github.com/Psiphon-Labs/psiphon-tunnel-core => github.com/hiddify/psipho
 
 replace github.com/sagernet/sing-openvpn => ./replace/sing-openvpn
 
+// sing-sstp with a custom path and a server without TLS: branch hiddify/path-and-plain-server
+replace github.com/sagernet/sing-sstp => github.com/Hiddify-Official/sing-sstp v0.0.0-20261223115032-c10c1c956fa3
+
 tool github.com/sagernet/sing-ffi/cmd/sing-ffi

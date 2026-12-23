@@ -735,7 +735,8 @@ The fork now follows upstream `testing` at `4047513ce96b` (after beta.1). Upstre
 changed the same code; Hiddify fixes were kept on top. For hiddify-core and the app:
 
 - **SSTP.** New `sstp-client` / `sstp-server` endpoints; tag `with_sstp` is in `TAGS`. hiddify-core
-  needs it in `PROTOCOL_TAGS`. See [SSTP](features/protocols/sstp.en.md).
+  needs it in `PROTOCOL_TAGS`. New `path` on both and `"tls": {"enabled": false}` on the server; an older core
+  refuses a config that has `path`. See [SSTP](features/protocols/sstp.en.md).
 - **TLS fragment is a string.** `tls_fragment` (route action and outbound TLS) is `segment`,
   `disorder` or `record`, not a bool; `tls_record_fragment` is gone. A bool `true` in an old profile
   has to become `"segment"`.

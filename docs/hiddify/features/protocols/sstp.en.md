@@ -1,4 +1,4 @@
-# SSTP client
+# SSTP
 
 [فارسی](sstp.fa.md) · [All Hiddify features](../../index.md)
 
@@ -30,6 +30,54 @@ can still block it.
   `sni` is the host when it is left out; `insecure=1` skips the certificate check.
 - Like the other VPN endpoints, keep top can manage it as a lazy endpoint.
 
+## Custom path and a server without TLS
+
+The path of an SSTP request is fixed in the specification
+(`/sra_{BA195980-CD49-458b-9E23-C84EE0ADCD75}/`), so anyone who asks for it learns that the host is an
+SSTP server. Hiddify adds two options that let the server hide behind an HTTPS proxy (HAProxy, nginx)
+on port 443, together with a website and the other protocols:
+
+- `path` on `sstp-server` and `sstp-client`: replaces the fixed path. It is compared exactly, and the
+  server answers 404 on every other path, the standard one too. Without it nothing changes.
+- `"tls": {"enabled": false}` on `sstp-server`: listens without TLS, for a proxy that has already ended
+  it, so nothing is encrypted twice. It must be the only TLS option: a server whose `tls` is missing, or has
+  other options but no `enabled`, is still refused.
+
+```json
+{
+  "type": "sstp-server",
+  "tag": "sstp",
+  "listen": "127.0.0.1",
+  "listen_port": 5443,
+  "path": "/secret/sstp",
+  "tls": { "enabled": false },
+  "address": "10.88.0.1/24",
+  "users": [{ "username": "user", "password": "password" }]
+}
+```
+
+```json
+{
+  "type": "sstp-client",
+  "tag": "sstp-out",
+  "server": "example.com",
+  "server_port": 443,
+  "path": "/secret/sstp",
+  "username": "user",
+  "password": "password",
+  "tls": { "enabled": true }
+}
+```
+
+- The client always uses TLS. The proxy sends that path to the server and must keep the
+  connection open in both directions.
+- Only this client knows `path`. Windows and other SSTP clients need the standard path; they
+  can use a server without TLS behind a proxy too, when `path` is not set.
+- Without TLS the server does not know which certificate the client saw. The crypto binding is then checked
+  without the certificate hash (the nonce and the MAC over the login keys are still checked),
+  and `eap-tls` and `peap`, which need the certificate, are not available.
+- Never listen without TLS on a public address: with `pap` the password would be readable.
+
 ## When it cannot connect
 
 The user name and password stay in the endpoint (in the profile) and are kept across subscription updates by the app. When the server refuses them (`PPP authentication failed`, which is not retried) or its certificate is not trusted, the endpoint status is failed and its error is the proxy error, so the app can ask the user. An untrusted certificate error ends with `peer-fingerprint AB:CD:...` (SHA-256 of the leaf). The app may offer to trust it by setting `tls.certificate_sha256` to it, which replaces the certificate authority check. Nothing is trusted without the user: an invalid certificate is never accepted by itself.
@@ -37,4 +85,4 @@ The user name and password stay in the endpoint (in the profile) and are kept ac
 ## Limits
 
 - TCP only underneath; there is no UDP transport.
-- The server side (`sstp-server`) is upstream's and is not offered by the app.
+- The server side (`sstp-server`) is upstream's with the two options above, and is not offered by the app.

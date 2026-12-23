@@ -364,3 +364,6 @@ replace github.com/metacubex/utls => github.com/Leadaxe/utls-lx v1.8.8-0.2026101
 replace github.com/sagernet/sing => ../replace/sing
 
 replace github.com/sagernet/sing-openvpn => ../replace/sing-openvpn
+
+// sing-sstp with a custom path and a server without TLS: branch hiddify/path-and-plain-server
+replace github.com/sagernet/sing-sstp => github.com/Hiddify-Official/sing-sstp v0.0.0-20261223115032-c10c1c956fa3

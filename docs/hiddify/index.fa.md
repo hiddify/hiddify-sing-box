@@ -42,7 +42,7 @@
 - [ShadowQUIC](features/protocols/shadowquic.fa.md): پراکسی QUIC که دست‌دادن JLS آن شبیه یک سایت واقعی است و با رمز احراز می‌کند، بدون گواهی؛ خروجی‌ای که لینک‌های `sq://` را می‌خواند، و ورودی‌ای که هر سایت HTTP/3 را تقلید می‌کند.
 - [TrustTunnel](features/protocols/trusttunnel.fa.md): ترافیک پراکسی به شکل جریان‌های HTTP CONNECT روی HTTP/2 یا HTTP/3.
 - [SSH](features/protocols/ssh.fa.md): یک ورودی سرور SSH برای port forwarding، به‌علاوهٔ UDP روی TCP و اتصال پس‌زمینه برای خروجی SSH.
-- [SSTP](features/protocols/sstp.fa.md): endpoint کلاینت SSTP (VPN داخل HTTPS) از بالادستی، با تگ `with_sstp` و لینک `sstp://` در hiddify-core.
+- [SSTP](features/protocols/sstp.fa.md): endpoint کلاینت SSTP (VPN داخل HTTPS) از بالادستی، با تگ `with_sstp` و لینک `sstp://` در hiddify-core؛ `path` دلخواه و سرور بدون TLS برای پشت پروکسی HTTPS.
 - [سایفون](features/protocols/psiphon.fa.md): بدون سرور شخصی از راه شبکهٔ سایفون وصل شوید، کشور خروجی را انتخاب کنید، و از راه لبه‌های CDN که اسکنر در شبکهٔ شما پیدا می‌کند fronting کنید.
 - [DNSTT](features/protocols/dnstt.fa.md): ترافیک را درون پرس‌وجوهای DNS از راه resolverهای عمومی می‌برد و خودش آن‌ها را پیدا می‌کند.
 - [MasterDNS](features/protocols/masterdns.fa.md): تونل MasterDnsVPN از راه resolverهای عمومی، با سربار کم، تکرار بسته‌ها روی چند resolver و آزمایش MTU؛ سرور خودش به مقصد وصل می‌شود.
