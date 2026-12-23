@@ -7,6 +7,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	boxService "github.com/sagernet/sing-box/adapter/service"
 	boxConstant "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/hiddify/dynbuf"   //H
 	"github.com/sagernet/sing-box/hiddify/h2window" //H
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
@@ -71,6 +72,7 @@ func (s *Service) startTimer() error {
 	if s.recorder != nil {
 		carriedState = s.recorder.instanceStarted(s.timerConfig, s.adaptiveTimer.limitThresholds)
 	}
+	hShareLimit(s.timerConfig) //H
 	s.adaptiveTimer.start(carriedState)
 	return nil
 }
@@ -79,6 +81,7 @@ func (s *Service) stopTimer() {
 	state := s.adaptiveTimer.stop()
 	s.pressure.Store(uint32(tun.MemoryPressureNone))
 	h2window.SetMemoryPressure(h2window.PressureNone) //H
+	dynbuf.Shared.SetLimit(0, nil)                    //H
 	if s.recorder != nil {
 		s.recorder.instanceStopped(state)
 	}

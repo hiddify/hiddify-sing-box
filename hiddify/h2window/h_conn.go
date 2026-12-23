@@ -15,10 +15,11 @@ package h2window
 import (
 	"encoding/binary"
 	"net"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/sagernet/sing-box/hiddify/dynbuf"
 )
 
 const (
@@ -26,9 +27,6 @@ const (
 	startWindow = 256 << 10
 	// pressureWindow is what a window shrinks to when the process is short of memory.
 	pressureWindow = 64 << 10
-	// growthBudget is how much all windows of the process together may be above their first size: what
-	// was granted can not be taken back from a stream nobody reads any more.
-	growthBudget = 12 << 20
 	// idleAfter is how long a stream must carry next to nothing for its window to leave the budget.
 	// Two streams that were fast and stay open would hold all of it, and every new one stay slow.
 	idleAfter = 3 * time.Second
@@ -63,9 +61,25 @@ const (
 	settingInitialWindowSize = 0x4
 )
 
-// Enabled says whether NewConn does anything. Only an iOS VPN process has a limit this tight. A
-// variable for the tests.
-var Enabled = runtime.GOOS == "ios"
+// Enabled says whether NewConn does anything: in iOS's VPN process, and on small devices as routers.
+// A variable for the tests.
+var Enabled = dynbuf.SmallDevice()
+
+// pool is the memory the windows share with the other buffers of the process. A variable for the tests.
+var pool = dynbuf.Shared
+
+// growthBudget is how much all windows of the process together may be above their first size: what
+// was granted can not be taken back from a stream nobody reads any more. An eighth of the pool is
+// left to the uploads, whatever downloads run.
+func growthBudget() int64 {
+	return min(pool.Room()*7/8, pool.Room()-(pool.Used()-grown.Load()))
+}
+
+// addGrown counts n bytes more of windows above their first size, less when negative.
+func addGrown(n int64) {
+	grown.Add(n)
+	pool.Add(n)
+}
 
 // Pressure is how short of memory the process is.
 type Pressure uint32
@@ -399,7 +413,11 @@ func (c *Conn) announced(initial int64) {
 func (c *Conn) update(s *stream, increment int64, now time.Time) int64 {
 	s.took(increment)
 	unread := s.unread.Load()
+	pool.Check()
 	pressure := Pressure(memoryPressure.Load())
+	if pool.Tight() {
+		pressure = PressureCritical
+	}
 	least := c.start
 	if pressure == PressureCritical {
 		least = c.least
@@ -407,7 +425,7 @@ func (c *Conn) update(s *stream, increment int64, now time.Time) int64 {
 	excess := s.window - least
 	if pressure == PressureNone && unread < s.window/2 {
 		// all is well with this stream, but idle ones that carry data again may need their share back
-		excess = min(excess, grown.Load()-growthBudget)
+		excess = min(excess, grown.Load()-growthBudget())
 	}
 	switch {
 	case excess > 0:
@@ -448,14 +466,14 @@ func (c *Conn) grow(s *stream, by int64, now time.Time) bool {
 	budgetAccess.Lock()
 	defer budgetAccess.Unlock()
 	need := above - s.above
-	if grown.Load()+need > growthBudget {
+	if grown.Load()+need > growthBudget() {
 		for other := range aboveStart {
 			if other != s && !other.idle.Load() && other.isIdle(now) {
 				other.idle.Store(true)
-				grown.Add(-other.above)
+				addGrown(-other.above)
 			}
 		}
-		if grown.Load()+need > growthBudget {
+		if grown.Load()+need > growthBudget() {
 			return false
 		}
 	}
@@ -467,7 +485,7 @@ func (c *Conn) grow(s *stream, by int64, now time.Time) bool {
 // setAbove needs budgetAccess, as the two below.
 func (s *stream) setAbove(above int64) {
 	if !s.idle.Load() {
-		grown.Add(above - s.above)
+		addGrown(above - s.above)
 	}
 	s.above = above
 	if above > 0 {
@@ -498,7 +516,7 @@ func (s *stream) used(n int64, now time.Time) {
 	if s.idle.Load() {
 		budgetAccess.Lock()
 		if s.idle.Swap(false) {
-			grown.Add(s.above)
+			addGrown(s.above)
 		}
 		budgetAccess.Unlock()
 	}

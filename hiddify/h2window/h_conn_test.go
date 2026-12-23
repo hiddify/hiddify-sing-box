@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sagernet/sing-box/hiddify/dynbuf"
+
 	"github.com/stretchr/testify/require"
 	"golang.org/x/net/http2"
 )
@@ -102,6 +104,25 @@ func managed(c net.Conn) net.Conn { return newConn(c, startWindow, pressureWindo
 
 func requireBudgetFree(t *testing.T) {
 	require.Eventually(t, func() bool { return grown.Load() == 0 }, 5*time.Second, 10*time.Millisecond)
+}
+
+// testBudget is what windows may grow by in the tests, on any machine: seven eighths of a pool of 16 MB.
+const testBudget = int64(14 << 20)
+
+func init() {
+	pool = dynbuf.NewPool(func() (uint64, bool) { return uint64(32<<20 - pool.Used()), true })
+	pool.Check()
+}
+
+// Uploads take from the same memory: the windows leave them their part, and give way when they need more.
+func TestH_BudgetIsSharedWithUploads(t *testing.T) {
+	requireBudgetFree(t)
+	require.Equal(t, testBudget, growthBudget())
+	defer func() { pool.Add(-pool.Used()) }()
+	pool.Add(2 << 20)
+	require.Equal(t, testBudget, growthBudget(), "their eighth")
+	pool.Add(8 << 20)
+	require.EqualValues(t, 6<<20, growthBudget())
 }
 
 // What nobody reads stays with the server.
@@ -218,7 +239,7 @@ func TestH_IdleStreamsGiveUpTheirShare(t *testing.T) {
 	for id := uint32(1); id <= 7; id += 2 {
 		run(id)
 	}
-	require.LessOrEqual(t, grown.Load(), int64(growthBudget))
+	require.LessOrEqual(t, grown.Load(), testBudget)
 	require.Less(t, run(9), int64(2<<20)) // all in use: too little is left
 
 	for id := uint32(1); id <= 7; id += 2 {
@@ -228,7 +249,7 @@ func TestH_IdleStreamsGiveUpTheirShare(t *testing.T) {
 	require.EqualValues(t, 4<<20, run(9))
 	require.False(t, conn.streams[1].idle.Load())
 	require.True(t, conn.streams[3].idle.Load())
-	require.LessOrEqual(t, grown.Load(), int64(growthBudget))
+	require.LessOrEqual(t, grown.Load(), testBudget)
 
 	// they carry data again: their windows count, and all shrink until they fit
 	for range 3 {
@@ -237,7 +258,7 @@ func TestH_IdleStreamsGiveUpTheirShare(t *testing.T) {
 		}
 	}
 	require.False(t, conn.streams[3].idle.Load())
-	require.LessOrEqual(t, grown.Load(), int64(growthBudget))
+	require.LessOrEqual(t, grown.Load(), testBudget)
 	conn.end()
 	require.Zero(t, grown.Load())
 	require.Empty(t, aboveStart)
@@ -246,13 +267,13 @@ func TestH_IdleStreamsGiveUpTheirShare(t *testing.T) {
 // All streams together grow by no more than the budget, and a stream without a share still runs.
 func TestH_GrowthBudget(t *testing.T) {
 	require.Zero(t, grown.Load())
-	grown.Store(growthBudget)
-	defer grown.Add(-growthBudget)
+	addGrown(testBudget)
+	defer addGrown(-testBudget)
 	get, _ := open(t, 5*time.Millisecond, managed)
 	got, err := io.ReadAll(get(4 << 20))
 	require.NoError(t, err)
 	require.Len(t, got, 4<<20)
-	require.EqualValues(t, growthBudget, grown.Load())
+	require.EqualValues(t, testBudget, grown.Load())
 }
 
 // chunked writes in pieces of n bytes: bufio cuts the client's frames where its buffer ends.

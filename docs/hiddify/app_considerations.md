@@ -235,8 +235,13 @@ do about it. Items marked **Required** break or misbehave until they are handled
   killer's limit (40 MB of 50). `oom_reports/` go in the diagnostics zip. In low-memory builds
   (iOS) a busy relayed connection no longer switches to batches of 64 KB buffers, and an idle one
   holds none.
-- **HTTP/2 receive windows on iOS.** They follow what is read and the OOM killer's memory pressure
-  (`hiddify/h2window`), also gRPC's. Nothing to set.
+- **HTTP/2 receive windows on iOS and on devices with up to 512 MB of memory (routers, containers).** They
+  follow what is read and the OOM killer's memory pressure (`hiddify/h2window`), also gRPC's. Nothing to set.
+- **Buffers follow the free memory.** Buffers that use `hiddify/dynbuf` start at 64 KB, double while they hold
+  a connection back, and share half of the memory that is free (64 MB at most). When they pass that, all are
+  halved; with less than 5 MB free all go back to 64 KB. With an `oom-killer` service that has a
+  `memory_limit`, its limit counts and a third of it is always theirs. Without one, the free memory of the
+  system or container does. Nothing to set; a new buffer needs only `dynbuf.Shared.NewSize`.
 - **Stalled connections under memory pressure.** In low-memory builds the OOM killer closes the
   connections whose app takes nothing (a paused video) before it resets the network. The
   `oom-killer` service option `stalled_timeout` (10s) says after how long; negative turns it off.

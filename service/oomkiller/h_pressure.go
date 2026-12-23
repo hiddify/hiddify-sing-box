@@ -1,6 +1,15 @@
 package oomkiller
 
-import "github.com/sagernet/sing-box/hiddify/h2window"
+import (
+	"github.com/sagernet/sing-box/hiddify/dynbuf"
+	"github.com/sagernet/sing-box/hiddify/h2window"
+)
+
+// hShareLimit has the buffers of the process share what is left of its own memory limit. Without
+// one they go by the free memory of the system.
+func hShareLimit(config timerConfig) {
+	dynbuf.Shared.SetLimit(config.memoryLimit, MemoryUsage)
+}
 
 // hSetPressure tells the rest of the process how short of memory it is. A poll may end after the
 // timer was stopped: then it says nothing, or the pressure would stay until the next start.
