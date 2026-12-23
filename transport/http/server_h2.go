@@ -92,6 +92,11 @@ func (h *httpHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 	}
 	tunnelHandler := h.server.tunnels[protocol]
 	if tunnelHandler != nil {
+		if !tunnelServesPath(tunnelHandler, request) { //H
+			h.server.logger.ErrorContext(ctx, "process connection from ", connectionSource, ": unexpected path: ", request.URL.Path) //H
+			writer.WriteHeader(http.StatusNotFound)                                                                                  //H
+			return                                                                                                                   //H
+		} //H
 		tunnelCtx, authErr := h.server.authenticate(ctx, request, "Authorization")
 		if authErr != nil {
 			h.server.logger.ErrorContext(ctx, E.Cause(authErr, "process connection from ", connectionSource))
