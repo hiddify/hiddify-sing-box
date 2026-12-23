@@ -32,6 +32,7 @@ type WARPEndpoint struct {
 	endpoint.Adapter
 	endpoint     adapter.Outbound // H: the inner WireGuard or AWG endpoint, or the MASQUE outbound
 	startHandler func()
+	testNow      func()         // H: asks monitoring for a test (h_test_connected.go)
 	scope        *adapter.Scope // H: the inner endpoint is started as a child of it, so it closes with WARP
 
 	mtx sync.Mutex
@@ -135,6 +136,7 @@ func NewWARPEndpoint(ctx context.Context, router adapter.Router, logger log.Cont
 	// endpoint while it starts (extra security), and a held lock deadlocks or stalls
 	// urltest. IsReady/Dial see nil until connect installs the inner endpoint.
 	warpEndpoint.startHandler = warpEndpoint.start //H: see h_mode.go
+	warpEndpoint.testNow = warpEndpoint.askForTest //H: see h_test_connected.go
 	return warpEndpoint, nil
 }
 
@@ -257,6 +259,7 @@ func (w *WARPEndpoint) Start(stage adapter.StartStage, scope *adapter.Scope) err
 	}
 	w.starting.Store(true) //H: searching from now on, not once the goroutine runs
 	go w.startHandler()
+	go w.testWhenConnected() //H
 	return nil
 }
 
