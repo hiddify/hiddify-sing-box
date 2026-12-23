@@ -206,6 +206,7 @@ func (s *stream) send(data []byte, address M.Socksaddr) error {
 		if !s.requested {
 			s.requested = true
 			close(s.announced)
+			s.carrier.unanswered.CompareAndSwap(0, time.Now().UnixNano())
 		}
 		return nil
 	})

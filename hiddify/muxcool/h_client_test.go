@@ -286,3 +286,51 @@ func TestH_MuxCarrierOutlivesItsFirstContext(t *testing.T) {
 	client.Close()
 	require.Error(t, dialContext.Err())
 }
+
+// After a restart of the server the storage still takes what is written, and nothing answers: new
+// connections must get a carrier of their own, however many keep the old one busy.
+func TestH_MuxSilentServer(t *testing.T) {
+	hSet(t, &answerTimeout, 300*time.Millisecond)
+	client, _, dials := hClient(t)
+	dial := client.dial
+	client.dial = func(ctx context.Context) (net.Conn, error) {
+		if dials.Load() > 0 {
+			return dial(ctx)
+		}
+		dials.Add(1)
+		near, far := net.Pipe()
+		t.Cleanup(func() { far.Close() })
+		go io.Copy(io.Discard, far)
+		return near, nil
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		require.True(t, time.Now().Before(deadline), "every connection still goes to the silent server")
+		conn, err := client.DialContext(t.Context(), hEcho)
+		require.NoError(t, err)
+		defer conn.Close() // stays open: the old carrier never gets idle
+		_, err = conn.Write([]byte("hello"))
+		require.NoError(t, err)
+		_ = conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+		if _, err = io.ReadFull(conn, make([]byte, 5)); err == nil {
+			break
+		}
+	}
+	require.EqualValues(t, 2, dials.Load())
+}
+
+// Quiet connections are no sign of a dead server.
+func TestH_MuxQuietIsNotSilent(t *testing.T) {
+	hSet(t, &answerTimeout, 100*time.Millisecond)
+	client, _, dials := hClient(t)
+	conn, err := client.DialContext(t.Context(), hEcho)
+	require.NoError(t, err)
+	defer conn.Close()
+	require.NoError(t, hRoundTrip(conn, 100))
+	time.Sleep(300 * time.Millisecond)
+	second, err := client.DialContext(t.Context(), hEcho)
+	require.NoError(t, err)
+	defer second.Close()
+	require.NoError(t, hRoundTrip(second, 100))
+	require.EqualValues(t, 1, dials.Load())
+}

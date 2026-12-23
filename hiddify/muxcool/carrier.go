@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	vmess "github.com/sagernet/sing-vmess"
@@ -25,6 +26,9 @@ type carrier struct {
 	err     error // why it closed
 	timer   *time.Timer
 	onClose func()
+
+	// when a connection was asked for with nothing read since, in Unix nanoseconds; 0: none
+	unanswered atomic.Int64
 }
 
 func newCarrier(conn net.Conn) *carrier {
@@ -45,11 +49,18 @@ func (c *carrier) start(onClose func()) {
 	}()
 }
 
-// open returns nil when the carrier is closed or full.
+// silent reports whether the server left a connection unanswered for answerTimeout. A storage keeps
+// taking what is written to it after the server that read it is gone, so no write ever fails.
+func (c *carrier) silent() bool {
+	since := c.unanswered.Load()
+	return since != 0 && time.Since(time.Unix(0, since)) > answerTimeout
+}
+
+// open returns nil when the carrier is closed or full, or its server is silent.
 func (c *carrier) open(destination M.Socksaddr, packet bool) *stream {
 	c.access.Lock()
 	defer c.access.Unlock()
-	if c.err != nil || len(c.streams) >= maxStreams || c.lastID == maxIDs {
+	if c.err != nil || len(c.streams) >= maxStreams || c.lastID == maxIDs || c.silent() {
 		return nil
 	}
 	c.lastID++ // from 1: 0 is XUDP's
@@ -158,6 +169,7 @@ func (c *carrier) readFrame(reader *bufio.Reader) error {
 	if _, err := io.ReadFull(reader, header[:]); err != nil {
 		return err
 	}
+	c.unanswered.Store(0)
 	metaLen := int(binary.BigEndian.Uint16(header[:]))
 	id, status, option := binary.BigEndian.Uint16(header[2:]), header[4], header[5]
 	if metaLen < 4 || metaLen > 512 {

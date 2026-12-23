@@ -70,6 +70,54 @@ func TestH_XDriveLocalRoundTrip(t *testing.T) {
 	}
 }
 
+// The storage outlives the server: after a restart of it the client's session is still written to,
+// and nobody reads it. While connections kept coming the client never dialed another.
+func TestH_XDriveServerRestart(t *testing.T) {
+	echo := startEchoServer(t)
+	folder := xdriveFolder(t)
+	start := func(config string) *box.Box {
+		config = strings.ReplaceAll(config, "TRANSPORT", `{"type": "xdrive", "service": "local", "remote_folder": "`+folder+`", "poll_interval_ms": 20, "flush_interval_ms": 5}`)
+		ctx := include.Context(context.Background())
+		options, err := json.UnmarshalExtendedContext[option.Options](ctx, []byte(config))
+		require.NoError(t, err)
+		instance, err := box.New(box.Options{Context: ctx, Options: options})
+		require.NoError(t, err)
+		t.Cleanup(func() { instance.Close() })
+		require.NoError(t, instance.Start())
+		return instance
+	}
+	const server = `{"log": {"level": "warn"}, "inbounds": [{"type": "vless", "tag": "in", "listen": "127.0.0.1", "listen_port": 0,
+		"users": [{"uuid": "b831381d-6324-4d53-ad4f-8cda48b30811"}], "transport": TRANSPORT}], "outbounds": [{"type": "direct"}]}`
+	first := start(server)
+	client := start(`{"log": {"level": "warn"}, "outbounds": [{"type": "vless", "tag": "xdrive", "server": "127.0.0.1", "server_port": 1,
+		"uuid": "b831381d-6324-4d53-ad4f-8cda48b30811", "transport": TRANSPORT}]}`)
+	outbound, loaded := client.Outbound().Outbound("xdrive")
+	require.True(t, loaded)
+	try := func(wait time.Duration) error {
+		ctx, cancel := context.WithTimeout(context.Background(), wait)
+		defer cancel()
+		conn, err := outbound.DialContext(ctx, N.NetworkTCP, M.SocksaddrFromNet(echo.Addr()))
+		if err != nil {
+			return err
+		}
+		t.Cleanup(func() { conn.Close() }) // stays: the session does not get idle
+		if _, err = conn.Write([]byte("hello")); err != nil {
+			return err
+		}
+		conn.SetReadDeadline(time.Now().Add(wait))
+		_, err = io.ReadFull(conn, make([]byte, 5))
+		return err
+	}
+	require.NoError(t, try(20*time.Second))
+	require.NoError(t, first.Close())
+	start(server)
+	began := time.Now()
+	for try(2*time.Second) != nil {
+		require.Less(t, time.Since(began), time.Minute)
+	}
+	t.Logf("back after %s", time.Since(began).Round(time.Second))
+}
+
 // xdriveFolder is a storage folder for one test. Closing the boxes only cancels the xdrive
 // sessions: their storage goroutines (the watermark acknowledgement among them) still put a file or
 // two in the folder for a moment, so t.TempDir's one removal could find it not empty and fail the

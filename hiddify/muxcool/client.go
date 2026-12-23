@@ -31,6 +31,11 @@ const (
 var (
 	idleTimeout  = 16 * time.Second // as Xray's client
 	stallTimeout = 10 * time.Second
+	// A server answers a new TCP connection with data or its end, also when the destination does
+	// not answer: it gives up on that after 5 s. The rest is for a storage that takes seconds each
+	// way. Were it only UDP that nobody answers, one more carrier is dialed, and the old one ends
+	// once it is idle.
+	answerTimeout = 15 * time.Second
 	// queueLimit is what one connection may hold for a slow reader: Xray's 512 KB, less where the
 	// whole core has 50 MB.
 	queueLimit = func() int {
