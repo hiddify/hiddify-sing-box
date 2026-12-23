@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
-	"github.com/sagernet/sing-box/hiddify/h2window" //H
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-tun"
@@ -241,8 +240,7 @@ func (t *adaptiveTimer) poll() {
 	}
 	state := t.state
 	t.access.Unlock()
-	t.pressure.Store(uint32(state.memoryPressure()))
-	h2window.SetMemoryPressure(state != pressureStateNormal) //H
+	t.hSetPressure(state) //H
 	var connections int
 	if t.connections != nil {
 		connections = t.connections.Count()
@@ -367,8 +365,7 @@ func (t *adaptiveTimer) releaseMemory() {
 	if t.cacheFile != nil {
 		t.cacheFile.Flush()
 	}
-	t.pressure.Store(uint32(tun.MemoryPressureCritical))
-	h2window.SetMemoryPressure(true) //H
+	t.hSetPressure(pressureStateTriggered) //H
 	badCleanup()
 	runtimeDebug.FreeOSMemory()
 	t.access.Lock()

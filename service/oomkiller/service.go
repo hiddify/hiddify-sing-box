@@ -78,7 +78,7 @@ func (s *Service) startTimer() error {
 func (s *Service) stopTimer() {
 	state := s.adaptiveTimer.stop()
 	s.pressure.Store(uint32(tun.MemoryPressureNone))
-	h2window.SetMemoryPressure(false) //H
+	h2window.SetMemoryPressure(h2window.PressureNone) //H
 	if s.recorder != nil {
 		s.recorder.instanceStopped(state)
 	}

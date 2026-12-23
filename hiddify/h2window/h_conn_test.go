@@ -160,8 +160,8 @@ func TestH_WindowShrinksForSlowReader(t *testing.T) {
 
 // Short of memory, no window grows, and the ones there are shrink; the data still comes whole.
 func TestH_MemoryPressure(t *testing.T) {
-	SetMemoryPressure(true)
-	defer SetMemoryPressure(false)
+	SetMemoryPressure(PressureCritical)
+	defer SetMemoryPressure(PressureNone)
 	var conn *Conn
 	get, _ := open(t, 5*time.Millisecond, func(c net.Conn) net.Conn { conn = newConn(c, startWindow, pressureWindow); return conn })
 	const size = 4 << 20
@@ -175,6 +175,21 @@ func TestH_MemoryPressure(t *testing.T) {
 	rest, err := io.ReadAll(body)
 	require.NoError(t, err)
 	require.True(t, bytes.Equal(pattern(size), append(first, rest...)))
+}
+
+// Before the reset is near, windows only go back to their first size: 64 KB are 5 Mbit/s at 100 ms.
+func TestH_MemoryWarning(t *testing.T) {
+	SetMemoryPressure(PressureWarning)
+	defer SetMemoryPressure(PressureNone)
+	var conn *Conn
+	get, _ := open(t, 5*time.Millisecond, func(c net.Conn) net.Conn { conn = newConn(c, startWindow, pressureWindow); return conn })
+	body := get(4 << 20)
+	defer body.Close()
+	_, err := io.CopyN(io.Discard, body, 2<<20)
+	require.NoError(t, err)
+	conn.access.Lock()
+	defer conn.access.Unlock()
+	require.EqualValues(t, startWindow, conn.streams[1].window)
 }
 
 // All streams together grow by no more than the budget, and a stream without a share still runs.

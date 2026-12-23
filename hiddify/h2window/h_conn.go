@@ -62,13 +62,22 @@ const (
 // variable for the tests.
 var Enabled = runtime.GOOS == "ios"
 
-var (
-	underPressure atomic.Bool
-	grown         atomic.Int64 // what the windows of the process are above their first size, of growthBudget
+// Pressure is how short of memory the process is.
+type Pressure uint32
+
+const (
+	PressureNone     Pressure = iota
+	PressureWarning           // windows grow no more, and shrink to startWindow
+	PressureCritical          // they shrink to pressureWindow
 )
 
-// SetMemoryPressure tells whether the process is short of memory. The OOM killer calls it.
-func SetMemoryPressure(pressure bool) { underPressure.Store(pressure) }
+var (
+	memoryPressure atomic.Uint32
+	grown          atomic.Int64 // what the windows of the process are above their first size, of growthBudget
+)
+
+// SetMemoryPressure tells how short of memory the process is. The OOM killer calls it.
+func SetMemoryPressure(pressure Pressure) { memoryPressure.Store(uint32(pressure)) }
 
 // Conn is a client's connection to an HTTP/2 server. It announces a smaller initial window than the
 // client does, and changes the increments of the client's WINDOW_UPDATE frames, one of which
@@ -368,19 +377,19 @@ func (c *Conn) announced(initial int64) {
 func (c *Conn) update(s *stream, increment int64, now time.Time) int64 {
 	s.unread = max(0, s.unread-increment)
 	least := c.start
-	pressure := underPressure.Load()
-	if pressure {
+	pressure := Pressure(memoryPressure.Load())
+	if pressure == PressureCritical {
 		least = c.least
 	}
 	switch {
-	case s.window > least && (pressure || s.unread >= s.window/2):
+	case s.window > least && (pressure != PressureNone || s.unread >= s.window/2):
 		// an increment of 0 is an error in HTTP/2
 		by := min(increment-1, s.window-least)
 		if by > 0 {
 			c.setWindow(s, s.window-by)
 			return increment - by
 		}
-	case !pressure && s.unread <= s.window/4:
+	case pressure == PressureNone && s.unread <= s.window/4:
 		// Half a window in two round trips: the window may be what holds the stream back. It
 		// stops growing at four times what the speed needs, so a round trip that gets longer
 		// under load does not hold it back either.

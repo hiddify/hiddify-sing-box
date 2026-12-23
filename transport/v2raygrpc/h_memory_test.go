@@ -58,8 +58,8 @@ func hOpen(t *testing.T, source *hSource) func() net.Conn {
 // Whatever the size of the messages, the smallest window never stops a stream for good, also
 // with no window allowed to grow.
 func TestH_GRPCStreamsDoNotStop(t *testing.T) {
-	h2window.SetMemoryPressure(true)
-	defer h2window.SetMemoryPressure(false)
+	h2window.SetMemoryPressure(h2window.PressureCritical)
+	defer h2window.SetMemoryPressure(h2window.PressureNone)
 	for _, message := range []int{100, 8 << 10, 72 << 10, hMaxMessage - 16} {
 		const total = 24 << 20
 		conn := hOpen(t, &hSource{message: message, total: total})()
