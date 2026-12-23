@@ -259,7 +259,7 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 					url.String(),
 					sessionId,
 					seqStr,
-					&buf.MultiBufferContainer{MultiBuffer: chunk},
+					hNewUploadBody(chunk), //H
 					int64(chunk.Len()),
 				)
 				wroteRequest.Close()
