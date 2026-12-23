@@ -411,7 +411,7 @@ Ranges take a number (`5`), a string (`"5-10"`) or an object (`{"from": 5, "to":
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `enabled` | bool | `false` | Scan for an endpoint that answers, and fail over. |
-| `ports` | list of numbers | profile's ports, or a built-in list of WARP ports | Ports to try on random addresses. |
+| `ports` | list of numbers | profile's ports, or a built-in list of WARP ports | The only ports tried, on random addresses and on endpoints that worked before. |
 | `cidrs` | list of prefixes | Cloudflare's WARP ranges | Ranges to pick random addresses from. |
 | `max_rtt` | duration | `1s` | Slowest handshake accepted. |
 | `timeout` | duration | `2s` | How long one probe waits for an answer. |

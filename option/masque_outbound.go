@@ -110,15 +110,15 @@ type MASQUEConnectOptions struct {
 	// DataCheck checks, after CONNECT-IP succeeds, that packets flow through the tunnel.
 	DataCheck *MASQUEDataCheckOptions `json:"data_check,omitempty"`
 	// HandshakeDetour is the tag of an outbound that carries UDP: each HTTP/3 connection makes its
-	// QUIC handshake and CONNECT-IP through it, then moves to the tunnel's own dialer by QUIC
-	// connection migration, so Cloudflare places the session (and its exit) where the detour
+	// QUIC handshake and CONNECT-IP through it, then moves to a socket of the tunnel's own dialer
+	// as the same connection, so Cloudflare places the session (and its exit) where the detour
 	// is while the traffic goes direct. Empty is off. Not with vhttp h2; with auto, only the
 	// HTTP/3 leg moves.
 	HandshakeDetour string `json:"handshake_detour,omitempty"`
 	// HandshakeDetourTimeout is the most the QUIC handshake and CONNECT-IP through the detour
 	// take; 10s when 0.
 	HandshakeDetourTimeout badoption.Duration `json:"handshake_detour_timeout,omitempty"`
-	// HandoffTimeout is the most the move to the tunnel's dialer takes, from the first new path
+	// HandoffTimeout is the most the move to the tunnel's dialer takes, from the first new socket
 	// to an answer through it; 10s when 0.
 	HandoffTimeout badoption.Duration `json:"handoff_timeout,omitempty"`
 	// HandoffTry is how long a new socket has to answer before another one is tried; 1.6s when 0.

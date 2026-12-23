@@ -22,7 +22,8 @@ import (
 // port, and the protocol carries no domain names.
 
 // errQUIC refuses UDP to port 443. QUIC over udpgw rides the tunnel's TCP connection and is
-// slower than the TCP the browser falls back to, through the same tunnel.
+// slower than the TCP the browser falls back to, through the same tunnel. The QUIC connection of a
+// tunnel (adapter.IsTunnelQUIC) has no such fallback and is carried.
 var errQUIC = E.New("QUIC (UDP port 443) is not carried by psiphon: the browser falls back to TCP")
 
 // flowIdleTimeout closes a flow of a packet connection that sent and received nothing for that
@@ -52,7 +53,7 @@ func (h *Outbound) resolveUDP(ctx context.Context, destination M.Socksaddr) (net
 }
 
 func (h *Outbound) dialUDP(ctx context.Context, destination M.Socksaddr) (net.Conn, error) {
-	if isQUIC(destination) {
+	if isQUIC(destination) && !adapter.IsTunnelQUIC(ctx) {
 		return nil, errQUIC
 	}
 	address, err := h.resolveUDP(ctx, destination)
@@ -66,7 +67,7 @@ func (h *Outbound) dialUDP(ctx context.Context, destination M.Socksaddr) (net.Co
 // ListenPacketWithDestination answers the address a domain resolved to, so that the router maps
 // the replies back to the domain.
 func (h *Outbound) ListenPacketWithDestination(ctx context.Context, destination M.Socksaddr) (net.PacketConn, netip.Addr, error) {
-	if isQUIC(destination) {
+	if isQUIC(destination) && !adapter.IsTunnelQUIC(ctx) {
 		return nil, netip.Addr{}, errQUIC
 	}
 	address, err := h.resolveUDP(ctx, destination)
@@ -74,17 +75,18 @@ func (h *Outbound) ListenPacketWithDestination(ctx context.Context, destination 
 		return nil, netip.Addr{}, err
 	}
 	h.logger.InfoContext(ctx, "outbound packet connection to ", destination)
-	return newUDPGWPacketConn(h.logger, h.psiphon.DialUDP), address, nil
+	return newUDPGWPacketConn(h.logger, h.psiphon.DialUDP, adapter.IsTunnelQUIC(ctx)), address, nil
 }
 
 // udpgwPacketConn is an unconnected packet connection over udpgw: it opens a flow for each
 // destination it writes to and keeps it until the flow is idle or the connection closes.
 type udpgwPacketConn struct {
-	logger   logger.Logger
-	dial     func(address string) (net.Conn, error)
-	incoming chan udpgwPacket
-	deadline pipe.Deadline
-	done     chan struct{}
+	logger    logger.Logger
+	dial      func(address string) (net.Conn, error)
+	carryQUIC bool // datagrams to port 443 are a tunnel's, not a browser's: see errQUIC
+	incoming  chan udpgwPacket
+	deadline  pipe.Deadline
+	done      chan struct{}
 
 	access    sync.Mutex
 	flows     map[netip.AddrPort]*udpgwFlowConn
@@ -107,14 +109,15 @@ type udpgwFlowConn struct {
 
 func (f *udpgwFlowConn) touch() { f.lastActive.Store(time.Now().UnixNano()) }
 
-func newUDPGWPacketConn(logger logger.Logger, dial func(address string) (net.Conn, error)) *udpgwPacketConn {
+func newUDPGWPacketConn(logger logger.Logger, dial func(address string) (net.Conn, error), carryQUIC bool) *udpgwPacketConn {
 	return &udpgwPacketConn{
-		logger:   logger,
-		dial:     dial,
-		incoming: make(chan udpgwPacket, 64),
-		deadline: pipe.MakeDeadline(),
-		done:     make(chan struct{}),
-		flows:    make(map[netip.AddrPort]*udpgwFlowConn),
+		logger:    logger,
+		dial:      dial,
+		carryQUIC: carryQUIC,
+		incoming:  make(chan udpgwPacket, 64),
+		deadline:  pipe.MakeDeadline(),
+		done:      make(chan struct{}),
+		flows:     make(map[netip.AddrPort]*udpgwFlowConn),
 	}
 }
 
@@ -136,7 +139,7 @@ func (c *udpgwPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 		c.logger.Debug("psiphon: dropped UDP packet to non-IP destination ", destination)
 		return len(p), nil
 	}
-	if isQUIC(destination) {
+	if isQUIC(destination) && !c.carryQUIC {
 		c.logger.Debug("psiphon: dropped QUIC packet to ", destination)
 		return len(p), nil
 	}

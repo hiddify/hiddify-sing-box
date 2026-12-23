@@ -14,6 +14,7 @@ import (
 	connectip "github.com/Diniboy1123/connect-ip-go"
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/quic-go/http3"
+	"github.com/sagernet/sing-box/adapter"
 	qtls "github.com/sagernet/sing-quic"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
@@ -24,18 +25,19 @@ import (
 // The handoff (Aether 20460e2, --handshake-via): Cloudflare tags a WARP session with the place
 // its handshake came from, and the tag stays for the life of the QUIC connection. So the QUIC
 // handshake and CONNECT-IP of an HTTP/3 connection go through a detour abroad (an outbound that
-// carries UDP), and once CONNECT-IP is up the same connection moves, by QUIC connection
-// migration, to a socket of the tunnel's own dialer: the traffic goes direct at full speed while
+// carries UDP), and once CONNECT-IP is up the same connection moves, by a change of its UDP
+// socket, to one of the tunnel's own dialer: the traffic goes direct at full speed while
 // the exit stays where the detour is. As Aether's:
 //
 //  1. the handshake and CONNECT-IP through the detour have HandshakeTimeout;
 //  2. a DNS query goes through the tunnel and the move waits up to Settle for its answer, and
 //     goes on without one;
-//  3. a socket of the dialer (after the opener) is probed as a new path (PATH_CHALLENGE); a socket
-//     that gets no answer in Try is dropped for another one, until Timeout;
-//  4. once a path answers, the connection switches to it and stops using the detour, and DNS
-//     queries, every other one padded to about a full datagram, go through the tunnel until one
-//     is answered, within the same Timeout.
+//  3. the connection's packets, DNS queries among them, go out through a socket of the dialer
+//     (after the opener) instead of the detour, as if a NAT had changed the client's address (see
+//     movingConn); a socket that gets no answer in Try is dropped for another one, until Timeout;
+//  4. once the server answers a socket, the detour is closed, and DNS queries, every other one
+//     padded to about a full datagram, go through the tunnel until one is answered, within the
+//     same Timeout.
 //
 // A handoff that does not get there fails the connect, which is made again (through the detour)
 // after the reconnect backoff; the tunnel never stays on the detour. Over HTTP/2 nothing moves:
@@ -53,7 +55,7 @@ const (
 const handoffResend = 450 * time.Millisecond
 
 // The padded query of the move is from handoffPadMin to handoffPadMax bytes long, Aether's
-// jittered_pad_target: about a full datagram, which the new path has to carry.
+// jittered_pad_target: about a full datagram, which this line has to carry.
 const (
 	handoffPadMin = 1060
 	handoffPadMax = 1150
@@ -67,7 +69,7 @@ type HandoffOptions struct {
 	DetourName string
 	// HandshakeTimeout is the most the QUIC handshake and CONNECT-IP through the detour take.
 	HandshakeTimeout time.Duration
-	// Timeout is the most the move to the dialer takes, from the first new path to the answer
+	// Timeout is the most the move to the dialer takes, from the first new socket to the answer
 	// that proves it.
 	Timeout time.Duration
 	// Try is how long a new socket has to answer before another one is tried.
@@ -116,8 +118,8 @@ func (d *handoffDial) quicConn() *quic.Conn {
 }
 
 // dialQUIC is qtls.Dial, except in a handoff connect: there the connection gets a transport of
-// its own that is not single-use, so its connection IDs are not empty (quic-go routes the
-// packets of a second path by them) and it can add a path.
+// its own that is not single-use, so its connection IDs are not empty: a server may check the
+// address the connection moves to with one it was given.
 func dialQUIC(ctx context.Context, conn net.Conn, tlsConfig aTLS.Config, quicConfig *quic.Config, codec quic.PacketCodec) (*quic.Conn, error) {
 	state, _ := ctx.Value(handoffDialKey{}).(*handoffDial)
 	if state == nil {
@@ -187,7 +189,7 @@ func (e *Tunnel) connectHandoff(ctx context.Context, tlsConfig aTLS.Config, quic
 	if rsp.StatusCode != http.StatusOK || state.conn == nil { // the caller reports the status
 		return moved, tr, ipConn, rsp, nil
 	}
-	if err = e.handOff(ctx, options, state.conn, ipConn, moved, detourDialer.conn, endpoint); err != nil {
+	if err = e.handOff(ctx, options, state.conn, ipConn, detourDialer.conn, endpoint); err != nil {
 		return moved, tr, ipConn, rsp, E.Cause(err, "MASQUE handoff")
 	}
 	return moved, tr, ipConn, rsp, nil
@@ -204,7 +206,7 @@ func packetConnOrNil(conn *handoffConn) net.PacketConn {
 // handOff moves conn, which runs over detour, to a socket of the tunnel's dialer (see the
 // comment at the top). On success the move's reader has stopped, so the tunnel reads ipConn
 // alone; on an error the caller closes everything.
-func (e *Tunnel) handOff(ctx context.Context, options HandoffOptions, conn *quic.Conn, ipConn *connectip.Conn, moved *handoffConn, detour *detachableConn, endpoint net.Addr) error {
+func (e *Tunnel) handOff(ctx context.Context, options HandoffOptions, conn *quic.Conn, ipConn *connectip.Conn, moving *movingConn, endpoint net.Addr) error {
 	source, resolvers, err := dataCheckRoute(e.options.Address, e.options.DataCheck.Resolvers)
 	if err != nil {
 		return err
@@ -217,7 +219,7 @@ func (e *Tunnel) handOff(ctx context.Context, options HandoffOptions, conn *quic
 	}
 	port := 49152 + binary.BigEndian.Uint16(random[4:])%16384
 	settled, verified := make(chan struct{}, 1), make(chan struct{})
-	go func() { // the move's reader: it stops at the answer that proves the new path
+	go func() { // the move's reader: it stops at the answer that proves this line
 		buffer := make([]byte, max(int(e.options.MTU), DefaultMTU))
 		for {
 			n, err := ipConn.ReadPacket(buffer, true)
@@ -257,22 +259,34 @@ func (e *Tunnel) handOff(ctx context.Context, options HandoffOptions, conn *quic
 		timer.Stop()
 	}
 
+	padSize := handoffPadMin + randomBelow(handoffPadMax-handoffPadMin+1)
+	padded := buildPaddedDNSProbe(source, resolvers[0], port, moveID, padSize)
+	small := buildDNSProbe(source, resolvers[0], port, moveID)
+	// a query that proves nothing: its answer may still come through the detour
+	paddedTry := buildPaddedDNSProbe(source, resolvers[0], port, settleID, padSize)
+	smallTry := buildDNSProbe(source, resolvers[0], port, settleID)
+	send := func(probe []byte) {
+		_, _ = ipConn.WritePacket(append([]byte(nil), probe...)) // a copy: it lowers the TTL in place
+	}
+
 	deadline := time.Now().Add(options.Timeout)
 	moveCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
-	local, err := e.movePath(moveCtx, options, conn, moved, endpoint)
+	local, err := e.movePath(moveCtx, options, conn, moving, endpoint, func(attempt int) {
+		if attempt%2 == 0 {
+			send(paddedTry)
+		} else {
+			send(smallTry)
+		}
+	})
 	if err != nil {
 		if moveCtx.Err() == context.DeadlineExceeded && ctx.Err() == nil {
 			return E.New("no path to ", endpoint, " from this line answered in ", options.Timeout, ": UDP may be blocked here, or ", options.DetourName, " reaches another Cloudflare server than this line does")
 		}
 		return err
 	}
-	if detour != nil {
-		detour.detach() // the connection sends nothing more there
-	}
 
-	padded := buildPaddedDNSProbe(source, resolvers[0], port, moveID, handoffPadMin+randomBelow(handoffPadMax-handoffPadMin+1))
-	small := buildDNSProbe(source, resolvers[0], port, moveID)
+	// the detour is closed: an answer to these came over this line
 	ticker := time.NewTicker(handoffResend)
 	defer ticker.Stop()
 	for attempt := 0; ; attempt++ {
@@ -280,7 +294,7 @@ func (e *Tunnel) handOff(ctx context.Context, options HandoffOptions, conn *quic
 		if attempt%2 == 1 {
 			probe = padded
 		}
-		_, _ = ipConn.WritePacket(append([]byte(nil), probe...)) // a copy: it lowers the TTL in place
+		send(probe)
 		select {
 		case <-verified:
 			e.logger.InfoContext(ctx, "MASQUE: handshake through ", options.DetourName, ", moved to this line, ", local, " -> ", endpoint)
@@ -297,47 +311,46 @@ func (e *Tunnel) handOff(ctx context.Context, options HandoffOptions, conn *quic
 	}
 }
 
-// movePath opens sockets of the tunnel's dialer, one after another, until one answers as a new
-// path of conn in options.Try, and switches conn to it, and returns the socket's address. Every
-// path it opened is closed with moved: quic-go has no way to take a transport off a connection,
-// and closing one closes the connection, so the socket of a path that did not answer is closed
-// and its transport parked until then (see detachableConn).
-func (e *Tunnel) movePath(ctx context.Context, options HandoffOptions, conn *quic.Conn, moved *handoffConn, endpoint net.Addr) (net.Addr, error) {
+// movePath opens sockets of the tunnel's dialer, one after another, and sends the connection's
+// packets through each (see movingConn), until the server answers one in options.Try; that one
+// carries the connection from then on, and the detour is closed. query is a packet for the tunnel
+// that gives the connection something to send: sent at once, and again every handoffResend.
+func (e *Tunnel) movePath(ctx context.Context, options HandoffOptions, conn *quic.Conn, moving *movingConn, endpoint net.Addr, query func(attempt int)) (net.Addr, error) {
+	attempt := 0
 	for {
 		rawConn, err := e.legDialer(false).ListenPacket(ctx, M.SocksaddrFromNet(endpoint)) // the opener goes first
 		if err != nil {
 			return nil, E.Cause(err, "open a socket on this line")
 		}
-		packetConn := newDetachableConn(WholePacketConn(rawConn))
-		transport := &quic.Transport{Conn: packetConn}
-		moved.add(&handoffPath{packetConn: packetConn, transport: transport})
-		path, err := conn.AddPath(transport)
-		if err != nil { // the server disabled migration, or the connection is gone
-			packetConn.detach()
+		socket, err := moving.try(WholePacketConn(rawConn))
+		if err != nil {
 			return nil, E.Cause(err, "move the connection")
 		}
 		tryCtx, cancel := context.WithTimeout(ctx, options.Try)
-		err = path.Probe(tryCtx)
-		cancel()
-		if err == nil {
-			if err = path.Switch(); err != nil {
-				_ = path.Close()
-				packetConn.detach()
-				return nil, E.Cause(err, "switch to the new path")
+		ticker := time.NewTicker(handoffResend)
+		for tryCtx.Err() == nil {
+			query(attempt)
+			attempt++
+			select {
+			case <-socket.answered:
+				ticker.Stop()
+				cancel()
+				moving.adopt()
+				return socket.LocalAddr(), nil
+			case <-ticker.C:
+			case <-tryCtx.Done():
+			case <-conn.Context().Done():
+				ticker.Stop()
+				cancel()
+				return nil, E.New("the QUIC connection closed while moving to this line: ", context.Cause(conn.Context()))
 			}
-			return packetConn.LocalAddr(), nil
 		}
-		_ = path.Close()
-		packetConn.detach()
+		ticker.Stop()
+		cancel()
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		select {
-		case <-conn.Context().Done():
-			return nil, E.New("the QUIC connection closed while moving to this line: ", context.Cause(conn.Context()))
-		default:
-		}
-		e.logger.DebugContext(ctx, "MASQUE handoff: nothing came back to ", packetConn.LocalAddr(), " in ", options.Try, ", moving from another socket")
+		e.logger.DebugContext(ctx, "MASQUE handoff: nothing came back to ", socket.LocalAddr(), " in ", options.Try, ", moving from another socket")
 	}
 }
 
@@ -348,19 +361,6 @@ func randomBelow(n int) int {
 		return 0
 	}
 	return int(value.Int64())
-}
-
-// handoffPath is a new path: its socket and its transport.
-type handoffPath struct {
-	packetConn net.PacketConn
-	transport  *quic.Transport
-}
-
-// Close closes the socket first: the transport's reader then ends at once.
-func (p *handoffPath) Close() error {
-	err := p.packetConn.Close()
-	_ = p.transport.Close()
-	return err
 }
 
 // handoffConn is the packet connection of a handed-off connection: the detour's, which the
@@ -402,94 +402,23 @@ func (c *handoffConn) Upstream() any {
 // can let go of it once the connection moved.
 type handoffDetourDialer struct {
 	N.Dialer
-	conn *detachableConn
+	conn *movingConn
 }
 
 func (d *handoffDetourDialer) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
 	// the detour does not see this handoff: a MASQUE tunnel as the detour would otherwise dial its
 	// own QUIC connection into this handoff's state
 	ctx = context.WithValue(ctx, handoffDialKey{}, (*handoffDial)(nil))
+	// a detour that refuses browsers' QUIC (Psiphon) has to carry this handshake, port 443 included
+	ctx = adapter.ContextWithTunnelQUIC(ctx)
 	conn, err := d.Dialer.ListenPacket(ctx, destination)
 	if err != nil {
 		return nil, err
 	}
-	d.conn = newDetachableConn(conn)
+	d.conn = newMovingConn(conn)
 	return d.conn, nil
 }
 
 func (d *handoffDetourDialer) Upstream() any {
 	return d.Dialer
-}
-
-// detachableConn is the packet connection of a path the QUIC connection no longer uses: the
-// detour once the connection moved, or a socket that did not answer. Once detached, the
-// connection under it is closed, writes are dropped, and reads wait for Close: quic-go keeps the
-// transport of every path a connection had, and the reader of a transport closes the connection
-// on a read error.
-type detachableConn struct {
-	net.PacketConn
-	detached   chan struct{}
-	detachOnce sync.Once
-	closed     chan struct{}
-	closeOnce  sync.Once
-}
-
-func (c *detachableConn) detach() {
-	c.detachOnce.Do(func() {
-		close(c.detached)
-		_ = c.PacketConn.Close()
-	})
-}
-
-func (c *detachableConn) isDetached() bool {
-	select {
-	case <-c.detached:
-		return true
-	default:
-		return false
-	}
-}
-
-func (c *detachableConn) ReadFrom(p []byte) (int, net.Addr, error) {
-	if !c.isDetached() {
-		n, addr, err := c.PacketConn.ReadFrom(p)
-		if err == nil || !c.isDetached() {
-			return n, addr, err
-		}
-	}
-	<-c.closed
-	return 0, nil, net.ErrClosed
-}
-
-func (c *detachableConn) WriteTo(p []byte, addr net.Addr) (int, error) {
-	if c.isDetached() {
-		return len(p), nil
-	}
-	return c.PacketConn.WriteTo(p, addr)
-}
-
-func (c *detachableConn) SetReadDeadline(t time.Time) error {
-	if c.isDetached() {
-		return nil
-	}
-	return c.PacketConn.SetReadDeadline(t)
-}
-
-func (c *detachableConn) SetDeadline(t time.Time) error {
-	if c.isDetached() {
-		return nil
-	}
-	return c.PacketConn.SetDeadline(t)
-}
-
-func (c *detachableConn) Close() error {
-	c.closeOnce.Do(func() { close(c.closed) })
-	if c.isDetached() {
-		return nil
-	}
-	return c.PacketConn.Close()
-}
-
-func newDetachableConn(conn net.PacketConn) *detachableConn {
-	return &detachableConn{PacketConn: conn, detached: make(chan struct{}), closed: make(chan struct{})}
 }

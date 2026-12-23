@@ -102,18 +102,20 @@ func portRank(order option.WARPScanPortOrder, ports []uint16) func(port uint16) 
 	}
 }
 
-// exclusion is what a scan never tries: whole addresses, and addresses on one port.
+// exclusion is what a scan never tries: whole addresses, addresses on one port, and with ports set
+// every other port, saved endpoints included: a port of the config is a choice, not a hint.
 type exclusion struct {
 	addresses map[netip.Addr]bool
 	addrPorts map[netip.AddrPort]bool
+	ports     []uint16
 }
 
-func newExclusion(addrPorts []netip.AddrPort, excludes []option.WARPScanExclude) exclusion {
-	e := exclusion{addresses: make(map[netip.Addr]bool), addrPorts: make(map[netip.AddrPort]bool)}
+func newExclusion(addrPorts []netip.AddrPort, options *option.WARPScannerOptions) exclusion {
+	e := exclusion{addresses: make(map[netip.Addr]bool), addrPorts: make(map[netip.AddrPort]bool), ports: options.Ports}
 	for _, addrPort := range addrPorts {
 		e.addrPorts[netip.AddrPortFrom(addrPort.Addr().Unmap(), addrPort.Port())] = true
 	}
-	for _, exclude := range excludes {
+	for _, exclude := range options.ExcludeAddresses {
 		address, port, err := exclude.Parse()
 		if err != nil {
 			continue // Effective failed the scan on it already
@@ -128,15 +130,18 @@ func newExclusion(addrPorts []netip.AddrPort, excludes []option.WARPScanExclude)
 }
 
 func (e exclusion) has(addrPort netip.AddrPort) bool {
+	if len(e.ports) > 0 && !slices.Contains(e.ports, addrPort.Port()) {
+		return true
+	}
 	address := addrPort.Addr().Unmap()
 	return e.addresses[address] || e.addrPorts[netip.AddrPortFrom(address, addrPort.Port())]
 }
 
-// Excluded reports whether options' exclude_addresses exclude addrPort: an endpoint the scanner
-// must not use, such as a last way.
+// Excluded reports whether options' exclude_addresses or ports rule addrPort out: an endpoint the
+// scanner must not use, such as a last way.
 func Excluded(options *option.WARPScannerOptions, addrPort netip.AddrPort) bool {
-	if options == nil || len(options.ExcludeAddresses) == 0 {
+	if options == nil {
 		return false
 	}
-	return newExclusion(nil, options.ExcludeAddresses).has(addrPort)
+	return newExclusion(nil, options).has(addrPort)
 }

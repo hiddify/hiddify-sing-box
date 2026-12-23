@@ -17,7 +17,8 @@ type WARPScannerOptions struct {
 	// Mode is a set of defaults for the fields left empty: "" for none, or "stealth" (see
 	// WARPScanModeStealth).
 	Mode WARPScanMode `json:"mode,omitempty"`
-	// Ports to probe; the profile's ports (WireGuard) or warpscan.MASQUEPorts (MASQUE) when empty.
+	// Ports are the only ports probed or used, for the saved endpoints and the last way too; the
+	// profile's ports (WireGuard) or warpscan.MASQUEPorts (MASQUE) when empty.
 	Ports badoption.Listable[uint16] `json:"ports,omitempty"`
 	// PortOrder is the order of the ports among the new endpoints of a round (see
 	// WARPScanPortOrder); a random mix when empty.

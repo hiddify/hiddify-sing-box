@@ -66,7 +66,7 @@ func ConnectTunnel(ctx context.Context, dialer N.Dialer, tlsConfig aTLS.Config, 
 		return nil, nil, nil, nil, err
 	}
 	udpConn = WholePacketConn(udpConn) //H: a full QUIC packet was cut off through Shadowsocks
-	conn, err := dialQUIC(             //H: a handoff dials with a transport that can add a path (h_handoff.go)
+	conn, err := dialQUIC(             //H: a handoff keeps the connection to move it (h_handoff.go)
 		ctx,
 		bufio.NewBindPacketConn(udpConn, quicEndpoint),
 		tlsConfig,

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	M "github.com/sagernet/sing/common/metadata"
@@ -83,7 +84,7 @@ func TestH_OutboundCarriesUDP(t *testing.T) {
 // of its own, kept for the next datagrams, and replies come back from their own address.
 func TestH_UDPGWPacketConnFlowPerDestination(t *testing.T) {
 	gw := &hFakeUDPGW{}
-	conn := newUDPGWPacketConn(log.NewNOPFactory().Logger(), gw.dial)
+	conn := newUDPGWPacketConn(log.NewNOPFactory().Logger(), gw.dial, false)
 	defer conn.Close()
 
 	a := netip.MustParseAddrPort("198.51.100.1:53")
@@ -113,7 +114,7 @@ func TestH_UDPGWPacketConnFlowPerDestination(t *testing.T) {
 // udpgw carries no domain names, and QUIC is left to fall back to TCP: neither opens a flow.
 func TestH_UDPGWPacketConnDropsDomainsAndQUIC(t *testing.T) {
 	gw := &hFakeUDPGW{}
-	conn := newUDPGWPacketConn(log.NewNOPFactory().Logger(), gw.dial)
+	conn := newUDPGWPacketConn(log.NewNOPFactory().Logger(), gw.dial, false)
 	defer conn.Close()
 	n, err := conn.WriteTo([]byte("x"), M.ParseSocksaddr("example.com:53"))
 	require.NoError(t, err)
@@ -128,7 +129,7 @@ func TestH_UDPGWPacketConnDropsDomainsAndQUIC(t *testing.T) {
 // ends and the next one opens flows on the new tunnel; a reader waited until the UDP timeout.
 func TestH_UDPGWPacketConnFailsWhenTunnelCloses(t *testing.T) {
 	gw := &hFakeUDPGW{}
-	conn := newUDPGWPacketConn(log.NewNOPFactory().Logger(), gw.dial)
+	conn := newUDPGWPacketConn(log.NewNOPFactory().Logger(), gw.dial, false)
 	defer conn.Close()
 	_, err := conn.WriteTo([]byte("one"), &net.UDPAddr{IP: net.IPv4(198, 51, 100, 1), Port: 5000})
 	require.NoError(t, err)
@@ -148,7 +149,7 @@ func TestH_UDPGWPacketConnFailsWhenTunnelCloses(t *testing.T) {
 // Closing the packet connection closes its flows and ends a waiting reader.
 func TestH_UDPGWPacketConnCloseEndsFlows(t *testing.T) {
 	gw := &hFakeUDPGW{}
-	conn := newUDPGWPacketConn(log.NewNOPFactory().Logger(), gw.dial)
+	conn := newUDPGWPacketConn(log.NewNOPFactory().Logger(), gw.dial, false)
 	_, err := conn.WriteTo([]byte("one"), &net.UDPAddr{IP: net.IPv4(198, 51, 100, 1), Port: 5000})
 	require.NoError(t, err)
 	_, _, err = hReadFrom(t, conn)
@@ -184,7 +185,7 @@ func TestH_UDPGWPacketConnCloseEndsFlows(t *testing.T) {
 // A flow idle for flowIdleTimeout is closed when the next one opens.
 func TestH_UDPGWPacketConnClosesIdleFlows(t *testing.T) {
 	gw := &hFakeUDPGW{}
-	conn := newUDPGWPacketConn(log.NewNOPFactory().Logger(), gw.dial)
+	conn := newUDPGWPacketConn(log.NewNOPFactory().Logger(), gw.dial, false)
 	defer conn.Close()
 	_, err := conn.WriteTo([]byte("one"), &net.UDPAddr{IP: net.IPv4(198, 51, 100, 1), Port: 5000})
 	require.NoError(t, err)
@@ -204,4 +205,20 @@ func TestH_UDPGWPacketConnClosesIdleFlows(t *testing.T) {
 	conn.access.Lock()
 	require.Len(t, conn.flows, 1)
 	conn.access.Unlock()
+}
+
+// The QUIC handshake of a MASQUE tunnel that goes through Psiphon has no TCP to fall back to: it is
+// carried on port 443 too (hiddify-core#272).
+func TestH_OutboundCarriesTunnelQUIC(t *testing.T) {
+	h := newTestOutbound(t, option.PsiphonOutboundOptions{})
+	ctx := adapter.ContextWithTunnelQUIC(context.Background())
+	endpoint := M.ParseSocksaddr("198.51.100.7:443")
+	conn, err := h.ListenPacket(ctx, endpoint)
+	require.NoError(t, err)
+	defer conn.Close()
+	// no controller in this test: the datagram is not dropped, its flow fails to open
+	_, err = conn.WriteTo([]byte("initial"), endpoint.UDPAddr())
+	require.ErrorContains(t, err, "controller not initialized")
+	_, err = h.DialContext(ctx, N.NetworkUDP, endpoint)
+	require.NotErrorIs(t, err, errQUIC)
 }

@@ -154,7 +154,9 @@ server it knows is blocked and it cannot fetch a new list.
   at most 32 UDP flows per client, dropping one after 30 seconds idle. The udpgw client is in the
   tunnel core fork, not in upstream Psiphon.
 - QUIC (UDP port 443) is refused, as before: over udpgw it is slower than the TCP the browser
-  then uses, through the same tunnel.
+  then uses, through the same tunnel. The handshake of a MASQUE tunnel whose
+  `handshake_detour` is this outbound is carried ([WARP over MASQUE](warp-masque.en.md)): it has no
+  TCP to fall back to.
 
 ## Configuration
 

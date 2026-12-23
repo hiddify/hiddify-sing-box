@@ -103,7 +103,8 @@ connects. The scanner works as in [WARP](warp.en.md#how-it-works), with these di
   `162.159.198.2`, `2606:4700:103::1` and `2606:4700:103::2` answer. Over HTTP/2 all of
   `162.159.198.0/24` and `2606:4700:103::/64` answer, except the first address. The default
   ports are 443, 500, 1701, 4443, 4500, 8095 and 8443. UDP 443 is often blocked, so the HTTP/3
-  scan mostly searches the ports.
+  scan mostly searches the ports. With `scanner.ports`, only those are used, also for an endpoint
+  that worked before.
 - With `use_ipv6`, only IPv6 endpoints are scanned.
 
 **Failover.** Each connect of the tunnel counts for its endpoint: a success adds to its score, a
@@ -177,7 +178,7 @@ from, and the tag stays for the life of the QUIC connection. `handshake_detour` 
 Aether's `--handshake-via`: each HTTP/3 connection makes its QUIC handshake and CONNECT-IP
 through another outbound (the detour, which has to carry UDP: a [Psiphon](psiphon.en.md)
 outbound with `egress_region`, a proxy, another tunnel), and then the same QUIC connection moves
-to the tunnel's own dialer by QUIC connection migration. The exit stays where the detour is;
+to a socket of the tunnel's own dialer. The exit stays where the detour is;
 the traffic goes direct. Step by step:
 
 1. The handshake and CONNECT-IP go through the detour, within `handshake_detour_timeout` (10 s).
@@ -185,22 +186,26 @@ the traffic goes direct. Step by step:
    without UDP, fails the connect with that reason.
 2. A DNS query goes through the tunnel, and the move waits for its answer for up to
    `handoff_settle` (1.2 s); it goes on without one.
-3. A socket of the tunnel's dialer (the `opener` goes first, as on any HTTP/3 connection) is
-   probed as a new path (QUIC PATH_CHALLENGE). A socket that gets no answer in `handoff_try`
-   (1.6 s) is dropped and another one is tried, until `handoff_timeout` (10 s).
-4. Once a path answers, the connection switches to it and sends nothing more through the
-   detour, whose packet connection is closed. DNS queries, every other one padded to about a
-   full datagram (1060 to 1150 bytes), go through the tunnel every 450 ms until one is answered,
-   within the same `handoff_timeout`.
+3. The connection's packets, DNS queries among them, go out through a socket of the tunnel's dialer
+   (the `opener` goes first, as on any HTTP/3 connection) instead of the detour, with the same
+   connection ID, as if a NAT had given the client another address. A socket that gets no answer
+   in `handoff_try` (1.6 s) is dropped and another one is tried, until `handoff_timeout` (10 s).
+4. Once the server answers a socket, the detour is closed. DNS queries, every other one padded to
+   about a full datagram (1060 to 1150 bytes), go through the tunnel every 450 ms until one is
+   answered, within the same `handoff_timeout`.
 
 A handoff that does not get there fails the connect, with the reason (no path answered: UDP may
 be blocked on this line, or the detour reaches another Cloudflare server than this line does).
 The tunnel then connects again, through the detour, after the reconnect wait; it never stays on
 the detour. As with Aether, the detour has to reach the same Cloudflare data center as your own
 line, or the connection has nowhere to move: from Iran, which lands on Frankfurt, a German exit
-does. When the server refuses connection migration, the connect fails with "server disabled
-connection migration". The move was tested with a local quic-go server; that Cloudflare's WARP
-edge accepts it is Aether's finding, not checked here.
+does. The move is not the active migration of QUIC (a new connection ID and PATH_CHALLENGE): WARP's edge
+turns that off (`disable_active_migration`), and a connection moved that way stops carrying data.
+Tested against WARP with Psiphon in DE and NL as the detour.
+
+Psiphon refuses browsers' QUIC on port 443 but carries this handshake. Of the ports of WARP's
+MASQUE endpoints its servers carry only 443 and 8443, and the scanner probes from this line, so
+it does not see that: set `scanner.ports` to `[443, 8443]` with a Psiphon detour.
 
 Over HTTP/2 nothing moves: TCP cannot change its address. A config with `handshake_detour` and
 `vhttp` `h2` (or `use_http2`) fails to load. With `vhttp` `auto` (the default), only the HTTP/3
@@ -281,7 +286,7 @@ tunnel never connected through Shadowsocks, VLESS or Trojan.
 | `data_check` | object | off | Check that packets flow on each connect. See below. |
 | `handshake_detour` | string | empty (off) | Tag of an outbound that carries UDP, through which each HTTP/3 connection makes its handshake and CONNECT-IP before it moves to this line. Not with `vhttp` `h2`. See "Exit abroad (handoff)". |
 | `handshake_detour_timeout` | duration | `10s` | Most time the QUIC handshake and CONNECT-IP through the detour take. |
-| `handoff_timeout` | duration | `10s` | Most time the move to this line takes, from the first new path to an answer through it. |
+| `handoff_timeout` | duration | `10s` | Most time the move to this line takes, from the first new socket to an answer through it. |
 | `handoff_try` | duration | `1.6s` | Time a new socket has to answer before another one is tried. |
 | `handoff_settle` | duration | `1.2s` | Most time the move waits first for a DNS answer through the detour. A negative value does not wait. |
 | `use_ipv6` | bool | `false` | Connect to Cloudflare over IPv6. The profile has no IPv6 HTTP/2 endpoint, so `auto` uses HTTP/2 only when the scanner finds one and otherwise stays on HTTP/3; `h2` needs the scanner. |

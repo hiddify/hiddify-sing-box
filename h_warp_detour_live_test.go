@@ -42,6 +42,9 @@ var hWARPVariants = []hWARPVariant{
 	{"masque-h2", `{"type": "warp", "tag": "warp", "detour": "DETOUR", "unique_identifier": "live-masque", "masque": {"vhttp": "h2"}}`, false, "WARP · MASQUE"},
 	{"masque-auto", `{"type": "warp", "tag": "warp", "detour": "DETOUR", "unique_identifier": "live-masque", "masque": {"enabled": true}}`, false, "WARP · MASQUE"},
 	{"auto", `{"type": "warp", "tag": "warp", "detour": "DETOUR", "unique_identifier": "live-auto", "mode": "auto", "masque": {"vhttp": "h2"}}`, false, "auto"},
+	// WireGuard in MASQUE (Aether's gool), the MASQUE hop behind the detour
+	{"gool", `{"type": "warp", "tag": "warp", "detour": "warp-outer", "unique_identifier": "live-gool-inner", "mode": "wg", "mtu": 1280}, {"type": "warp", "tag": "warp-outer", "detour": "DETOUR", "unique_identifier": "live-masque", "mode": "masque", "mtu": 1280, "masque": {"vhttp": "h3"}}`, false, "WARP · WG"},
+	{"gool-nat64", `{"type": "warp", "tag": "warp", "detour": "warp-outer", "unique_identifier": "live-gool-inner", "mode": "wg", "mtu": 1280, "nat64": {"mode": "auto"}}, {"type": "warp", "tag": "warp-outer", "detour": "DETOUR", "unique_identifier": "live-masque", "mode": "masque", "mtu": 1280, "masque": {"vhttp": "h3"}}`, false, "WARP · WG"},
 	{"masque-outbound", `{"type": "masque", "tag": "warp", "detour": "DETOUR", "unique_identifier": "live-masque-outbound"}`, true, "WARP · MASQUE"},
 }
 

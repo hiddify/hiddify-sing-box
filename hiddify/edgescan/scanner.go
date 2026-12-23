@@ -233,7 +233,7 @@ func Scan(ctx context.Context, logger logger.ContextLogger, request Request) ([]
 	preferred, last := book.CandidateTargets(request.Network)
 	preferred = append(preferred, request.Seeds...)
 	setOf := map[Target]string{}
-	candidates := candidateList(preferred, last, newExclusion(request.Exclude, options.ExcludeAddresses), func(want int, allowed func(Target) bool) []Target {
+	candidates := candidateList(preferred, last, newExclusion(request.Exclude, options), func(want int, allowed func(Target) bool) []Target {
 		return book.draw(request.Network, space, want, allowed, setOf)
 	}, count, request.IPv4, request.IPv6, portRank(options.PortOrder, ports))
 	if len(candidates) == 0 {

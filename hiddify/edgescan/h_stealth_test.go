@@ -238,3 +238,33 @@ func TestH_ScanExcludeAddresses(t *testing.T) {
 	_, err = Scan(context.Background(), log.NewNOPFactory().Logger(), request)
 	require.ErrorContains(t, err, "no address to scan")
 }
+
+// ports holds for the saved endpoints too: one that worked on another port is neither probed nor
+// taken as a last way (hiddify-core#272: the port of a link was ignored).
+func TestH_ScanKeepsToPorts(t *testing.T) {
+	book, now := NewBook(), time.Now()
+	saved := netip.MustParseAddrPort("162.159.198.2:1701")
+	wanted := netip.MustParseAddrPort("162.159.198.2:8443")
+	book.Success("home", saved, time.Millisecond, now)
+	var probed []netip.AddrPort
+	request := Request{
+		Options: &option.WARPScannerOptions{
+			Concurrency: 1,
+			CIDRs:       badoption.Listable[netip.Prefix]{netip.MustParsePrefix("162.159.198.2/32")},
+			Ports:       badoption.Listable[uint16]{8443},
+		},
+		IPv4:    true,
+		Book:    book,
+		Network: "home",
+		Probe: func(ctx context.Context, addrPort netip.AddrPort) (time.Duration, error) {
+			probed = append(probed, addrPort)
+			return time.Millisecond, nil
+		},
+	}
+	results, err := Scan(context.Background(), log.NewNOPFactory().Logger(), request)
+	require.NoError(t, err)
+	require.Equal(t, wanted, results[0].AddrPort)
+	require.Equal(t, []netip.AddrPort{wanted}, probed)
+	require.True(t, Excluded(request.Options, saved))
+	require.False(t, Excluded(request.Options, wanted))
+}

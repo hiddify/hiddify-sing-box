@@ -394,7 +394,7 @@ func (s *masqueScanner) tryLastWay(http2 bool, exclude []netip.AddrPort) net.Add
 		return nil
 	}
 	if edgescan.Excluded(s.options.Scanner, way.Target.AddrPort) {
-		s.logger.InfoContext(s.ctx, "WARP scanner: the last way, ", way.Target.AddrPort, versionSuffix(http2), ", is in exclude_addresses; searching")
+		s.logger.InfoContext(s.ctx, "WARP scanner: the last way, ", way.Target.AddrPort, versionSuffix(http2), ", is in exclude_addresses or not on a port of ports; searching")
 		return nil
 	}
 	if s.options.UseIPv6 && !way.Target.AddrPort.Addr().Is6() {
