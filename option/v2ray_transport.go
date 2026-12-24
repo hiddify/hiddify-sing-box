@@ -186,6 +186,9 @@ type _V2RayXHTTPOptions struct {
 	Mode string `json:"mode"`
 	V2RayXHTTPBaseOptions
 	Download *V2RayXHTTPDownloadOptions `json:"download"`
+	// TrustedProxies are the reverse proxies and CDNs a server believes X-Forwarded-For from. Without
+	// it: loopback, private and link-local addresses. //H
+	TrustedProxies badoption.Listable[*badoption.Prefixable] `json:"trusted_proxies,omitempty"` //H
 }
 
 type V2RayXHTTPOptions _V2RayXHTTPOptions
