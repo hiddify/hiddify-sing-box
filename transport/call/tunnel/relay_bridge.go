@@ -17,6 +17,7 @@ import (
 
 type udpClient struct {
 	pending chan []byte
+	done    chan struct{} // closed with the conn; pending never is, a reply may be on its way into it //H
 	closed  atomic.Bool
 	addr    string
 }
@@ -134,7 +135,7 @@ func (rb *RelayBridge) ListenPacket(ctx context.Context, destination string) (ne
 		return nil, ctx.Err()
 	}
 	id := rb.nextID.Add(1)
-	uc := &udpClient{pending: make(chan []byte, 64), addr: destination}
+	uc := &udpClient{pending: make(chan []byte, 64), done: make(chan struct{}), addr: destination} //H
 	rb.udpClients.Store(id, uc)
 	return &tunnelPacketConn{id: id, rb: rb, uc: uc, destStr: destination}, nil
 }
@@ -195,7 +196,7 @@ func (rb *RelayBridge) closeAll() {
 		switch uc := value.(type) {
 		case *udpClient:
 			if uc.closed.CompareAndSwap(false, true) { // not twice, with the conn's own Close
-				close(uc.pending)
+				close(uc.done) //H
 			}
 		case *creatorUDPConn: // Hiddify: was left open, its reader waiting for good
 			uc.remoteClosed()
@@ -466,12 +467,12 @@ type tunnelPacketConn struct {
 }
 
 func (pc *tunnelPacketConn) Read(b []byte) (int, error) {
-	data, ok := <-pc.uc.pending
-	if !ok {
-		return 0, io.EOF
-	}
-	n := copy(b, data)
-	return n, nil
+	select { //H
+	case <-pc.uc.done: //H
+		return 0, io.EOF //H
+	case data := <-pc.uc.pending: //H
+		return copy(b, data), nil //H
+	} //H
 }
 
 func (pc *tunnelPacketConn) Write(b []byte) (int, error) {
@@ -488,7 +489,7 @@ func (pc *tunnelPacketConn) Write(b []byte) (int, error) {
 
 func (pc *tunnelPacketConn) Close() error {
 	if pc.uc.closed.CompareAndSwap(false, true) {
-		close(pc.uc.pending)
+		close(pc.uc.done) //H
 		pc.rb.udpClients.Delete(pc.id)
 		pc.rb.send(pc.id, MsgClose, nil)
 	}
