@@ -13,6 +13,7 @@ import (
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/transport/sudoku"
 	"github.com/sagernet/sing/common/bufio"
+	"github.com/sagernet/sing/common/bufio/deadline"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
@@ -191,11 +192,12 @@ func (h *Inbound) routeTCP(ctx context.Context, conn net.Conn, target string, me
 	destination := M.ParseSocksaddr(target)
 	metadata.Destination = destination
 	h.logger.InfoContext(ctx, "inbound connection to ", destination)
-	h.router.RouteConnectionEx(ctx, conn, metadata, nil)
+	// the end of a sniff is a read deadline: in the middle of a record it would lose the half already read //H
+	h.router.RouteConnectionEx(ctx, deadline.NewConn(conn), metadata, nil) //H
 }
 
 func (h *Inbound) handleUoT(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
 	h.logger.InfoContext(ctx, "inbound packet connection")
 	packetConn := sudoku.NewUoTPacketConn(conn)
-	h.router.RoutePacketConnectionEx(ctx, bufio.NewPacketConn(packetConn), metadata, onClose)
+	h.router.RoutePacketConnectionEx(ctx, deadline.NewPacketConn(bufio.NewPacketConn(packetConn)), metadata, onClose) //H
 }
