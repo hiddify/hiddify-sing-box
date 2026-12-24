@@ -49,7 +49,7 @@ an English and a Persian version.
 - [MasterDNS](features/protocols/masterdns.en.md): the MasterDnsVPN tunnel over public resolvers, with a small header, packet duplication over several resolvers and MTU tests; the server connects to the destination itself.
 - [Soar](features/protocols/soar.en.md): Lantern's DNS tunnel, every resolver a path of its own with fast loss recovery and resolver discovery, through the smart pool by default; `soar://` links.
 - [GooseRelay](features/protocols/gooserelay.en.md): send traffic through Google Apps Script to your own server, so the network sees only HTTPS to Google.
-- [Call tunnel](features/protocols/call.en.md): carry proxy traffic inside a video call on VK, Telemost, Dion, WB Stream or Bitrix24, so it looks like a call to an allowed domestic service; not tested end to end (build tag `with_call`).
+- [Call tunnel](features/protocols/call.en.md): carry proxy traffic inside a video call on VK, Blink, Telemost, Dion, WB Stream or Bitrix24, so it looks like a call to an allowed domestic service; not tested end to end (build tag `with_call`).
 - [Tunnel](features/protocols/tunnel.en.md): a reverse tunnel that reaches machines behind NAT through a public server.
 - [Bond](features/protocols/bond.en.md): split each connection over several outbounds at once and join it on the server, to add up throttled connections (build tag `with_bond`).
 
