@@ -157,6 +157,15 @@ func NewBridge(relay *tunnel.RelayBridge, leave func()) *Bridge {
 	return &Bridge{relay: relay, leave: leave}
 }
 
+// Done is closed when the call is over by itself: a joiner gave up joining it again. It is nil
+// for a creator, which does not tell.
+func (b *Bridge) Done() <-chan struct{} {
+	if b.relay == nil {
+		return nil
+	}
+	return b.relay.Done()
+}
+
 // Close leaves the call. It may be called more than once.
 func (b *Bridge) Close() error {
 	b.closeOnce.Do(func() {

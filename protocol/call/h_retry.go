@@ -5,15 +5,19 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/transport/call"
+	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
 )
 
 // connectRetryDelays are the waits between failed connects; the last repeats.
 var connectRetryDelays = []time.Duration{5 * time.Second, 10 * time.Second, 30 * time.Second, time.Minute}
 
-// connectWithRetry connects until it works or ctx ends, and stores the bridge. afterFirst runs
-// after the first try, whatever its result, so dials waiting for the start do not wait for the
-// retries.
+// errCallEnded is the reason to connect again after a call that was up.
+var errCallEnded = E.New("the call ended")
+
+// connectWithRetry connects until ctx ends, and stores each bridge: after a connect that failed,
+// and after a joiner's call that ended by itself. afterFirst runs once, after the first try,
+// whatever its result, so dials waiting for the start do not wait for the retries.
 //
 // The one who cancels ctx closes the stored bridge after cancelling. A bridge that comes in
 // after that is closed here: it was stored and left open, its call session running on with
@@ -27,12 +31,22 @@ func connectWithRetry(ctx context.Context, logger logger.ContextLogger, connect 
 				bridge.Close()
 			}
 		}
-		if attempt == 0 && afterFirst != nil {
+		if afterFirst != nil {
 			afterFirst()
+			afterFirst = nil
 		}
-		// TODO(hiddify): a bridge whose session ends by itself is not connected again (call page,
-		// known limitation 1): have the bridge report its end (a Done channel) and go on here.
-		if err == nil || ctx.Err() != nil {
+		if err == nil {
+			// a creator does not tell its end (nil: waits for ctx only). TODO(hiddify): dion's
+			// creator does not join again when its session ends (call page, known limitation 1).
+			select {
+			case <-ctx.Done():
+				return
+			case <-bridge.Done():
+			}
+			bridge.Close()
+			attempt, err = 0, errCallEnded
+		}
+		if ctx.Err() != nil {
 			return
 		}
 		delay := connectRetryDelays[min(attempt, len(connectRetryDelays)-1)]

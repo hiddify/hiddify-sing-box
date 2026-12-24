@@ -69,29 +69,8 @@ func ConnectJoiner(ctx context.Context, joinLink, displayName string, readBuf in
 		common.AddTunnelTracks,
 		common.ReadTrack,
 	)
-	tunCh := make(chan tunnel.DataTunnel, 1)
-	// TODO(hiddify): only the first tunnel is taken. The one the joiner makes when it joins again
-	// is dropped below and the bridge keeps the dead one: give it to the bridge (SwapTunnel).
-	joiner.OnConnected = func(tun tunnel.DataTunnel) {
-		select {
-		case tunCh <- tun:
-		default:
-		}
-	}
 	params := fmt.Sprintf(`{"joinLink":%q,"displayName":%q}`, joinLink, displayName)
-	// TODO(hiddify): RunWithParams returns when its first join fails and tells nobody: the select
-	// below waits until ctx ends and the caller never retries. Have it report its end and error.
-	go joiner.RunWithParams(params)
-	select {
-	case tun := <-tunCh:
-		rb := tunnel.NewJoinerBridge(tun, logger)
-		rb.SetOnConfigAck(joiner.MarkConfigAcked)
-		rb.MarkReady()
-		return rb, joiner.Close, nil
-	case <-ctx.Done():
-		joiner.Close()
-		return nil, nil, ctx.Err()
-	}
+	return tunnel.RunJoiner(ctx, joiner, params, func(onConnected func(tunnel.DataTunnel)) { joiner.OnConnected = onConnected }, logger)
 }
 
 func CreateConferenceForTest(dialer N.Dialer, cookieStr string) (string, error) {

@@ -32,6 +32,7 @@ type RelayBridge struct {
 	mode       string
 	readBuf    int
 	ready      chan struct{}
+	done       chan struct{} //H
 	once       sync.Once
 	closed     atomic.Bool
 	accept     AcceptHandlers // Hiddify: a creator's, set when the bridge is made and never changed
@@ -73,6 +74,7 @@ func newRelayBridge(tunnel DataTunnel, mode string, accept AcceptHandlers, logge
 		mode:   mode,
 		accept: accept,
 		ready:  make(chan struct{}),
+		done:   make(chan struct{}), //H
 	}
 	tunnel.SetOnData(rb.handleTunnelData)
 	tunnel.SetOnClose(rb.handleTunnelClose)
@@ -148,6 +150,7 @@ func (rb *RelayBridge) Close() {
 	if !rb.closed.CompareAndSwap(false, true) {
 		return
 	}
+	close(rb.done) //H
 	rb.closeAll()
 }
 
