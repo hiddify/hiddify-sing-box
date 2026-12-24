@@ -280,7 +280,7 @@ func getExecPathFromPID(pid uint32) (string, error) {
 		uintptr(unsafe.Pointer(&buf[0])),
 		procpidpathinfosize)
 	if errno != 0 {
-		return "", errno
+		return hExecPathFromArgs(pid, errno) //H
 	}
 	return unix.ByteSliceToString(buf), nil
 }
