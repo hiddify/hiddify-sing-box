@@ -53,6 +53,7 @@ type Router struct {
 	ruleSetContents               map[string][]byte // H: options of each rule-set, to reuse unchanged ones
 	dnsHijackSlots                chan struct{}     //H: bounds the hijacked DNS queries handed off by HijackDNSPacket
 	hReload                       hReloadState      //H: what hot reloads of the rules left to close
+	hRefusals                     hRefusalMemory    //H: refused QUIC connections, see h_refusal_memory.go
 }
 
 func NewRouter(ctx context.Context, logFactory log.Factory, options option.RouteOptions, dnsOptions option.DNSOptions) *Router {

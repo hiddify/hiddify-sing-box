@@ -286,6 +286,10 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
 	if deadline.NeedAdditionalReadDeadline(conn) {
 		conn = deadline.NewPacketConn(bufio.NewNetPacketConn(conn))
 	}
+	refusalKey := hNewRefusalKey(&metadata)                                     //H
+	if refusal := r.hRefuseRepeat(ctx, refusalKey, &metadata); refusal != nil { //H: a repeat of a refused QUIC connection
+		return refusal //H
+	} //H
 	selectedRule, _, _, packetBuffers, err := r.matchRule(ctx, &metadata, nil, conn)
 	if err != nil {
 		N.ReleaseMultiPacketBuffer(packetBuffers)
@@ -317,6 +321,7 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
 			if action.Method == C.RuleActionRejectMethodReply {
 				return E.New("reject method `reply` is not supported for UDP connections")
 			}
+			r.hRememberRefusal(refusalKey, &metadata, selectedRule) //H
 			return action.Error(ctx)
 		case *R.RuleActionHijackDNS:
 			return r.hijackDNSPacket(ctx, conn, packetBuffers, metadata, onClose)
@@ -361,6 +366,10 @@ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) a
 	metadata.PreMatch = true
 	continueResult := adapter.PreMatchResult{Action: adapter.PreMatchContinue}
 	packetDestination := metadata.Destination
+	refusalKey := hNewRefusalKey(&metadata)      //H
+	if r.hRefusedBefore(refusalKey, &metadata) { //H
+		return continueResult //H
+	} //H
 	err := r.prepareMatchMetadata(ctx, &metadata)
 	if err != nil {
 		return continueResult
@@ -442,6 +451,7 @@ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) a
 			if rejectErr == nil && metadata.Network == N.NetworkICMP {
 				return continueResult
 			}
+			r.hRememberRefusal(refusalKey, &metadata, currentRule) //H
 			if errors.Is(rejectErr, R.ErrDrop) {
 				return adapter.PreMatchResult{Action: adapter.PreMatchDrop}
 			}
