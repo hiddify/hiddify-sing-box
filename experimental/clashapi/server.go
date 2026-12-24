@@ -87,6 +87,8 @@ func NewServer(ctx context.Context, logFactory log.ObservableFactory, options op
 		httpServer: &http.Server{
 			Addr:    options.ExternalController,
 			Handler: chiRouter,
+
+			BaseContext: func(net.Listener) context.Context { return ctx }, //H a group's delay test sees the core's certificate store and clock
 		},
 		trafficManager:           trafficManager,
 		clashMode:                clashMode,
