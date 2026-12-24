@@ -50,6 +50,7 @@ type connection struct {
 	// checked is how long the data check took, which says nothing about the endpoint's distance
 	checked time.Duration
 	stall   *stallWatch // nil when off, see h_stall.go
+	path    *pathWidth  // nil over HTTP/2, see h_narrow_path.go
 }
 
 func (c *connection) close() {
@@ -103,12 +104,17 @@ func (e *Tunnel) connectLeg(ctx context.Context, http2 bool) (*connection, net.A
 		rsp     *http.Response
 		err     error
 	)
+	var path *pathWidth
+	if !http2 {
+		path = &pathWidth{}
+		ctx = context.WithValue(ctx, pathWidthKey{}, path)
+	}
 	if !http2 && e.options.Handoff.Enabled() { // the handshake abroad, then this line (h_handoff.go)
 		udpConn, tr, ipConn, rsp, err = e.connectHandoff(ctx, tlsConfig, quicConfig, connectURI, endpoint)
 	} else {
 		udpConn, tr, ipConn, rsp, err = connectTunnel(ctx, e.legDialer(http2), tlsConfig, quicConfig, connectURI, endpoint, http2)
 	}
-	conn := &connection{udpConn: udpConn, tr: tr, ipConn: ipConn, http2: http2, endpoint: endpoint, stall: e.newStallWatch()}
+	conn := &connection{udpConn: udpConn, tr: tr, ipConn: ipConn, http2: http2, endpoint: endpoint, stall: e.newStallWatch(), path: path}
 	if err != nil {
 		conn.close()
 		return nil, endpoint, err

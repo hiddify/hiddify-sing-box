@@ -336,6 +336,8 @@ func (e *Tunnel) movePath(ctx context.Context, options HandoffOptions, conn *qui
 				ticker.Stop()
 				cancel()
 				moving.adopt()
+				path, _ := ctx.Value(pathWidthKey{}).(*pathWidth)
+				path.moved()
 				return socket.LocalAddr(), nil
 			case <-ticker.C:
 			case <-tryCtx.Done():
