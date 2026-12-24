@@ -142,6 +142,7 @@ func (e *Tunnel) maintainTunnel() {
 				continue
 			}
 			if len(icmp) > 0 {
+				lowerTooLarge(icmp) //H: it named the size that did not fit
 				if err := e.tunnelDevice.WritePacket(icmp); err != nil {
 					if errors.As(err, new(*connectip.CloseError)) {
 						e.logger.ErrorContext(e.ctx, fmt.Errorf("connection closed while writing ICMP to TUN device: %v", err))

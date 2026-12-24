@@ -56,7 +56,7 @@ func NewMASQUEClient(ctx context.Context, logger logger.ContextLogger, serverNam
 	}
 	verifyPeerCertificate := func(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error {
 		if len(rawCerts) == 0 {
-			return nil
+			return E.New("remote endpoint sent no certificate") //H: it passed the pin
 		}
 		cert, err := x509.ParseCertificate(rawCerts[0])
 		if err != nil {

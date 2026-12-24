@@ -126,6 +126,8 @@ func ConnectTunnel(ctx context.Context, dialer N.Dialer, tlsConfig aTLS.Config, 
 		},
 	})
 	if err != nil {
+		_ = tr.Close()                                              //H: the QUIC connection stayed open, with its keepalives
+		_ = conn.CloseWithError(0, "connect-ip route not accepted") //H
 		return udpConn, nil, nil, nil, err
 	}
 	return udpConn, tr, ipConn, rsp, nil
