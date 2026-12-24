@@ -109,7 +109,8 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
   that follows it, which can take as long again, runs apart from the test, so neither the test's
   worker nor the groups wait for it, and brings the IP information when it is done. At most 4
   lookups run at once, and one per outbound: a test that answers while its lookup runs starts no
-  other. A failed lookup leaves the IP information as it was, and the next working test asks again.
+  other. A lookup that waits for its turn does not keep a lazy outbound loaded. A failed lookup
+  leaves the IP information as it was, and the next working test asks again.
 - When the network changes, every outbound is tested again 2 seconds after the last change.
   A test broken by the network reset runs again.
 - When a cycle's test of an outbound that worked fails while a [balancer](balancer.en.md) has open
