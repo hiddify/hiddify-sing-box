@@ -73,14 +73,14 @@ func (o *Outbound) DialContext(ctx context.Context, network string, destination 
 		if err != nil {
 			return nil, E.Cause(err, "failed to convert destination address")
 		}
-		return o.client.DialContext(ctx, d)
+		return o.hDial(ctx, d) //H
 	case N.NetworkUDP:
 		o.logger.InfoContext(ctx, "outbound UoT packet connection to ", destination)
 		d, err := socksAddrToNetAddrSpec(destination, "udp")
 		if err != nil {
 			return nil, E.Cause(err, "failed to convert destination address")
 		}
-		streamConn, err := o.client.DialContext(ctx, d)
+		streamConn, err := o.hDial(ctx, d) //H
 		if err != nil {
 			return nil, err
 		}
@@ -102,7 +102,7 @@ func (o *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (n
 	if err != nil {
 		return nil, E.Cause(err, "failed to convert destination address")
 	}
-	streamConn, err := o.client.DialContext(ctx, d)
+	streamConn, err := o.hDial(ctx, d) //H
 	if err != nil {
 		return nil, err
 	}
