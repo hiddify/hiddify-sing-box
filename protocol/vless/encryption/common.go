@@ -262,6 +262,9 @@ func ParsePadding(padding string, paddingLens, paddingGaps *[][3]int) (err error
 		}
 		if i%2 == 0 {
 			*paddingLens = append(*paddingLens, y)
+			if max(y[1], y[2]) > 18+65535-maxLen { // compared before it is added: the sum of huge lengths overflowed and passed //H
+				return E.New("total padding length must not be larger than 65553") //H
+			} //H
 			maxLen += max(y[1], y[2])
 		} else {
 			*paddingGaps = append(*paddingGaps, y)

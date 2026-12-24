@@ -646,3 +646,9 @@ func TestH_NewCTRDeterministic(t *testing.T) {
 	NewCTR(randomBytes(32), iv).XORKeyStream(c, c)
 	require.NotEqual(t, a, c)
 }
+
+// Lengths whose sum overflows passed the limit, and the handshake then allocated them.
+func TestH_ParsePaddingRefusesOverflow(t *testing.T) {
+	var lens, gaps [][3]int
+	require.Error(t, ParsePadding("100-35-9223372036854775807.0-0-0.100-35-9223372036854775807", &lens, &gaps))
+}
