@@ -255,7 +255,7 @@ func (t *adaptiveTimer) poll() {
 		t.releaseIdleMemory(sample, connections)
 		return
 	}
-	if t.hCollect(sample) || t.hCloseStalled(sample) { //H
+	if t.hCollect(sample, rateTriggered) || t.hCloseStalled(sample) { //H
 		return //H
 	} //H
 	var reason string

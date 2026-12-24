@@ -67,7 +67,10 @@ func hMemoryNeeded(limit uint64) uint64 { return hReadMemory().needed(limit) }
 // hCollect is tried first when connections are about to be closed for memory: it frees the garbage,
 // and says whether that was enough. The runtime does so only at its own limit, which leaves out what
 // the process holds besides, so garbage alone could reach the threshold, and ended good connections.
-func (t *adaptiveTimer) hCollect(before memorySample) bool {
+//
+// When the memory only grows fast, it was garbage if at least half of the growth is gone. A few KB less
+// would hide a real growth from the next looks, up to the limit.
+func (t *adaptiveTimer) hCollect(before memorySample, byRate bool) bool {
 	trigger := t.limitThresholds.trigger
 	if trigger == 0 || hMemoryNeeded(t.memoryLimit) >= trigger {
 		return false
@@ -79,6 +82,9 @@ func (t *adaptiveTimer) hCollect(before memorySample) bool {
 	}
 	t.access.Lock()
 	defer t.access.Unlock()
+	if byRate && before.usage-after.usage < (before.usage-min(before.usage, t.pressureBaseline.usage))/2 {
+		return false
+	}
 	t.hasReset = false // there was none: the next time over the threshold counts at once
 	if !t.pressureBaselineTime.IsZero() {
 		t.pressureBaseline, t.pressureBaselineTime = after, time.Now()
