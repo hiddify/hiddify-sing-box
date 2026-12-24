@@ -30,8 +30,9 @@ var reportScrubbers = []struct {
 	pattern     *regexp.Regexp
 	replacement string
 }{
-	// proxy share links and DNS stamps carry server, port and credentials
-	{regexp.MustCompile(`(?i)\b(?:vless|vmess|trojan|ss|ssr|socks5?|hysteria2?|hy2|tuic|wireguard|wg|awg|warp|mieru|naive|anytls|shadowtls|sdns|ssh|sudoku)://[^\s"'<>]+`), "<link>"},
+	// proxy share links and DNS stamps carry server, port and credentials; the link of a call is
+	// the key of its tunnel
+	{regexp.MustCompile(`(?i)\b(?:vless|vmess|trojan|ss|ssr|socks5?|hysteria2?|hy2|tuic|wireguard|wg|awg|warp|mieru|naive|anytls|shadowtls|sdns|ssh|sudoku|blink|dion|wbstream)://[^\s"'<>]+`), "<link>"},
 	// URLs keep their scheme and host, not their path and query, which can hold tokens
 	{regexp.MustCompile(`(?i)\b(https?|wss?)://([^/\s"'<>?#]+)[^\s"'<>]*`), "$1://<host>"},
 	{regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`), "<uuid>"},
