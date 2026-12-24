@@ -458,7 +458,7 @@ func Run(options Options) (*Result, error) {
 		return nil, E.Cause(err, "binding request")
 	}
 
-	rto = max(minRTO, 3*latency)
+	rto = hClampRTO(latency) //H at most hMaxRTO
 
 	externalAddr, ok := resp.externalAddr()
 	if !ok {
