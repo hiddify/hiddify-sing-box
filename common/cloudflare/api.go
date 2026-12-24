@@ -23,13 +23,16 @@ type CloudflareApi struct {
 
 const baseUrl = "https://api.cloudflareclient.com/v0i1909051800/"
 
-func NewCloudflareApiDetour(detour N.Dialer) *CloudflareApi {
-	opts := make([]CloudflareApiOption, 0, 1)
+// NewCloudflareApiDetour is the WARP API through detour. ctx, the box's, gives the certificates to
+// trust: an Android older than 7.1.1 does not know the issuer of the API's own. //H
+func NewCloudflareApiDetour(ctx context.Context, detour N.Dialer) *CloudflareApi {
+	opts := make([]CloudflareApiOption, 0, 2)
 	if detour != nil {
 		opts = append(opts, WithDialContext(func(ctx context.Context, network, addr string) (net.Conn, error) {
 			return detour.DialContext(ctx, network, M.ParseSocksaddr(addr))
 		}))
 	}
+	opts = append(opts, withCertificateStore(ctx)) //H
 	return NewCloudflareApi(opts...)
 }
 func NewCloudflareApi(opts ...CloudflareApiOption) *CloudflareApi {

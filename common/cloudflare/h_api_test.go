@@ -293,7 +293,7 @@ func (d *hRecordingDialer) ListenPacket(ctx context.Context, destination M.Socks
 
 func TestH_NewCloudflareApiDetour(t *testing.T) {
 	detour := &hRecordingDialer{}
-	api := NewCloudflareApiDetour(detour)
+	api := NewCloudflareApiDetour(context.Background(), detour)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_, err := api.GetProfile(ctx, "t", "i")
@@ -301,7 +301,7 @@ func TestH_NewCloudflareApiDetour(t *testing.T) {
 	require.NotEmpty(t, detour.targets)
 	require.Equal(t, M.ParseSocksaddr("api.cloudflareclient.com:443"), detour.targets[0])
 
-	require.Nil(t, NewCloudflareApiDetour(nil).client.Transport)
+	require.Nil(t, NewCloudflareApiDetour(context.Background(), nil).client.Transport)
 	require.Equal(t, 30*time.Second, NewCloudflareApi().client.Timeout)
 }
 

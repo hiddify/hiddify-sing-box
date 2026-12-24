@@ -305,7 +305,7 @@ func (w *WARPEndpoint) profileProblem(profile *warpProfile) (problem string, kno
 	var gone error
 	err := withWARPAPI(ctx, w.tag, &w.options.Profile, func(dialer N.Dialer) error {
 		var err error
-		device, err = cloudflare.NewCloudflareApiDetour(dialer).GetProfile(ctx, profile.Token, profile.ID)
+		device, err = cloudflare.NewCloudflareApiDetour(ctx, dialer).GetProfile(ctx, profile.Token, profile.ID)
 		if cloudflare.DeviceGone(err) {
 			gone = err
 			return nil // Cloudflare answered: no other path will say otherwise

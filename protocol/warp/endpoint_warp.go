@@ -156,7 +156,7 @@ func GetWarpProfile(ctx context.Context, self string, profile *option.WARPProfil
 }
 
 func GetWarpProfileDialer(ctx context.Context, dialer N.Dialer, profile *option.WARPProfile) (*cloudflare.CloudflareProfile, error) {
-	api := cloudflare.NewCloudflareApiDetour(dialer)
+	api := cloudflare.NewCloudflareApiDetour(ctx, dialer)
 	if profile.AuthToken != "" && profile.ID != "" {
 		return api.GetProfileWithKey(ctx, profile.AuthToken, profile.ID, profile.PrivateKey) //H: GetProfile has no private key, so the endpoint could not start
 

@@ -148,6 +148,7 @@ func (p *BaseProvider) fetchBody(ctx context.Context, detour N.Dialer) ([]byte, 
 				DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 					return instance, nil
 				},
+				TLSClientConfig: tlsConfig(ctx),
 			},
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				return http.ErrUseLastResponse

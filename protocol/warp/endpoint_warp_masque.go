@@ -100,7 +100,7 @@ func (w *WARPEndpoint) probeMASQUE(ctx context.Context, profile *warpProfile) (t
 func registerMASQUE(ctx context.Context, self string, profile *option.WARPProfile) (*masque.Config, error) {
 	var config *masque.Config
 	err := withWARPAPI(ctx, self, profile, func(dialer N.Dialer) error {
-		api := cloudflare.NewCloudflareApiDetour(dialer)
+		api := cloudflare.NewCloudflareApiDetour(ctx, dialer)
 		id, token := profile.ID, profile.AuthToken
 		if id == "" || token == "" {
 			device, err := api.CreateProfileLicense(ctx, profile.PrivateKey, profile.License)
