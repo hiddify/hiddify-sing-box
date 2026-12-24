@@ -1,17 +1,17 @@
 package h2window
 
-import (
-	"cmp"
-	"slices"
-	"time"
-)
+import "time"
 
 // Streams sizes the receive windows of one connection of a protocol other than HTTP/2, by the same rules and
 // from the same memory: whoever has the streams tells what comes and what is read. Any goroutine may call it.
 type Streams struct {
 	conn  *Conn
-	extra int64 // see Extra; under conn.access
+	extra int64        // see Extra; under conn.access
+	waits func() int64 // see NewRoom
 }
+
+// roomStream is the one stream of a room.
+const roomStream = 0
 
 // NewStreams is for a QUIC connection whose streams may have windows of up to most bytes, and returns their first
 // one. It is nil where windows are not held back, see Enabled.
@@ -42,7 +42,7 @@ func (s *Streams) Received(id uint32, n int64) {
 	now := time.Now()
 	known := s.conn.streams[id]
 	if known == nil {
-		known = &stream{window: s.conn.start, roundStart: now, lastRead: now}
+		known = &stream{window: s.conn.start, roundStart: now}
 		known.lastUsed.Store(now.UnixNano())
 		s.conn.streams[id] = known
 	}
@@ -61,7 +61,11 @@ func (s *Streams) Read(id uint32, n int64, rtt time.Duration) int64 {
 	if stream == nil {
 		return 0
 	}
-	stream.lastRead = time.Now()
+	if stream.last {
+		stream.took(n)
+		s.conn.setWindow(stream, min(stream.window, stream.unread.Load()))
+		return 0
+	}
 	read := stream.read.Load() + n
 	if read < max(min(leastGrant, s.conn.start/2), stream.window/8) {
 		stream.read.Store(read)
@@ -71,7 +75,20 @@ func (s *Streams) Read(id uint32, n int64, rtt time.Duration) int64 {
 	return s.conn.update(stream, read, time.Now())
 }
 
-// Done gives back what a stream has of the budget: no more of it comes.
+// Last tells that no more of a stream comes. Its window only gets smaller from now on, down to what waits.
+func (s *Streams) Last(id uint32) {
+	s.conn.access.Lock()
+	defer s.conn.access.Unlock()
+	stream := s.conn.streams[id]
+	if stream == nil || stream.last {
+		return
+	}
+	stream.last = true
+	stream.took(stream.read.Swap(0))
+	s.conn.setWindow(stream, min(stream.window, stream.unread.Load()))
+}
+
+// Done gives back what a stream has of the budget: nothing of it waits, and no more comes.
 func (s *Streams) Done(id uint32) {
 	s.conn.access.Lock()
 	defer s.conn.access.Unlock()
@@ -79,18 +96,31 @@ func (s *Streams) Done(id uint32) {
 }
 
 // NewRoom is for a connection of its own, with a window that starts at first and grows to most: that of a TCP
-// stack. It is nil where windows are not held back.
-func NewRoom(first, most int64) *Streams {
+// stack. It is nil where windows are not held back. waits is how much came and was not read yet; any
+// goroutine may call it, until Close.
+func NewRoom(first, most int64, waits func() int64) *Streams {
 	if !Enabled {
 		return nil
 	}
-	return newStreams(first, most)
+	room := newStreams(first, most)
+	room.waits = waits
+	return room
 }
 
-// Grow asks for a window of to bytes in place of from, after read bytes of the stream were read in all, and
+// Arrived tells that n bytes more came for a room's connection. One that carries data has its share of the
+// budget, whether its window grows or not.
+func (s *Streams) Arrived(n int64) {
+	s.conn.access.Lock()
+	defer s.conn.access.Unlock()
+	if stream := s.conn.streams[roomStream]; stream != nil {
+		stream.used(n, time.Now())
+	}
+}
+
+// Grow asks for a window of a room of to bytes in place of from, after read bytes were read in all, and
 // returns what it may be. What the reader's own count says of the speed is right already; this is about the
 // memory.
-func (s *Streams) Grow(id uint32, read, from, to int64) int64 {
+func (s *Streams) Grow(read, from, to int64) int64 {
 	c := s.conn
 	c.access.Lock()
 	defer c.access.Unlock()
@@ -98,13 +128,12 @@ func (s *Streams) Grow(id uint32, read, from, to int64) int64 {
 		return from
 	}
 	now := time.Now()
-	known := c.streams[id]
+	known := c.streams[roomStream]
 	if known == nil {
-		known = &stream{window: c.start}
+		known = &stream{window: c.start, waits: s.waits}
 		known.lastUsed.Store(now.UnixNano())
-		c.streams[id] = known
+		c.streams[roomStream] = known
 	}
-	known.used(max(0, read-known.readInAll), now)
 	known.readInAll = read
 	if !known.proven && read >= provenAfter {
 		budgetAccess.Lock()
@@ -138,26 +167,6 @@ func (s *Streams) Debt() (debt int64, short bool) {
 func (s *Streams) debt() (debt int64) {
 	for _, stream := range s.conn.streams {
 		debt += max(0, stream.unread.Load()-stream.window)
-	}
-	return
-}
-
-// Paused are streams that nobody read for longer than so, those with the most data first, until they hold
-// enough bytes together.
-func (s *Streams) Paused(longer time.Duration, enough int64) (ids []uint32) {
-	s.conn.access.Lock()
-	defer s.conn.access.Unlock()
-	for id, stream := range s.conn.streams {
-		if stream.unread.Load() > stream.read.Load() && time.Since(stream.lastRead) > longer {
-			ids = append(ids, id)
-		}
-	}
-	waits := func(id uint32) int64 { return s.conn.streams[id].unread.Load() }
-	slices.SortFunc(ids, func(a, b uint32) int { return cmp.Compare(waits(b), waits(a)) })
-	for i, id := range ids {
-		if enough -= waits(id); enough <= 0 {
-			return ids[:i+1]
-		}
 	}
 	return
 }

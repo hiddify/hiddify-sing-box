@@ -14,8 +14,8 @@ const (
 )
 
 func init() {
-	tun.HNewReceiveRoom = func() tun.HReceiveRoom {
-		streams := h2window.NewRoom(first, most)
+	tun.HNewReceiveRoom = func(waits func() uint64) tun.HReceiveRoom {
+		streams := h2window.NewRoom(first, most, func() int64 { return int64(waits()) })
 		if streams == nil {
 			return nil
 		}
@@ -26,7 +26,9 @@ func init() {
 type room struct{ streams *h2window.Streams }
 
 func (r room) Grow(read, from, to uint64) uint64 {
-	return uint64(r.streams.Grow(0, int64(read), int64(from), int64(to)))
+	return uint64(r.streams.Grow(int64(read), int64(from), int64(to)))
 }
+
+func (r room) Arrived(n uint64) { r.streams.Arrived(int64(n)) }
 
 func (r room) Close() { r.streams.Close() }

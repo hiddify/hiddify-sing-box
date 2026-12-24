@@ -177,7 +177,8 @@ type stream struct {
 	above    int64        // of window, the part for growthBudget; under budgetAccess
 	probes   int64        // of above, what counts in probing; under budgetAccess
 	proven   bool         // it was read up to provenAfter; changed under budgetAccess and the conn's access
-	lastRead time.Time    // for Streams
+	last     bool         // for Streams, see Last
+	waits    func() int64 // for a room, in place of unread and read
 	late     time.Time    // see behind
 	idle     atomic.Bool  // above does not count now; changed under budgetAccess
 }
@@ -633,7 +634,15 @@ func (s *stream) count() {
 // isIdle is whether a stream carries next to nothing, and nothing of it waits: one that nobody
 // reads (a paused video) keeps its share, as its window is memory.
 func (s *stream) isIdle(now time.Time) bool {
-	return now.UnixNano()-s.lastUsed.Load() > int64(idleAfter) && s.unread.Load()-s.read.Load() < useStep
+	return now.UnixNano()-s.lastUsed.Load() > int64(idleAfter) && s.waiting() < useStep
+}
+
+// waiting is what came and nobody read.
+func (s *stream) waiting() int64 {
+	if s.waits != nil {
+		return s.waits()
+	}
+	return s.unread.Load() - s.read.Load()
 }
 
 // used counts what came. A stream that was idle has its share of the budget again, which may then
@@ -731,7 +740,7 @@ func (c *Conn) arrived(s *stream, n int64, now time.Time) {
 	// the connection brought as much for others: there the line is full, and this one had to wait.
 	if s.lastData.IsZero() {
 		s.paceStart = now
-	} else if now.Sub(s.lastData) > paceTime && s.unread.Load()-s.read.Load() < useStep {
+	} else if now.Sub(s.lastData) > paceTime && s.waiting() < useStep {
 		if s.waited = c.total-s.totalThen >= c.start; !s.waited {
 			s.pace, s.paceStart = 0, now
 		}
