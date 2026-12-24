@@ -112,9 +112,11 @@ func TestH_ClockDropsAnUnconfirmedCorrection(t *testing.T) {
 		s := d.service(t, store)
 		defer run(s)()
 		time.Sleep(time.Minute)
+		synctest.Wait()
 		requireRight(t, s)
 		require.Equal(t, 1, d.changes)
 		time.Sleep(24 * time.Hour)
+		synctest.Wait()
 		require.Less(t, d.asked, 200, "a blocked server is not asked all the time")
 	})
 	synctest.Test(t, func(t *testing.T) { // too old
