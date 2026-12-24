@@ -56,6 +56,9 @@ func (c *CacheFile) loopFlush(ctx context.Context) {
 func (c *CacheFile) Flush() {
 	c.flushAccess.Lock()
 	defer c.flushAccess.Unlock()
+	if c.hDropPendingWithoutDatabase() { //H no database is left to retry on
+		return
+	}
 	c.pendingAccess.Lock()
 	if c.pending.count == 0 {
 		c.pendingAccess.Unlock()
