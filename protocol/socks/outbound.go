@@ -50,8 +50,12 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	if err != nil {
 		return nil, err
 	}
+	networks, err := hOutboundNetworks(version, options) //H SOCKS4 has no UDP
+	if err != nil {
+		return nil, err
+	}
 	outbound := &Outbound{
-		Adapter:   outbound.NewAdapterWithDialerOptions(C.TypeSOCKS, tag, options.Network.Build(), options.DialerOptions),
+		Adapter:   outbound.NewAdapterWithDialerOptions(C.TypeSOCKS, tag, networks, options.DialerOptions), //H networks
 		dnsRouter: service.FromContext[adapter.DNSRouter](ctx),
 		logger:    logger,
 		client:    newClient(outboundDialer, options.ServerOptions.Build(), version, options.Username, options.Password), //H
