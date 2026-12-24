@@ -22,9 +22,9 @@ func TestH_DatagramIsOneWrite(t *testing.T) {
 	var w hWriteCounter
 	require.NoError(t, WriteDatagram(&w, "192.0.2.1:53", []byte("query")))
 	require.Equal(t, 1, w.writes)
-	addr, payload, err := ReadDatagram(&w)
+	addr, payload, err := NewUoTReader(&w).ReadDatagram()
 	require.NoError(t, err)
-	require.Equal(t, "192.0.2.1:53", addr)
+	require.Equal(t, "192.0.2.1:53", addr.String())
 	require.Equal(t, "query", string(payload))
 }
 

@@ -122,6 +122,7 @@ func (h *Inbound) handleConn(ctx context.Context, conn net.Conn, metadata adapte
 		recorder = newRecordingConn(conn)
 		conn = recorder
 	}
+	conn = sudoku.NewDuplexConn(conn) //H
 	handshakeConn := conn
 	handshakeCfg := &h.protoConf
 

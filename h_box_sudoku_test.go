@@ -75,3 +75,32 @@ func TestH_SudokuFallback(t *testing.T) {
 	body, _ := io.ReadAll(response.Body)
 	require.Equal(t, "decoy page", string(body))
 }
+
+// The end of the client's data reaches the server, and the answer still comes back. It was dropped: such a
+// request hung, and an ordinary closed connection stayed open on both ends until the site closed it.
+func TestH_SudokuHalfClose(t *testing.T) {
+	for _, variant := range []struct{ name, inbound, outbound string }{
+		{"pure", `, "disable_http_mask": true`, `, "http_mask": {"enabled": false}`},
+		{"packed", `, "disable_http_mask": true, "enable_pure_downlink": false`, `, "enable_pure_downlink": false, "http_mask": {"enabled": false}`},
+		{"fallback", `, "disable_http_mask": true, "fallback": "127.0.0.1:1"`, `, "http_mask": {"enabled": false}`},
+		{"stream", `, "http_mask_mode": "stream"`, `, "http_mask": {"enabled": true, "mode": "stream"}`},
+		{"mux", `, "disable_http_mask": true`, `, "multiplex": "on", "http_mask": {"enabled": false}`},
+	} {
+		t.Run(variant.name, func(t *testing.T) {
+			sudokuPort, mixedPort := hFreeTCPPort(t), hFreeTCPPort(t)
+			hStartInteropBox(t, `{
+				"log": {"disabled": true},
+				"inbounds": [
+					{"type": "sudoku", "tag": "sudoku-in", "listen": "127.0.0.1", "listen_port": `+strconv.Itoa(sudokuPort)+`, "key": "k"`+variant.inbound+`},
+					{"type": "mixed", "listen": "127.0.0.1", "listen_port": `+strconv.Itoa(mixedPort)+`}
+				],
+				"outbounds": [
+					{"type": "sudoku", "tag": "sudoku", "server": "127.0.0.1", "server_port": `+strconv.Itoa(sudokuPort)+`, "key": "k"`+variant.outbound+`},
+					{"type": "direct", "tag": "direct"}
+				],
+				"route": {"rules": [{"inbound": "sudoku-in", "outbound": "direct"}], "final": "sudoku"}
+			}`, nil)
+			hSudokuLoad(t, mixedPort, 1000, true)
+		})
+	}
+}

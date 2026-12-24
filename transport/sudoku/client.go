@@ -149,7 +149,7 @@ func (c *Client) dialAndHandshake(ctx context.Context, cfg *ProtocolConfig) (net
 		}
 	}
 	if conn == nil && err == nil {
-		conn, err = c.dialer.DialContext(ctx, N.NetworkTCP, M.ParseSocksaddr(cfg.ServerAddress))
+		conn, err = c.dialRaw(ctx, N.NetworkTCP, cfg.ServerAddress) //H
 	}
 	if err != nil {
 		return nil, E.Cause(err, "connect to ", cfg.ServerAddress)
@@ -172,7 +172,11 @@ func (c *Client) dialMultiplexBase(ctx context.Context) (net.Conn, error) {
 }
 
 func (c *Client) dialRaw(ctx context.Context, network, addr string) (net.Conn, error) {
-	return c.dialer.DialContext(ctx, network, M.ParseSocksaddr(addr))
+	conn, err := c.dialer.DialContext(ctx, network, M.ParseSocksaddr(addr)) //H
+	if err != nil {                                                         //H
+		return nil, err //H
+	} //H
+	return NewDuplexConn(conn), nil //H
 }
 
 func (c *Client) dialHTTPMaskTunnel(ctx context.Context, cfg *ProtocolConfig, upgrade func(net.Conn) (net.Conn, error)) (net.Conn, error) {
