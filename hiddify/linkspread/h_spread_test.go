@@ -50,7 +50,7 @@ type hDialer struct {
 	access  sync.Mutex
 	errs    map[int]error
 	hang    map[int]bool
-	servers []net.Conn
+	servers map[int]net.Conn // by link: on a slow machine both are dialed
 	dialed  []int
 }
 
@@ -72,7 +72,10 @@ func (d *hDialer) dial(ctx context.Context, link Link) (net.Conn, error) {
 	}
 	client, server := net.Pipe()
 	d.access.Lock()
-	d.servers = append(d.servers, server)
+	if d.servers == nil {
+		d.servers = make(map[int]net.Conn)
+	}
+	d.servers[link.Index] = server
 	d.access.Unlock()
 	return client, nil
 }
@@ -174,7 +177,9 @@ func TestH_SpreadLinkFilteredAfterTheHandshake(t *testing.T) {
 			pool, clock := hNewPool()
 			dialer := &hDialer{}
 			conn := hOpen(t, pool, dialer)
-			server := dialer.servers[0]
+			dialer.access.Lock()
+			server := dialer.servers[conn.link]
+			dialer.access.Unlock()
 			go func() {
 				io.ReadFull(server, make([]byte, 5))
 				if answer {
