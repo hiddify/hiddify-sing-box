@@ -88,6 +88,7 @@ type OutboundMonitoring struct {
 	serverIPs        serverIpInfos             // H: the IP info of the servers looked up in this run, see h_server_ipinfo.go
 	ipLookups        chan struct{}             // H: a slot per running exit IP lookup, see h_exit_ipinfo.go
 	ipLookingUp      sync.Map                  // H: the outbounds (adapter.Outbound) whose exit IP lookup runs, see h_exit_ipinfo.go
+	ipWaiting        ipLookupQueue             // H: the exit IP lookups that wait for a slot, see h_exit_ipinfo.go
 	currentLinkIndex atomic.Uint32
 	access           sync.Mutex
 	idleTimeout      atomic.Int64 // H: a time.Duration, see idle(); a hot reload sets it

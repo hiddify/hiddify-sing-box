@@ -2,6 +2,7 @@ package monitoring
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -139,4 +140,42 @@ func TestH_MonitoringLateIpOfAReplacedOutboundDropped(t *testing.T) {
 
 	m.recordExitIpInfo("node", m.reg().outbounds["node"], &ipinfo.IpInfo{IP: "203.0.113.7", CountryCode: "DE"})
 	require.Equal(t, "DE", m.getUrlTest("node").IpInfo.CountryCode)
+}
+
+// TestH_MonitoringWaitingIpLookupsHoldNothing: a long list answers its tests much faster than its
+// exits are looked up. A lookup that waits for a slot holds neither its outbound nor a goroutine,
+// and still runs in the end. Each held its outbound, and with a list of 1500 servers their open
+// connections took the iOS extension over its 50 MB.
+func TestH_MonitoringWaitingIpLookupsHoldNothing(t *testing.T) {
+	const proxies = 40
+	release := make(chan struct{})
+	var lookups atomic.Int32
+	server, dial := exitServer(t, release, &lookups)
+	var outbounds []adapter.Outbound
+	var lazy []*fakeLazy
+	for i := range proxies {
+		out := &fakeLazy{fakeOutbound: fakeOutbound{tag: fmt.Sprint("node", i), dial: dial}}
+		lazy, outbounds = append(lazy, out), append(outbounds, out)
+	}
+	m := newTestMonitor(t, nil, exitOptions(server), outbounds...)
+	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
+	for _, out := range lazy {
+		_, err := m.tester(context.Background(), out.tag, nil, false, false)
+		require.NoError(t, err)
+	}
+	var held int32
+	for _, out := range lazy {
+		held += out.held.Load()
+	}
+	require.EqualValues(t, ipLookupSlots, held, "only the running lookups hold their outbounds")
+
+	close(release)
+	for _, out := range lazy {
+		require.Eventually(t, func() bool {
+			his := m.getUrlTest(out.tag)
+			return his.IpInfo != nil && his.IpInfo.CountryCode == "DE" && out.held.Load() == 0
+		}, 5*time.Second, 5*time.Millisecond, "a lookup that waited never ran, or never let go: "+out.tag)
+	}
+	require.EqualValues(t, proxies, lookups.Load(), "one lookup each")
+	require.Eventually(t, func() bool { return len(m.ipLookups) == 0 }, time.Second, 5*time.Millisecond, "a slot was not freed")
 }
