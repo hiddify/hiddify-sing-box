@@ -66,6 +66,8 @@ func (c *Client) openHTTP2(ctx context.Context, request http2client.Request) (*h
 	if err != nil || fallback != nil {
 		return nil, fallback, err
 	}
+	ctx, cancel := hHandshakeContext(ctx) //H: the stream does not live on it
+	defer cancel()                        //H
 	err = stream.WaitResponse(ctx)
 	if err != nil {
 		stream.Close()
@@ -80,6 +82,8 @@ func (c *Client) openHTTP2(ctx context.Context, request http2client.Request) (*h
 }
 
 func (c *Client) connectAndClose(ctx context.Context, conn net.Conn, destination M.Socksaddr) (net.Conn, error) {
+	ctx, cancel := hHandshakeContext(ctx) //H
+	defer cancel()                        //H
 	result, err := c.connect(ctx, conn, destination)
 	if err != nil {
 		conn.Close()

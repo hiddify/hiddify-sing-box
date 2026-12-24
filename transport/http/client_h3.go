@@ -253,6 +253,10 @@ func (c *http3ClientImpl) openStream(ctx context.Context, request *http.Request,
 		}
 		return nil, nil, err
 	}
+	if !extendedConnect { //H
+		ctx, cancel = hHandshakeContext(ctx) //H
+		defer cancel()                       //H
+	} //H
 	stop := context.AfterFunc(ctx, func() {
 		stream.CancelRead(0)
 		stream.CancelWrite(0)
