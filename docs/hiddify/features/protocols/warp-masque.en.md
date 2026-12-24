@@ -301,6 +301,7 @@ tunnel never connected through Shadowsocks, VLESS or Trojan.
 | `opener_refresh` | duration | `15s` | The opener is sent again before a packet that follows this long without one sent. A negative value never sends it again. |
 | `data_check` | object | off | Check that packets flow on each connect. See below. |
 | `stall_timeout` | duration | `6s` | Drop a connection that carries packets out and none in for this long, and move to another endpoint. A negative value turns it off. See "Stalled connection". |
+| `disable_connection_id` | bool | `false` | Connect over HTTP/3 without a QUIC connection ID of the client. By default it sends one of 20 bytes, as Cloudflare's own client does, because Cloudflare ends some connections without one with `PROTOCOL_VIOLATION`. Set this only if a filter blocks connections that have one. With `handshake_detour` a short one of 4 bytes stays, since the move needs it. |
 | `handshake_detour` | string | empty (off) | Tag of an outbound that carries UDP, through which each HTTP/3 connection makes its handshake and CONNECT-IP before it moves to this line. Not with `vhttp` `h2`. See "Exit abroad (handoff)". |
 | `handshake_detour_timeout` | duration | `10s` | Most time the QUIC handshake and CONNECT-IP through the detour take. |
 | `handoff_timeout` | duration | `10s` | Most time the move to this line takes, from the first new socket to an answer through it. |
@@ -379,7 +380,7 @@ WARP.
 ### In the `warp` endpoint
 
 `server_names`, `server_name_labels`, `refused_retries`, `opener`, `opener_wait`,
-`opener_refresh`, `data_check`, `stall_timeout`, `handshake_detour`, `handshake_detour_timeout`,
+`opener_refresh`, `data_check`, `stall_timeout`, `disable_connection_id`, `handshake_detour`, `handshake_detour_timeout`,
 `handoff_timeout`, `handoff_try`, `handoff_settle` and `tls.disable_sni` go in the warp
 endpoint's `masque` block too, with the same meaning, and apply when it runs MASQUE (`mode`
 `masque`, or `auto` once it picks MASQUE). `handshake_detour` cannot be the warp endpoint

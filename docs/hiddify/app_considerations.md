@@ -600,6 +600,7 @@ do about it. Items marked **Required** break or misbehave until they are handled
     through the tunnel before it counts as connected), `stall_timeout`, which is **on by default**
     (6 s): a connection that sends and gets nothing back is left for another endpoint, and `refused_retries`, which is **on by default** (3): a
     server that answers CONNECT-IP with 400 is tried again at once on a new connection.
+    HTTP/3 connections also carry a QUIC connection ID now; `disable_connection_id` turns it off.
   - warp endpoint: `nat64` (dial the WireGuard peer through a public NAT64 behind a detour, so
     the exit is abroad), `persistent_keepalive_interval`, `peer_outside_ranges` (`last` by
     default, a behaviour change: an API peer outside WARP's ranges is dialed last) and

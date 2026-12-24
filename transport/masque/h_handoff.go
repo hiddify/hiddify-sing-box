@@ -118,12 +118,11 @@ func (d *handoffDial) quicConn() *quic.Conn {
 }
 
 // dialQUIC is qtls.Dial, except in a handoff connect: there the connection gets a transport of
-// its own that is not single-use, so its connection IDs are not empty: a server may check the
-// address the connection moves to with one it was given.
+// its own that is not single-use, so that the connection can move to another socket.
 func dialQUIC(ctx context.Context, conn net.Conn, tlsConfig aTLS.Config, quicConfig *quic.Config, codec quic.PacketCodec) (*quic.Conn, error) {
 	state, _ := ctx.Value(handoffDialKey{}).(*handoffDial)
 	if state == nil {
-		return qtls.Dial(ctx, conn, tlsConfig, quicConfig, codec)
+		return qtls.Dial(ctx, conn, withConnectionID(ctx, tlsConfig), quicConfig, codec)
 	}
 	stdConfig, err := tlsConfig.STDConfig()
 	if err != nil {
@@ -136,7 +135,7 @@ func dialQUIC(ctx context.Context, conn net.Conn, tlsConfig aTLS.Config, quicCon
 	if previous != nil { // the dial again without ECH
 		_ = previous.Close()
 	}
-	transport := &quic.Transport{Conn: quic.WrapConnected(conn), PacketCodec: codec}
+	transport := &quic.Transport{Conn: quic.WrapConnected(conn), PacketCodec: codec, ConnectionIDLength: connectionIDLengthOf(ctx)}
 	quicConn, err := transport.Dial(ctx, conn.RemoteAddr(), stdConfig, quicConfig)
 	if err != nil {
 		_ = transport.Close()

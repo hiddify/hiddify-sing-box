@@ -114,6 +114,10 @@ type MASQUEConnectOptions struct {
 	// DNS queries were sent through it too, and moves to another endpoint; 6s when 0, never when
 	// negative.
 	StallTimeout badoption.Duration `json:"stall_timeout,omitempty"`
+	// DisableConnectionID connects over HTTP/3 without a QUIC connection ID of this side, as before
+	// it was added. Cloudflare ends some connections without one with PROTOCOL_VIOLATION. A handoff
+	// needs one, so it then has quic-go's short one.
+	DisableConnectionID bool `json:"disable_connection_id,omitempty"`
 	// HandshakeDetour is the tag of an outbound that carries UDP: each HTTP/3 connection makes its
 	// QUIC handshake and CONNECT-IP through it, then moves to a socket of the tunnel's own dialer
 	// as the same connection, so Cloudflare places the session (and its exit) where the detour
