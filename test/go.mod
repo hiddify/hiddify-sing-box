@@ -18,11 +18,11 @@ replace github.com/sagernet/quic-go => ../replace/quic-go
 
 replace github.com/Psiphon-Labs/psiphon-tls => ../replace/psiphon-tls
 
-replace github.com/Psiphon-Labs/psiphon-tunnel-core => /home/dev/P/fork-sync/ext/psiphon-tunnel-core
+replace github.com/Psiphon-Labs/psiphon-tunnel-core => github.com/hiddify/psiphon-tunnel-core v0.0.0-20261224103623-aa969f728c1c
 
-replace github.com/net2share/vaydns => /home/dev/P/fork-sync/ext/vaydns
+replace github.com/net2share/vaydns => github.com/hiddify/vaydns v0.3.1-0.20261224075852-8126d24f98bd
 
-replace github.com/kianmhz/GooseRelayVPN => /home/dev/P/fork-sync/ext/GooseRelayVPN
+replace github.com/kianmhz/GooseRelayVPN => github.com/hiddify/GooseRelayVPN v1.3.1-0.20261224080511-55c8a01862d3
 
 replace masterdnsvpn-go => ../replace/MasterDnsVPN
 
@@ -152,6 +152,7 @@ require (
 	github.com/grafov/m3u8 v0.0.0-20171211212457-6ab8f28ed427 // indirect
 	github.com/hashicorp/yamux v0.1.2 // indirect
 	github.com/hdevalence/ed25519consensus v0.2.0 // indirect
+	github.com/hiddify/dynbuf v0.1.0 // indirect
 	github.com/hiddify/hmrd_multi_resolver_dns v0.0.0-20261205151447-0309b48ddac1 // indirect
 	github.com/huin/goupnp v1.3.0 // indirect
 	github.com/insomniacslk/dhcp v0.0.0-20260901064844-234b97448fae // indirect
