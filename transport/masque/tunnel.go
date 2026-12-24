@@ -132,7 +132,7 @@ func (e *Tunnel) maintainTunnel() {
 			if err != nil {
 				return
 			}
-			conn.stall.sent() //H
+			conn.stall.sent()      //H
 			conn.path.fit(buf[:n]) //H
 			icmp, err := conn.ipConn.WritePacket(buf[:n])
 			if err != nil {
