@@ -25,6 +25,7 @@ const (
 	maxQueuedBytesPerStream = 4 * 1024 * 1024
 	maxFrameSize            = 256 * 1024
 	maxDataPayload          = 128 * 1024
+	hSmallFrame             = 4 * 1024 //H
 	keepaliveInterval       = 15 * time.Second
 )
 
@@ -39,6 +40,7 @@ type Session struct {
 	conn net.Conn
 
 	writeMu sync.Mutex
+	hFrame  []byte // reused by sendFrame, guarded by writeMu //H
 
 	streamsMu sync.Mutex
 	streams   map[uint32]*stream
@@ -196,7 +198,15 @@ func (s *Session) sendFrame(frameType byte, streamID uint32, payload []byte) err
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 
-	if err := writeAllChunks(s.conn, header[:], payload); err != nil {
+	// a small frame goes with its header in one write, which is one record instead of two //H
+	var err error                    //H
+	if len(payload) <= hSmallFrame { //H
+		s.hFrame = append(append(s.hFrame[:0], header[:]...), payload...) //H
+		_, err = s.conn.Write(s.hFrame)                                   //H
+	} else { //H
+		err = writeAllChunks(s.conn, header[:], payload) //H
+	} //H
+	if err != nil { //H
 		s.closeWithError(err)
 		return err
 	}

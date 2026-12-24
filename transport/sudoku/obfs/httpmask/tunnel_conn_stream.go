@@ -311,7 +311,8 @@ func (c *streamSplitConn) pushLoop() {
 		return nil
 	}
 
-	resetTimer(timer, flushInterval)
+	// armed only while something waits: a free-running one wakes an idle tunnel 200 times a second //H
+	timer.Stop() //H
 
 	for {
 		select {
@@ -324,22 +325,22 @@ func (c *streamSplitConn) pushLoop() {
 					fail(fmt.Errorf("stream push flush failed: %w", err))
 					return
 				}
-				resetTimer(timer, flushInterval)
 			}
+			if buf.Len() == 0 { //H
+				resetTimer(timer, flushInterval) //H
+			} //H
 			_, _ = buf.Write(b)
 			if buf.Len() >= maxBatchBytes {
 				if err := flush(); err != nil {
 					fail(fmt.Errorf("stream push flush failed: %w", err))
 					return
 				}
-				resetTimer(timer, flushInterval)
 			}
 		case <-timer.C:
 			if err := flush(); err != nil {
 				fail(fmt.Errorf("stream push flush failed: %w", err))
 				return
 			}
-			resetTimer(timer, flushInterval)
 		case <-c.writeClosed:
 			// Drain any already-accepted writes so CloseWrite does not lose data.
 			for {

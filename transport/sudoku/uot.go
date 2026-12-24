@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	maxUoTPayload = 64 * 1024
+	maxUoTPayload = 64*1024 - 1 // the length fields are 16 bits: 65536 was sent as 0 //H
 )
 
 // WriteDatagram sends a single UDP datagram frame over a reliable stream.
@@ -30,11 +30,12 @@ func WriteDatagram(w io.Writer, addr string, payload []byte) error {
 		return fmt.Errorf("payload too large: %d", payloadLen)
 	}
 
-	var header [4]byte
-	binary.BigEndian.PutUint16(header[:2], uint16(len(addrBuf)))
-	binary.BigEndian.PutUint16(header[2:], uint16(len(payload)))
-
-	return writeAllChunks(w, header[:], addrBuf, payload)
+	// one write: the record layer seals every write on its own, so three cost three records per datagram //H
+	frame := make([]byte, 0, 4+len(addrBuf)+len(payload))              //H
+	frame = binary.BigEndian.AppendUint16(frame, uint16(len(addrBuf))) //H
+	frame = binary.BigEndian.AppendUint16(frame, uint16(len(payload))) //H
+	_, err = w.Write(append(append(frame, addrBuf...), payload...))    //H
+	return err                                                         //H
 }
 
 // ReadDatagram parses a single UDP datagram frame from the reliable stream.
