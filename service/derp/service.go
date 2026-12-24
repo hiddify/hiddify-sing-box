@@ -270,6 +270,9 @@ func (d *Service) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 				if !isTailscale {
 					return E.New("verify_client_endpoint: endpoint is not Tailscale: ", endpointTag)
 				}
+				if err := tsEndpoint.StatusError(); err != nil { //H: without it, anyone could use the server
+					return E.Cause(err, "verify_client_endpoint: endpoint/tailscale[", endpointTag, "] failed to start") //H
+				} //H
 				localClient, err := tsEndpoint.Server().LocalClient()
 				if err != nil {
 					return err

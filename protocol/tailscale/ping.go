@@ -17,6 +17,9 @@ func (t *Endpoint) StartTailscalePing(ctx context.Context, peerIP string, fn fun
 	if err != nil {
 		return err
 	}
+	if err = t.StatusError(); err != nil { //H
+		return t.hNotReady() //H
+	} //H
 	localClient, err := t.server.LocalClient()
 	if err != nil {
 		return err

@@ -75,9 +75,13 @@ func (p *CertificateProvider) Start(stage adapter.StartStage, scope *adapter.Sco
 		}
 		p.endpoint = endpoint
 	case adapter.StartStateStart:
+		if p.endpoint.StatusError() != nil { //H: LocalClient would start its server
+			return nil //H
+		} //H
 		localClient, err := p.endpoint.Server().LocalClient()
 		if err != nil {
-			return E.Cause(err, "initialize tailscale local client for endpoint ", p.endpointTag)
+			p.endpoint.hFailStart(E.Cause(err, "initialize tailscale local client for certificate provider ", p.Tag())) //H: fails the endpoint, not the core
+			return nil                                                                                                  //H
 		}
 		originalDial := localClient.Dial
 		localClient.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -94,7 +98,7 @@ func (p *CertificateProvider) Start(stage adapter.StartStage, scope *adapter.Sco
 func (p *CertificateProvider) GetCertificate(clientHello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	localClient := p.localClient
 	if localClient == nil {
-		return nil, E.New("Tailscale is not ready yet")
+		return nil, p.endpoint.hNotReady() //H
 	}
 	return localClient.GetCertificate(clientHello)
 }

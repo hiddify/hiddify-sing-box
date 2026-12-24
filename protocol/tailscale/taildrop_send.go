@@ -29,7 +29,7 @@ import (
 
 func (t *Endpoint) SendTaildropFile(ctx context.Context, peerStableID string, fileName string, size int64, content io.Reader, progress func(sentBytes int64)) error {
 	if !t.started.Load() {
-		return E.New("Tailscale is not ready yet")
+		return t.hNotReady() //H
 	}
 	err := validateTaildropFileName(fileName)
 	if err != nil {

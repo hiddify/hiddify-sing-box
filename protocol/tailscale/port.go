@@ -19,6 +19,9 @@ import (
 )
 
 func (t *Endpoint) PreMatchFlow(network string, destination netip.Addr) adapter.PreMatchAction {
+	if t.StatusError() != nil { //H: a connection to it must reach DialContext, which says why it fails
+		return adapter.PreMatchContinue //H
+	} //H
 	return adapter.PreMatchFlow
 }
 
@@ -103,6 +106,9 @@ func (t *Endpoint) AttachReturn(returnPath tun.Return) error {
 	if t.returnPath != nil {
 		return E.New("return path already attached")
 	}
+	if t.StatusError() != nil || t.wgEngine == nil { //H
+		return t.hNotReady() //H
+	} //H
 	err := t.wgEngine.SetReturnPath(returnPath)
 	if err != nil {
 		return err
@@ -122,7 +128,7 @@ func (t *Endpoint) DetachReturn(returnPath tun.Return) error {
 
 func (t *Endpoint) WritePackets(packets [][]byte) error {
 	if !t.started.Load() {
-		return E.New("Tailscale is not ready yet")
+		return t.hNotReady() //H
 	}
 	t.requestResume()
 	unmatched, err := t.wgEngine.InputPackets(packets)

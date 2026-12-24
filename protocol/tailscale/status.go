@@ -15,6 +15,9 @@ import (
 var _ adapter.TailscaleEndpoint = (*Endpoint)(nil)
 
 func (t *Endpoint) SubscribeTailscaleStatus(ctx context.Context, fn func(*adapter.TailscaleEndpointStatus)) error {
+	if err := t.StatusError(); err != nil { //H
+		return t.hSubscribeFailedStatus(ctx, fn, err) //H
+	} //H
 	localBackend := t.server.ExportLocalBackend()
 	// The notification callback must stay cheap and non-blocking: a
 	// watcher whose queue fills is disconnected by the IPN bus, so
