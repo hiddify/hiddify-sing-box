@@ -23,6 +23,7 @@ type Conn struct {
 	firstClientHelloWritten bool
 	dummyCCSWritten         bool
 	handshakeFinished       bool
+	ackWait                 ackWait //H: ends with the connection, see h_ack_wait.go
 }
 
 func NewConn(conn net.Conn, ctx context.Context, method option.TLSFragment, fallbackDelay time.Duration) (*Conn, error) {
@@ -84,7 +85,7 @@ func (c *Conn) Write(b []byte) (int, error) {
 
 func (c *Conn) writeSegments(b []byte, split int) (int, error) {
 	if c.tcpConn != nil {
-		err := writeAndWaitAck(c.ctx, c.tcpConn, b[:split], c.fallbackDelay)
+		err := c.ackWait.run(c.ctx, c.tcpConn, b[:split], c.fallbackDelay) //H
 		if err != nil {
 			return 0, err
 		}
