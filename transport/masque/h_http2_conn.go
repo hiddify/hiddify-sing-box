@@ -6,6 +6,9 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"time"
+
+	E "github.com/sagernet/sing/common/exceptions"
 )
 
 // http2Conns are the TCP connections an HTTP/2 client of one tunnel dialed.
@@ -18,6 +21,10 @@ type http2Conns struct {
 	access sync.Mutex
 	closed bool
 	conns  []net.Conn
+
+	timer    *time.Timer // runs from the first connection until the answer
+	answered bool
+	timedOut bool
 }
 
 // add keeps conn to be closed with the tunnel; it is closed at once when the tunnel is already.
@@ -29,7 +36,34 @@ func (c *http2Conns) add(conn net.Conn) error {
 		return net.ErrClosed
 	}
 	c.conns = append(c.conns, conn)
+	if c.timer == nil && !c.answered {
+		c.timer = time.AfterFunc(answerTimeout, c.noAnswer)
+	}
 	return nil
+}
+
+// noAnswer ends a connect whose server took the TCP connection and then stayed silent: nothing else
+// did, and the tunnel never tried again.
+func (c *http2Conns) noAnswer() {
+	c.access.Lock()
+	if c.answered {
+		c.access.Unlock()
+		return
+	}
+	c.timedOut = true
+	c.access.Unlock()
+	c.close()
+}
+
+// answer ends the wait for the answer and reports whether it took too long.
+func (c *http2Conns) answer() (timedOut bool) {
+	c.access.Lock()
+	defer c.access.Unlock()
+	c.answered = true
+	if c.timer != nil {
+		c.timer.Stop()
+	}
+	return c.timedOut
 }
 
 func (c *http2Conns) close() {
@@ -55,6 +89,12 @@ func (t *http2Transport) RoundTrip(request *http.Request) (*http.Response, error
 	ctx, cancel := context.WithCancel(context.WithoutCancel(request.Context()))
 	stop := context.AfterFunc(request.Context(), cancel)
 	response, err := t.RoundTripper.RoundTrip(request.WithContext(ctx))
+	if t.conns.answer() {
+		if err == nil { // it came just as the time was up
+			_ = response.Body.Close()
+		}
+		err = E.New("no answer to CONNECT-IP in ", answerTimeout)
+	}
 	if !stop() && err == nil { // the connect ended as the answer came
 		t.conns.close()
 		_ = response.Body.Close()
