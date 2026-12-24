@@ -546,6 +546,7 @@ func (s *StartedService) SubscribeStatus(request *SubscribeStatusRequest, server
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	core := s.hTrafficManager() //H the core the totals belong to
 	status := s.readStatus()
 	uploadTotal := status.UplinkTotal
 	downloadTotal := status.DownlinkTotal
@@ -560,6 +561,9 @@ func (s *StartedService) SubscribeStatus(request *SubscribeStatusRequest, server
 		case <-server.Context().Done():
 			return server.Context().Err()
 		case <-ticker.C:
+		}
+		if now := s.hTrafficManager(); now != core { //H a new core counts from zero, no negative speed
+			core, uploadTotal, downloadTotal = now, 0, 0
 		}
 		status = s.readStatus()
 		upload := status.UplinkTotal - uploadTotal
