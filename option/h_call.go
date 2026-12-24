@@ -57,6 +57,9 @@ type CallCommonOptions struct {
 	ReadBuffer        int    `json:"read_buffer,omitempty"`
 	MaxBufferedAmount int    `json:"max_buffered_amount,omitempty"`
 	MemoryLimit       int64  `json:"memory_limit,omitempty"`
+	// CredentialsPath is the name of a file in data/call that keeps a login. It is not a free path:
+	// a config can come from a subscription.
+	CredentialsPath string `json:"credentials_path,omitempty"`
 }
 
 type CallInboundOptions struct {

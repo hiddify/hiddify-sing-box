@@ -44,7 +44,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	if options.Platform == "" {
 		return nil, E.New("missing platform")
 	}
-	if err := call.CheckMode(options.Platform, options.Mode); err != nil { // at load: the connect is retried forever
+	if err := call.CheckOptions(options.Platform, options.Mode, options.CredentialsPath); err != nil { // at load: the connect is retried forever
 		return nil, err
 	}
 	outboundDialer, err := dialer.New(ctx, options.DialerOptions, true)
@@ -71,6 +71,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 				CookieString:      options.Cookies.Header(),
 				ReadBuffer:        options.ReadBuffer,
 				MaxBufferedAmount: options.MaxBufferedAmount,
+				CredentialsPath:   options.CredentialsPath,
 				Role:              call.RoleJoiner,
 				Dialer:            outboundDialer,
 				DNSRouter:         dnsRouter,

@@ -741,15 +741,20 @@ do about it. Items marked **Required** break or misbehave until they are handled
   link of a call it creates, which is how the user learns it.
 - Account cookies and the Dion password are stored in the config in plain text; store configs
   that contain them with the same care as other credentials.
-- Only the server side (inbound) needs an account; the client joins as a guest. Bitrix24 has no
-  server side in this build.
-- **Known limitations.** A call that ends by itself is not joined again, and a client whose first
-  join fails is not tried again. In both cases the tunnel stays down until the core restarts,
-  and the outbound does not say so: connections through it time out. If the app ships the call
-  tunnel, restarting the core (reconnect) is the way out for the user. The `vk` server side also
-  serves a client that uses the data channel past the router. See "Known limitations" in the
+- Only the server side (inbound) needs an account; the client joins as a guest. Blink is the
+  exception: both sides need one. Bitrix24 has no server side in this build.
+- **Blink login.** With `credentials_path` set and no login yet, the core writes a login link to the
+  log at level info ("call[blink]: log in: open this link …") and waits until it is opened in the Blink
+  app. The log is the only place that shows it, so an app that ships Blink must let the user see it
+  there. The link logs in, so it must not be in a shared log: the reports of the core remove it.
+- **`credentials_path` is a file name**, kept in `data/call` of the working directory, which must
+  stay between runs. The files hold logins: leave them out of backups and of diagnostics that are
+  shared. Deleting a profile does not delete its file.
+- **Known limitations.** The client side connects again by itself, at the start and when its call
+  ends. The server side does not always. The `vk` server side also serves a client that uses the
+  data channel past the router. See "Known limitations" in the
   [call tunnel page](features/protocols/call.en.md).
-- Not tested end to end in Hiddify.
+- Not tested on any of the real services in Hiddify.
 
 ## Real Delay in hiddify-app
 

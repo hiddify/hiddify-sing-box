@@ -8,6 +8,8 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/transport/call/bitrix"
+	"github.com/sagernet/sing-box/transport/call/blink"
+	"github.com/sagernet/sing-box/transport/call/common"
 	"github.com/sagernet/sing-box/transport/call/dion"
 	"github.com/sagernet/sing-box/transport/call/telemost"
 	"github.com/sagernet/sing-box/transport/call/tunnel"
@@ -33,7 +35,9 @@ type Config struct {
 	CookieString string
 	Email        string
 	Password     string
-	ReadBuffer   int
+	// CredentialsPath names the file that keeps a login, see common.CheckCredentialsName.
+	CredentialsPath string
+	ReadBuffer      int
 	// MaxBufferedAmount is what may wait to be sent on a data channel, 0 is the default.
 	MaxBufferedAmount int
 	Role              Role
@@ -112,6 +116,33 @@ func Connect(ctx context.Context, cfg Config) (*Bridge, error) {
 			return &Bridge{leave: leave}, nil
 		case RoleJoiner:
 			relay, leave, err := vk.ConnectJoiner(ctx, cfg.JoinLink, "", readBuf, cfg.Mode == ModeReliableVideo, cfg.Dialer, cfg.DNSRouter, log)
+			if err != nil {
+				return nil, err
+			}
+			return &Bridge{relay: relay, leave: leave}, nil
+		}
+	case "blink":
+		blinkConfig := blink.Config{
+			JoinLink:        cfg.JoinLink,
+			CookieString:    cookieStr,
+			CredentialsPath: cfg.CredentialsPath,
+			Mode:            cfg.Mode,
+			ReadBuffer:      readBuf,
+			MaxQueued:       maxQueued,
+			Dialer:          cfg.Dialer,
+			DNSRouter:       cfg.DNSRouter,
+			Logger:          log,
+		}
+		switch cfg.Role {
+		case RoleCreator:
+			leave, joinLink, err := blink.ConnectCreator(ctx, blinkConfig, cfg.Accept)
+			if err != nil {
+				return nil, err
+			}
+			log.Info(fmt.Sprintf("call[blink]: join_link=%s", joinLink))
+			return &Bridge{leave: leave}, nil
+		case RoleJoiner:
+			relay, leave, err := blink.ConnectJoiner(ctx, blinkConfig)
 			if err != nil {
 				return nil, err
 			}
@@ -199,6 +230,14 @@ func (b *Bridge) ListenPacket(ctx context.Context, destination string) (net.Conn
 // ModeReliableVideo is video with KCP over it: what the service drops is sent again.
 const ModeReliableVideo = "video+kcp"
 
+// CheckOptions refuses what the platform cannot use, and a credentials_path that is not a name.
+func CheckOptions(platform, mode, credentialsPath string) error {
+	if err := CheckMode(platform, mode); err != nil {
+		return err
+	}
+	return common.CheckCredentialsName(credentialsPath)
+}
+
 // CheckMode refuses a mode the platform does not have. For the platforms that never read it, a
 // mode is still accepted, as configs with one exist.
 func CheckMode(platform string, mode string) error {
@@ -209,6 +248,8 @@ func CheckMode(platform string, mode string) error {
 			return nil
 		}
 		return E.New("call: unknown wbstream mode ", mode, ", use dc or video")
+	case "blink":
+		return blink.CheckMode(mode)
 	}
 	return nil
 }

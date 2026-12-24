@@ -41,7 +41,7 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 	if options.Platform == "" {
 		return nil, E.New("missing platform")
 	}
-	if err := call.CheckMode(options.Platform, options.Mode); err != nil { // at load: the connect is retried forever
+	if err := call.CheckOptions(options.Platform, options.Mode, options.CredentialsPath); err != nil { // at load: the connect is retried forever
 		return nil, err
 	}
 	outboundDialer, err := dialer.New(ctx, options.DialerOptions, true)
@@ -100,6 +100,7 @@ func (h *Inbound) callConfig(dnsRouter adapter.DNSRouter) call.Config {
 		Password:          h.options.Password,
 		ReadBuffer:        h.options.ReadBuffer,
 		MaxBufferedAmount: h.options.MaxBufferedAmount,
+		CredentialsPath:   h.options.CredentialsPath,
 		Role:              call.RoleCreator,
 		Accept: tunnel.AcceptHandlers{
 			TCP: func(conn net.Conn, destination string) {
