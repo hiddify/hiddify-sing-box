@@ -13,10 +13,10 @@ import (
 // and carry both a data channel (SCTP) and a video track (SRTP): the build takes the pion modules
 // under them in newer versions than the WebRTC fork was made with.
 func TestH_PeerConnectionLoopback(t *testing.T) {
-	offerer, err := NewPeerConnection(webrtc.Configuration{})
+	offerer, err := NewPeerConnection(webrtc.Configuration{}, nil, nil)
 	require.NoError(t, err)
 	defer offerer.Close()
-	answerer, err := NewPeerConnection(webrtc.Configuration{})
+	answerer, err := NewPeerConnection(webrtc.Configuration{}, nil, nil)
 	require.NoError(t, err)
 	defer answerer.Close()
 

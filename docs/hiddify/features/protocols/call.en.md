@@ -8,8 +8,9 @@ Calls, Yandex Telemost, Dion, WB Stream or Bitrix24. One side runs the inbound
 call, and the data travels as the call's video frames or WebRTC data channels. It was ported
 from sing-box-extended.
 
-**Not tested end to end in Hiddify.** Testing needs accounts on these services, so only the
-data-channel code has been checked on its own. Expect to debug it yourself.
+**Not tested on any of these services in Hiddify.** Testing needs accounts on them. What was
+tested is the tunnel against small servers of our own that play a part of a service. See
+[What is tested](#what-is-tested) for each platform. Expect to debug it yourself.
 
 ## Why use it
 
@@ -55,7 +56,9 @@ Limits:
 - **Data path.** Each connection is a numbered stream inside one tunnel. The tunnel uses one of
   two carriers:
   - Video: data is encrypted with XChaCha20-Poly1305 and sent as frames of a VP8 video track,
-    and on some services also a screen-share track.
+    and on some services also a screen-share track. A lost frame is lost, and the app's own
+    connection suffers for it. In the mode `video+kcp`, KCP runs over the frames and sends what
+    was lost again.
   - Data channel: data is sent over the call's WebRTC data channel.
 - **Start-up.** Both sides connect when sing-box starts. The server side is connected as soon as
   it has joined the call: it stays in that one call and waits for the client, however long that
@@ -113,15 +116,18 @@ cookies of your own logged-in browser session.
 | `email` | string | `""` | Inbound, `dion` only. With `password`, logs in without cookies, or again when the refresh cookie is missing or expired. |
 | `password` | string | `""` | Inbound, `dion` only. Goes with `email`. |
 | `read_buffer` | number | `32768` | Read buffer size, in bytes, for data-channel tunnels. |
+| `max_buffered_amount` | number | `1048576` | How many bytes may wait to be sent on a data channel. When more waits, the connections wait too. 0 or less is the default. |
 
 The usual dial fields (`detour`, `bind_interface` and the rest) also work. The tunnel uses them
-to reach the call service.
+to reach the call service: its web and signaling servers, the DNS lookups for them, and TURN
+servers over TCP. The media that goes over plain UDP does not use them: it leaves from the
+device's own network interfaces, also with a `detour`.
 
 ### Platforms
 
 | `platform` | Service | Inbound | `join_link` | `mode` |
 |---|---|---|---|---|
-| `vk` | VK Calls | yes | A VK call link. The last part of the path is the call token. | not used, video |
+| `vk` | VK Calls | yes | A VK call link. The last part of the path is the call token. | on the outbound `video+kcp`; anything else is video |
 | `telemost` | Yandex Telemost | yes | A Telemost conference link. | not used, video |
 | `dion` | Dion | yes | `https://dion.vc/event/<slug>`, `dion://<slug>` or the slug alone. | not used, video |
 | `wbstream` | WB Stream | yes | `https://stream.wb.ru/room/<id>`, `wbstream://<id>` or the id alone. | `dc` (default) or `video` |

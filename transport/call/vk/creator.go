@@ -4,14 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
-	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/transport/call/common"
 	"github.com/sagernet/sing-box/transport/call/tunnel"
 	"github.com/sagernet/sing-box/transport/call/wtsignal"
@@ -43,9 +40,10 @@ type Bridge struct {
 
 	// Hiddify: the bridge runs until it is closed. It had no end: a connect that gave up left it
 	// holding the call and joining it again for the rest of the process.
-	ctx    context.Context
-	cancel context.CancelFunc
-	accept tunnel.AcceptHandlers // where every bridge of this session hands its connections
+	ctx       context.Context
+	cancel    context.CancelFunc
+	maxQueued uint64                // what may wait on a data channel, 0 is the default
+	accept    tunnel.AcceptHandlers // where every bridge of this session hands its connections
 }
 
 // Close ends the bridge: the call session, its relay, the joining loop and the connections that
@@ -204,16 +202,7 @@ func (b *Bridge) handleVKMessage(raw []byte) {
 }
 
 func (b *Bridge) connectVKWs(wtURL string) error {
-	parsed, err := url.Parse(wtURL)
-	if err != nil {
-		return err
-	}
-	host := parsed.Hostname()
-	resolvedIP, err := b.resolveHost(host)
-	if err != nil {
-		return fmt.Errorf("resolve %s: %w", host, err)
-	}
-	sfu, err := wtsignal.Dial(b.ctx, wtURL, host, resolvedIP, vkOrigin)
+	sfu, err := wtsignal.Dial(b.ctx, wtURL, vkOrigin, b.dialer, b.dnsRouter)
 	if err != nil {
 		return err
 	}
@@ -227,24 +216,6 @@ func (b *Bridge) connectVKWs(wtURL string) error {
 	b.vkSeq = 0
 	b.mu.Unlock()
 	return nil
-}
-
-func (b *Bridge) resolveHost(host string) (string, error) {
-	if ip := net.ParseIP(host); ip != nil {
-		return host, nil
-	}
-	rd, hasRD := b.dialer.(dialer.ResolveDialer)
-	if b.dnsRouter == nil || !hasRD {
-		return "", fmt.Errorf("no DNS router available to resolve %s", host)
-	}
-	addrs, err := b.dnsRouter.Lookup(b.ctx, host, rd.QueryOptions())
-	if err != nil {
-		return "", err
-	}
-	if len(addrs) == 0 {
-		return "", fmt.Errorf("no addresses for %s", host)
-	}
-	return addrs[0].String(), nil
 }
 
 func (b *Bridge) initRelay() {
@@ -347,7 +318,7 @@ func (b *Bridge) Run(callInfo *CallInfo, cookieStr string, cfg VKConfig) {
 func buildWebRTCICEServers(specs []ICEServerSpec) []webrtc.ICEServer {
 	out := make([]webrtc.ICEServer, len(specs))
 	for i, s := range specs {
-		out[i] = webrtc.ICEServer{URLs: s.URLs, Username: s.Username, Credential: s.Credential}
+		out[i] = webrtc.ICEServer{URLs: common.NormalizeICEURLs(s.URLs), Username: s.Username, Credential: s.Credential}
 	}
 	return out
 }

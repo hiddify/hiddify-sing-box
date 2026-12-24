@@ -13,7 +13,6 @@ import (
 
 const (
 	hFlowHighWater = 1 << 20
-	hFlowLowWater  = hFlowHighWater / 2
 	hFlowRecheck   = 100 * time.Millisecond // a low-water event may come before the wait for it
 )
 
@@ -24,8 +23,11 @@ type hFlowChannel interface {
 	OnBufferedAmountLow(f func())
 }
 
-type hFlowGate struct {
+// FlowGate holds back data messages while a data channel has much queued.
+type FlowGate struct {
 	channel hFlowChannel
+	high    uint64 // more than this queued: wait
+	lowest  uint64 // until this is left
 	access  sync.Mutex
 	low     chan struct{}
 	done    chan struct{}
@@ -34,30 +36,41 @@ type hFlowGate struct {
 
 // limitQueue bounds what the tunnel queues on its data channel.
 func (t *DCTunnel) limitQueue(channel hFlowChannel) {
-	gate := &hFlowGate{channel: channel, low: make(chan struct{}, 1), done: make(chan struct{})}
-	channel.SetBufferedAmountLowThreshold(hFlowLowWater)
+	t.flow = NewFlowGate(channel, t.maxQueued)
+}
+
+// NewFlowGate is the gate of channel. maxQueued is what may wait on it, 0 is 1 MiB.
+func NewFlowGate(channel hFlowChannel, maxQueued uint64) *FlowGate {
+	if maxQueued == 0 {
+		maxQueued = hFlowHighWater
+	}
+	gate := &FlowGate{
+		channel: channel, high: maxQueued, lowest: maxQueued / 2,
+		low: make(chan struct{}, 1), done: make(chan struct{}),
+	}
+	channel.SetBufferedAmountLowThreshold(gate.lowest)
 	channel.OnBufferedAmountLow(func() {
 		select {
 		case gate.low <- struct{}{}:
 		default:
 		}
 	})
-	t.flow = gate
+	return gate
 }
 
-// wait returns when a data message may be queued, at once for any other message and after close.
-func (g *hFlowGate) wait(msgType byte) {
+// Wait returns when a data message may be queued, at once for any other message and after close.
+func (g *FlowGate) Wait(msgType byte) {
 	if g == nil || msgType != tunnel.MsgData {
 		return
 	}
 	g.access.Lock()
 	defer g.access.Unlock()
-	if g.channel.BufferedAmount() <= hFlowHighWater {
+	if g.channel.BufferedAmount() <= g.high {
 		return
 	}
 	timer := time.NewTicker(hFlowRecheck)
 	defer timer.Stop()
-	for g.channel.BufferedAmount() > hFlowLowWater {
+	for g.channel.BufferedAmount() > g.lowest {
 		select {
 		case <-g.low:
 		case <-timer.C:
@@ -67,7 +80,8 @@ func (g *hFlowGate) wait(msgType byte) {
 	}
 }
 
-func (g *hFlowGate) close() {
+// Close ends every wait, now and later.
+func (g *FlowGate) Close() {
 	if g != nil {
 		g.once.Do(func() { close(g.done) })
 	}

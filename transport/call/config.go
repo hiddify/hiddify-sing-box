@@ -34,7 +34,9 @@ type Config struct {
 	Email        string
 	Password     string
 	ReadBuffer   int
-	Role         Role
+	// MaxBufferedAmount is what may wait to be sent on a data channel, 0 is the default.
+	MaxBufferedAmount int
+	Role              Role
 	// Accept takes the connections that arrive through the call. A creator needs both.
 	Accept    tunnel.AcceptHandlers
 	Dialer    N.Dialer
@@ -54,6 +56,7 @@ func Connect(ctx context.Context, cfg Config) (*Bridge, error) {
 	if readBuf <= 0 {
 		readBuf = 32768
 	}
+	maxQueued := uint64(max(cfg.MaxBufferedAmount, 0))
 	log := cfg.Logger
 	if log == nil {
 		log = logger.NOP()
@@ -66,7 +69,7 @@ func Connect(ctx context.Context, cfg Config) (*Bridge, error) {
 	case "telemost":
 		switch cfg.Role {
 		case RoleCreator:
-			leave, joinLink, err := telemost.ConnectCreator(ctx, cookieStr, cfg.JoinLink, readBuf, cfg.Dialer, cfg.Accept, log)
+			leave, joinLink, err := telemost.ConnectCreator(ctx, cookieStr, cfg.JoinLink, readBuf, cfg.Dialer, cfg.DNSRouter, cfg.Accept, log)
 			if err != nil {
 				return nil, err
 			}
@@ -85,14 +88,14 @@ func Connect(ctx context.Context, cfg Config) (*Bridge, error) {
 		}
 		switch cfg.Role {
 		case RoleCreator:
-			leave, joinLink, err := wbstream.ConnectCreator(ctx, cookieStr, cfg.JoinLink, cfg.Mode, readBuf, cfg.Dialer, cfg.Accept, log)
+			leave, joinLink, err := wbstream.ConnectCreator(ctx, cookieStr, cfg.JoinLink, cfg.Mode, readBuf, maxQueued, cfg.Dialer, cfg.DNSRouter, cfg.Accept, log)
 			if err != nil {
 				return nil, err
 			}
 			log.Info(fmt.Sprintf("call[wbstream]: join_link=%s", joinLink))
 			return &Bridge{leave: leave}, nil
 		case RoleJoiner:
-			relay, leave, err := wbstream.ConnectJoiner(ctx, cfg.JoinLink, "", cfg.Mode, readBuf, cfg.Dialer, cfg.DNSRouter, log)
+			relay, leave, err := wbstream.ConnectJoiner(ctx, cfg.JoinLink, "", cfg.Mode, readBuf, maxQueued, cfg.Dialer, cfg.DNSRouter, log)
 			if err != nil {
 				return nil, err
 			}
@@ -101,14 +104,14 @@ func Connect(ctx context.Context, cfg Config) (*Bridge, error) {
 	case "vk":
 		switch cfg.Role {
 		case RoleCreator:
-			leave, joinLink, err := vk.ConnectCreator(ctx, cookieStr, cfg.JoinLink, readBuf, cfg.Dialer, cfg.DNSRouter, cfg.Accept, log)
+			leave, joinLink, err := vk.ConnectCreator(ctx, cookieStr, cfg.JoinLink, readBuf, maxQueued, cfg.Dialer, cfg.DNSRouter, cfg.Accept, log)
 			if err != nil {
 				return nil, err
 			}
 			log.Info(fmt.Sprintf("call[vk]: join_link=%s", joinLink))
 			return &Bridge{leave: leave}, nil
 		case RoleJoiner:
-			relay, leave, err := vk.ConnectJoiner(ctx, cfg.JoinLink, "", readBuf, cfg.Dialer, cfg.DNSRouter, log)
+			relay, leave, err := vk.ConnectJoiner(ctx, cfg.JoinLink, "", readBuf, cfg.Mode == ModeReliableVideo, cfg.Dialer, cfg.DNSRouter, log)
 			if err != nil {
 				return nil, err
 			}
@@ -117,7 +120,7 @@ func Connect(ctx context.Context, cfg Config) (*Bridge, error) {
 	case "bitrix":
 		switch cfg.Role {
 		case RoleJoiner:
-			relay, leave, err := bitrix.ConnectJoiner(ctx, cfg.JoinLink, "", cfg.Mode, readBuf, cfg.Dialer, log)
+			relay, leave, err := bitrix.ConnectJoiner(ctx, cfg.JoinLink, "", cfg.Mode, readBuf, maxQueued, cfg.Dialer, cfg.DNSRouter, log)
 			if err != nil {
 				return nil, err
 			}
@@ -193,14 +196,19 @@ func (b *Bridge) ListenPacket(ctx context.Context, destination string) (net.Conn
 	return b.relay.ListenPacket(ctx, destination)
 }
 
-// CheckMode refuses a mode the platform does not have; only wbstream has modes.
+// ModeReliableVideo is video with KCP over it: what the service drops is sent again.
+const ModeReliableVideo = "video+kcp"
+
+// CheckMode refuses a mode the platform does not have. For the platforms that never read it, a
+// mode is still accepted, as configs with one exist.
 func CheckMode(platform string, mode string) error {
-	if platform != "wbstream" {
-		return nil
+	switch platform {
+	case "wbstream":
+		switch mode {
+		case "", wbstream.TunnelModeDC, wbstream.TunnelModeVideo:
+			return nil
+		}
+		return E.New("call: unknown wbstream mode ", mode, ", use dc or video")
 	}
-	switch mode {
-	case "", wbstream.TunnelModeDC, wbstream.TunnelModeVideo:
-		return nil
-	}
-	return E.New("call: unknown wbstream mode ", mode, ", use dc or video")
+	return nil
 }

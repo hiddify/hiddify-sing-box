@@ -92,14 +92,15 @@ func (h *Inbound) connect(ctx context.Context, dnsRouter adapter.DNSRouter) (*ca
 // dialed past the router.
 func (h *Inbound) callConfig(dnsRouter adapter.DNSRouter) call.Config {
 	return call.Config{
-		Platform:     h.options.Platform,
-		Mode:         h.options.Mode,
-		JoinLink:     h.options.JoinLink,
-		CookieString: h.options.Cookies.Header(),
-		Email:        h.options.Email,
-		Password:     h.options.Password,
-		ReadBuffer:   h.options.ReadBuffer,
-		Role:         call.RoleCreator,
+		Platform:          h.options.Platform,
+		Mode:              h.options.Mode,
+		JoinLink:          h.options.JoinLink,
+		CookieString:      h.options.Cookies.Header(),
+		Email:             h.options.Email,
+		Password:          h.options.Password,
+		ReadBuffer:        h.options.ReadBuffer,
+		MaxBufferedAmount: h.options.MaxBufferedAmount,
+		Role:              call.RoleCreator,
 		Accept: tunnel.AcceptHandlers{
 			TCP: func(conn net.Conn, destination string) {
 				h.handleConnection(conn, M.ParseSocksaddr(destination))

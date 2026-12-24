@@ -65,15 +65,16 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	ob.startHandler = func() {
 		connectWithRetry(connectCtx, logger, func() (*call.Bridge, error) {
 			return call.Connect(connectCtx, call.Config{
-				Platform:     options.Platform,
-				Mode:         options.Mode,
-				JoinLink:     options.JoinLink,
-				CookieString: options.Cookies.Header(),
-				ReadBuffer:   options.ReadBuffer,
-				Role:         call.RoleJoiner,
-				Dialer:       outboundDialer,
-				DNSRouter:    dnsRouter,
-				Logger:       logger,
+				Platform:          options.Platform,
+				Mode:              options.Mode,
+				JoinLink:          options.JoinLink,
+				CookieString:      options.Cookies.Header(),
+				ReadBuffer:        options.ReadBuffer,
+				MaxBufferedAmount: options.MaxBufferedAmount,
+				Role:              call.RoleJoiner,
+				Dialer:            outboundDialer,
+				DNSRouter:         dnsRouter,
+				Logger:            logger,
 			})
 		}, ob.bridge.Store, func() { close(ob.await) })
 	}

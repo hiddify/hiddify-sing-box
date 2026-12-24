@@ -56,6 +56,7 @@ require (
 	github.com/pion/datachannel v1.6.2
 	github.com/pion/interceptor v0.1.48
 	github.com/pion/rtp v1.10.6
+	github.com/pion/transport/v4 v4.1.0
 	github.com/pion/turn/v4 v4.1.4
 	github.com/pires/go-proxyproto v0.16.0
 	github.com/pkg/sftp v1.13.10
@@ -223,7 +224,6 @@ require (
 	github.com/pion/stun v0.6.1 // indirect
 	github.com/pion/stun/v3 v3.1.7 // indirect
 	github.com/pion/transport/v2 v2.2.4 // indirect
-	github.com/pion/transport/v4 v4.1.0 // indirect
 	github.com/pion/transport/v5 v5.1.7 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/puzpuzpuz/xsync/v4 v4.5.2 // indirect
