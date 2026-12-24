@@ -7,11 +7,16 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"sync"
 	"time"
+
+	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/transport/call/common"
+	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
 
 	headless "github.com/kulikov0/headless-client"
 	"github.com/kulikov0/headless-client/quic"
@@ -53,31 +58,52 @@ type Conn struct {
 
 // Dial opens the session. Hiddify: ctx ends the dial, so a bridge that is closed does not wait
 // out the timeout.
-func Dial(ctx context.Context, endpoint, serverName, resolvedIP, origin string) (*Conn, error) {
+func Dial(ctx context.Context, endpoint, origin string, dialer N.Dialer, dnsRouter adapter.DNSRouter) (*Conn, error) {
 	target, err := url.Parse(endpoint)
 	if err != nil {
 		return nil, err
 	}
-	port := target.Port()
-	if port == "" {
-		port = "443"
+	port := uint64(443)
+	if target.Port() != "" {
+		port, err = strconv.ParseUint(target.Port(), 10, 16)
+		if err != nil {
+			return nil, err
+		}
 	}
 	compress := target.Query().Get("compression") == "deflate-raw"
-
-	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
+	dialContext, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
-
-	qconn, err := headless.ChromeWindows.DialQUIC(dialCtx, net.JoinHostPort(resolvedIP, port), headless.QUICOptions{
+	addresses, err := common.ResolveHost(dialContext, dnsRouter, dialer, target.Hostname())
+	if err != nil {
+		return nil, err
+	}
+	if dialer == nil {
+		return nil, fmt.Errorf("wt: missing sing-box dialer")
+	}
+	destination := M.SocksaddrFrom(addresses[0], uint16(port))
+	packetConnection, err := dialer.ListenPacket(dialContext, destination)
+	if err != nil {
+		return nil, err
+	}
+	tlsConfig, quicConfig := headless.ChromeWindows.QUICConfig(headless.QUICOptions{
 		Transport:          headless.QUICWebTransport,
-		ServerName:         serverName,
+		ServerName:         target.Hostname(),
 		InsecureSkipVerify: true,
 		EnableDatagrams:    true,
 		KeepAlivePeriod:    keepAlivePeriod,
 		MaxIdleTimeout:     maxIdleTimeout,
 	})
+	transport := &quic.Transport{Conn: packetConnection}
+	qconn, err := transport.DialEarly(dialContext, destination.UDPAddr(), tlsConfig, quicConfig)
 	if err != nil {
+		transport.Close()
+		packetConnection.Close()
 		return nil, fmt.Errorf("wt dial: %w", err)
 	}
+	context.AfterFunc(qconn.Context(), func() {
+		transport.Close()
+		packetConnection.Close()
+	})
 
 	// The SFU advertises HTTP/3 datagrams but never negotiates them at the QUIC
 	// layer, and only EnableDatagrams feeds the check that closes the connection.
@@ -102,9 +128,9 @@ func Dial(ctx context.Context, endpoint, serverName, resolvedIP, origin string) 
 
 	select {
 	case <-control.ReceivedSettings():
-	case <-dialCtx.Done():
+	case <-dialContext.Done():
 		qconn.CloseWithError(0, "")
-		return nil, fmt.Errorf("wt settings: %w", dialCtx.Err())
+		return nil, fmt.Errorf("wt settings: %w", dialContext.Err())
 	}
 	settings := control.Settings()
 	if !settings.EnableExtendedConnect {
@@ -120,7 +146,7 @@ func Dial(ctx context.Context, endpoint, serverName, resolvedIP, origin string) 
 		return nil, fmt.Errorf("wt: server did not enable webtransport")
 	}
 
-	requestStr, err := control.OpenRequestStream(dialCtx)
+	requestStr, err := control.OpenRequestStream(dialContext)
 	if err != nil {
 		qconn.CloseWithError(0, "")
 		return nil, err
@@ -132,7 +158,7 @@ func Dial(ctx context.Context, endpoint, serverName, resolvedIP, origin string) 
 		Proto:  protocolHeaderLegacy,
 		Host:   target.Host,
 		URL:    target,
-	}).WithContext(dialCtx)
+	}).WithContext(dialContext)
 	if err := requestStr.SendRequestHeader(req); err != nil {
 		qconn.CloseWithError(0, "")
 		return nil, err

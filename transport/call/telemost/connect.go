@@ -17,16 +17,14 @@ import (
 //
 // Hiddify: it waited 60 s for a first peer and failed without one, and the inbound tried again:
 // a server nobody had joined yet made a new conference every two minutes.
-func ConnectCreator(ctx context.Context, cookieStr, joinLink string, readBuf int, dialer N.Dialer, accept tunnel.AcceptHandlers, logger logger.ContextLogger) (func(), string, error) {
-	cfg, err := FetchConfig(dialer, logger)
-	if err != nil {
-		return nil, "", err
-	}
+func ConnectCreator(ctx context.Context, cookieStr, joinLink string, readBuf int, dialer N.Dialer, dnsRouter adapter.DNSRouter, accept tunnel.AcceptHandlers, logger logger.ContextLogger) (func(), string, error) {
+	config := FetchConfig(dialer, logger)
+	var err error
 	var connInfo *ConnInfo
 	if joinLink != "" {
-		connInfo, err = joinExistingConference(dialer, cookieStr, joinLink, cfg, logger)
+		connInfo, err = joinExistingConference(dialer, cookieStr, joinLink, config, logger)
 	} else {
-		connInfo, err = CreateAndJoinCall(dialer, cookieStr, cfg, logger)
+		connInfo, err = CreateAndJoinCall(dialer, cookieStr, config, logger)
 	}
 	if err != nil {
 		return nil, "", err
@@ -39,13 +37,14 @@ func ConnectCreator(ctx context.Context, cookieStr, joinLink string, readBuf int
 		ctx:       bridgeCtx,
 		cancel:    cancel,
 		connInfo:  connInfo,
-		config:    cfg,
+		config:    config,
 		cookieStr: cookieStr,
 		peers:     make(map[string]string),
 		seenPids:  make(map[string]bool),
 		readBuf:   readBuf,
 		dialer:    dialer,
 		accept:    accept,
+		dnsRouter: dnsRouter,
 		logger:    logger,
 	}
 	go bridge.Run()
@@ -75,11 +74,8 @@ func ConnectJoiner(ctx context.Context, joinLink, displayName string, readBuf in
 
 func CreateConferenceForTest(dialer N.Dialer, cookieStr string) (string, error) {
 	nop := logger.NOP()
-	cfg, err := FetchConfig(dialer, nop)
-	if err != nil {
-		return "", err
-	}
-	connInfo, err := CreateAndJoinCall(dialer, cookieStr, cfg, nop)
+	config := FetchConfig(dialer, nop)
+	connInfo, err := CreateAndJoinCall(dialer, cookieStr, config, nop)
 	if err != nil {
 		return "", err
 	}

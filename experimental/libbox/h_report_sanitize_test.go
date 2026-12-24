@@ -25,6 +25,18 @@ func TestH_SanitizeReportKeepsTimes(t *testing.T) {
 	}
 }
 
+// The link of a call is the key of its tunnel, and a login link logs in.
+func TestH_SanitizeReportHidesCallLinks(t *testing.T) {
+	for input, expected := range map[string]string{
+		"call[blink]: join_link=blink://4242":                               "call[blink]: join_link=<link>",
+		"call[dion]: join_link=dion://slug next":                            "call[dion]: join_link=<link> next",
+		"call[wbstream]: join_link=wbstream://room":                         "call[wbstream]: join_link=<link>",
+		"log in: https://blinkmap.com/deeplink/webapp/login?wat=0123456789": "log in: https://<host>",
+	} {
+		require.Equal(t, expected, string(sanitizeReportText([]byte(input))), input)
+	}
+}
+
 // Domains are the sites the user opened; their top-level domain stays, and file names, traces
 // and paths are not domains.
 func TestH_SanitizeReportHidesDomains(t *testing.T) {

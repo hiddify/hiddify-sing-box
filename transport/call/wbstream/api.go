@@ -360,9 +360,6 @@ func SetParticipantPermissions(client *http.Client, accessToken, roomID, partici
 }
 
 func KickParticipant(client *http.Client, accessToken, roomID, participantID string) error {
-	if client == nil {
-		client = headless.ChromeWindows.HTTPClient()
-	}
 	kickURL := fmt.Sprintf("%s/api-room-manager/api/v1/room/%s/participant/%s/kick", APIBase, roomID, participantID)
 	req, err := http.NewRequest("DELETE", kickURL, strings.NewReader("{}"))
 	if err != nil {
@@ -384,11 +381,7 @@ func KickParticipant(client *http.Client, accessToken, roomID, participantID str
 
 func (t *cookieTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	req.Header.Set("Cookie", t.cookie)
-	base := t.base
-	if base == nil {
-		base = headless.ChromeWindows.HTTPClient().Transport
-	}
-	return base.RoundTrip(req)
+	return t.base.RoundTrip(req)
 }
 
 func httpDo(client *http.Client, req *http.Request) (*http.Response, error) {
@@ -399,7 +392,7 @@ func httpDo(client *http.Client, req *http.Request) (*http.Response, error) {
 		}
 	}
 	if client == nil {
-		client = headless.ChromeWindows.HTTPClient()
+		return nil, fmt.Errorf("wbstream: missing HTTP client")
 	}
 	return client.Do(req)
 }
@@ -407,9 +400,6 @@ func httpDo(client *http.Client, req *http.Request) (*http.Response, error) {
 func clientWithCookies(client *http.Client, cookieHeader string) *http.Client {
 	if cookieHeader == "" {
 		return client
-	}
-	if client == nil {
-		client = headless.ChromeWindows.HTTPClient()
 	}
 	wrapped := *client
 	wrapped.Transport = &cookieTransport{base: client.Transport, cookie: cookieHeader}

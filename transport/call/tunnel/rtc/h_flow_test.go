@@ -103,3 +103,30 @@ func TestH_DataChannelQueueEndsWithTheChannel(t *testing.T) {
 		t.Fatal("a send waits on a closed channel")
 	}
 }
+
+// max_buffered_amount sets how much may be queued.
+func TestH_DataChannelQueueLimitIsSet(t *testing.T) {
+	const chunk, limit = 1024, 8 * 1024
+	channel := new(hSlowChannel)
+	dcTunnel := &DCTunnel{raw: channel, logger: benchLogger{}, readBuf: 4096, maxQueued: limit}
+	dcTunnel.limitQueue(channel)
+	frame := tunnel.EncodeFrame(1, tunnel.MsgData, make([]byte, chunk))
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		for range 64 {
+			dcTunnel.SendData(frame)
+		}
+	}()
+	require.Eventually(t, func() bool {
+		time.Sleep(5 * time.Millisecond)
+		channel.drain()
+		select {
+		case <-sent:
+			return true
+		default:
+			return false
+		}
+	}, 10*time.Second, time.Millisecond)
+	require.LessOrEqual(t, channel.most, uint64(limit+2*chunk))
+}

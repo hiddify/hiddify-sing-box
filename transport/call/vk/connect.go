@@ -21,7 +21,7 @@ import (
 // and the inbound tried again: a server nobody had joined yet started one more call session
 // every two minutes, none of which could be stopped, and a peer that joined one of them later
 // was served by a bridge without the inbound's handlers.
-func ConnectCreator(ctx context.Context, cookieStr, joinLink string, readBuf int, dialer N.Dialer, dnsRouter adapter.DNSRouter, accept tunnel.AcceptHandlers, logger logger.ContextLogger) (func(), string, error) {
+func ConnectCreator(ctx context.Context, cookieStr, joinLink string, readBuf int, maxQueued uint64, dialer N.Dialer, dnsRouter adapter.DNSRouter, accept tunnel.AcceptHandlers, logger logger.ContextLogger) (func(), string, error) {
 	cfg, err := FetchConfig(logger)
 	if err != nil {
 		return nil, "", err
@@ -43,6 +43,7 @@ func ConnectCreator(ctx context.Context, cookieStr, joinLink string, readBuf int
 		return nil, "", fmt.Errorf("vk: obfuscator init: %w", err)
 	}
 	bridge := newBridge(dialer, dnsRouter, readBuf, obf, accept, logger)
+	bridge.maxQueued = maxQueued
 	go bridge.Run(callInfo, cookieStr, cfg)
 	return bridge.Close, callInfo.JoinLink, nil
 }
@@ -61,7 +62,9 @@ func newBridge(dialer N.Dialer, dnsRouter adapter.DNSRouter, readBuf int, obf *t
 	}
 	bridge.newRelay = func() Relay {
 		ur := NewTunnelRelay(dialer, logger)
+		ur.dnsRouter = dnsRouter
 		ur.readBufSize = readBuf
+		ur.maximumBufferedAmount = bridge.maxQueued
 		ur.SetObfuscator(obf)
 		ur.OnConnected = bridge.tunnelConnected
 		return ur
@@ -91,8 +94,8 @@ func (b *Bridge) tunnelConnected(tun tunnel.DataTunnel) {
 }
 
 // ConnectJoiner joins the call and returns the bridge to dial through, and the function that
-// leaves the call.
-func ConnectJoiner(ctx context.Context, joinLink, displayName string, readBuf int, dialer N.Dialer, dnsRouter adapter.DNSRouter, logger logger.ContextLogger) (*tunnel.RelayBridge, func(), error) {
+// leaves the call. reliable runs KCP over the video track; the creator sees it by itself.
+func ConnectJoiner(ctx context.Context, joinLink, displayName string, readBuf int, reliable bool, dialer N.Dialer, dnsRouter adapter.DNSRouter, logger logger.ContextLogger) (*tunnel.RelayBridge, func(), error) {
 	if displayName == "" {
 		displayName = "Joiner"
 	}
@@ -108,6 +111,7 @@ func ConnectJoiner(ctx context.Context, joinLink, displayName string, readBuf in
 		return nil, nil, fmt.Errorf("vk: decode auth params: %w", err)
 	}
 	params.TunnelMode = "video"
+	params.Reliable = reliable
 	paramsJSON, err := json.Marshal(params)
 	if err != nil {
 		return nil, nil, fmt.Errorf("vk: encode auth params: %w", err)
