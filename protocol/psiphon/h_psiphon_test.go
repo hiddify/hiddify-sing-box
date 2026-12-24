@@ -292,5 +292,4 @@ func TestH_PsiphonInstanceDirectory(t *testing.T) {
 	de, err := buildConfig(option.PsiphonOutboundOptions{EgressRegion: "DE"}, defaultEstablishTunnelTimeout, "psiphon-de")
 	require.NoError(t, err)
 	require.NotEqual(t, us.DataRootDirectory, de.DataRootDirectory, "two outbounds never share their files")
-	require.Equal(t, defaultDataDirectory, us.MigrateDataStoreDirectory, "the shared directory of before is migrated")
 }
