@@ -40,9 +40,6 @@ func TestH_PsiphonBuildConfigDefaults(t *testing.T) {
 	require.Empty(t, config.EgressRegion)
 	require.NotNil(t, config.EstablishTunnelTimeoutSeconds)
 	require.Equal(t, 180, *config.EstablishTunnelTimeoutSeconds)
-	require.Equal(t, defaultDataDirectory, config.MigrateDataStoreDirectory)
-	require.Equal(t, defaultDataDirectory, config.MigrateObfuscatedServerListDownloadDirectory)
-	require.Equal(t, filepath.Join(defaultDataDirectory, "server_list_compressed"), config.MigrateRemoteServerListDownloadFilename)
 }
 
 func TestH_PsiphonBuildConfigOverrides(t *testing.T) {
@@ -78,8 +75,6 @@ func TestH_PsiphonBuildConfigOverrides(t *testing.T) {
 	require.Equal(t, "socks5://127.0.0.1:1080", config.UpstreamProxyURL)
 	require.False(t, config.AllowDefaultDNSResolverWithBindToDevice)
 	require.Equal(t, 90, *config.EstablishTunnelTimeoutSeconds)
-	require.Equal(t, modDir, config.MigrateDataStoreDirectory, "Psiphon's own files are never migrated into it")
-	require.Equal(t, filepath.Join(modDir, "server_list_compressed"), config.MigrateRemoteServerListDownloadFilename)
 }
 
 func TestH_PsiphonDurationToSeconds(t *testing.T) {

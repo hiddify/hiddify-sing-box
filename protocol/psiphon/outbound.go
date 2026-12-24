@@ -371,12 +371,8 @@ func buildConfig(options option.PsiphonOutboundOptions, timeout time.Duration, t
 		dataDir = modDataDirectory(dataDir, config, options.ServerEntriesFile) //H
 	} //H
 	// each outbound downloads into a directory of its own: several Psiphon outbounds run at once
-	// (one per egress region), and must not write the same server list files. What was kept in
-	// the shared directory before is migrated.
+	// (one per egress region), and must not write the same server list files.
 	config.DataRootDirectory = filepath.Join(dataDir, instanceDirectory(tag))
-	config.MigrateDataStoreDirectory = dataDir
-	config.MigrateObfuscatedServerListDownloadDirectory = dataDir
-	config.MigrateRemoteServerListDownloadFilename = filepath.Join(dataDir, "server_list_compressed")
 	config.DisableLocalHTTPProxy = true
 	config.DisableLocalSocksProxy = true
 	return config, nil

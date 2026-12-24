@@ -25,9 +25,6 @@ func TestH_PsiphonServerAffinityGracePeriodCommitted(t *testing.T) {
 	config, err := buildConfig(option.PsiphonOutboundOptions{ServerAffinityGracePeriod: badoption.Duration(8 * time.Second)}, time.Minute, "psiphon")
 	require.NoError(t, err)
 	config.DataRootDirectory = t.TempDir()
-	config.MigrateDataStoreDirectory = ""
-	config.MigrateObfuscatedServerListDownloadDirectory = ""
-	config.MigrateRemoteServerListDownloadFilename = ""
 	require.NoError(t, config.Commit(false))
 	require.Equal(t, 8*time.Second, config.GetParameters().Get().Duration("EstablishTunnelServerAffinityGracePeriod"))
 }

@@ -26,6 +26,22 @@ func TestH_PsiphonProtocolModeAutoKeepsEveryProtocol(t *testing.T) {
 	}
 }
 
+// The LIGHT protocols of the tunnel core need a proxy of their own, which no option gives: no mode
+// tries them, and the core leaves them out of a list that names none.
+func TestH_PsiphonModesLeaveLightOut(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"auto", "direct", "cdn", "inproxy"} {
+		config, err := buildConfig(psiphonModeOptions(mode, ""), defaultEstablishTunnelTimeout, "psiphon")
+		require.NoError(t, err)
+		require.False(t, protocol.TunnelProtocols(config.LimitTunnelProtocols).HasLightTunnelProtocols(), mode)
+		require.False(t, config.EnablePersonalLightProxyTunnels, mode)
+		require.False(t, config.EnableLightProxyFallback, mode)
+	}
+	for _, tunnelProtocol := range protocol.LightTunnelProtocols {
+		require.Contains(t, []string(protocol.DefaultDisabledTunnelProtocols), tunnelProtocol)
+	}
+}
+
 func TestH_PsiphonProtocolModeDirect(t *testing.T) {
 	t.Parallel()
 	config, err := buildConfig(psiphonModeOptions("direct", ""), defaultEstablishTunnelTimeout, "psiphon")
