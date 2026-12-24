@@ -125,7 +125,7 @@
 - [patterniha/MITM-DomainFronting](https://github.com/patterniha/MITM-DomainFronting): نام‌های سرور در فهرست لبه‌های CDN.
 - [Psiphon-Labs/psiphon-tls](https://github.com/Psiphon-Labs/psiphon-tls) و [Psiphon-Labs/quic-go](https://github.com/Psiphon-Labs/quic-go): TLS و QUIC در Psiphon.
 - [Diniboy1123/usque](https://github.com/Diniboy1123/usque): WARP روی MASQUE.
-- [shtorm-7/connect-ip-go](https://github.com/shtorm-7/connect-ip-go)، [shtorm-7/sing-dns](https://github.com/shtorm-7/sing-dns) و [shtorm-7/dnscrypt](https://github.com/shtorm-7/dnscrypt): فورک‌هایی که sing-box-extended به کار می‌برد.
+- [shtorm-7/sing-dns](https://github.com/shtorm-7/sing-dns) و [shtorm-7/dnscrypt](https://github.com/shtorm-7/dnscrypt): فورک‌هایی که sing-box-extended به کار می‌برد.
 - [starifly/sing-vmess](https://github.com/starifly/sing-vmess): رمزنگاری VLESS.
 - [refraction-networking/utls](https://github.com/refraction-networking/utls) و [metacubex/utls](https://github.com/metacubex/utls): اثرانگشت‌های TLS.
 - [GFW-knocker](https://github.com/GFW-knocker): بسته‌های noise در WireGuard.

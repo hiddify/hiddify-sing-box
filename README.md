@@ -167,7 +167,6 @@ Besides sing-box, this fork takes work from other forks and projects. Thank you 
 - [shtorm-7/sing-box-extended](https://github.com/shtorm-7/sing-box-extended): the base of this
   fork, with AmneziaWG, WARP, tunneling, Mieru, XHTTP, SDNS, unified delay, mKCP, Sudoku, Bond, the
   call tunnel and the fallback group, and its forks of
-  [connect-ip-go](https://github.com/shtorm-7/connect-ip-go),
   [sing-dns](https://github.com/shtorm-7/sing-dns) and
   [dnscrypt](https://github.com/shtorm-7/dnscrypt).
 - [Leadaxe/sing-box-lx](https://github.com/Leadaxe/sing-box-lx): many fixes and specs, the

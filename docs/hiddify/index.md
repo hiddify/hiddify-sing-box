@@ -123,7 +123,7 @@ Hiddify's features build on these projects. Each feature page names what it take
 - [patterniha/MITM-DomainFronting](https://github.com/patterniha/MITM-DomainFronting): server names in the CDN edge lists.
 - [Psiphon-Labs/psiphon-tls](https://github.com/Psiphon-Labs/psiphon-tls) and [Psiphon-Labs/quic-go](https://github.com/Psiphon-Labs/quic-go): Psiphon's TLS and QUIC.
 - [Diniboy1123/usque](https://github.com/Diniboy1123/usque): WARP over MASQUE.
-- [shtorm-7/connect-ip-go](https://github.com/shtorm-7/connect-ip-go), [shtorm-7/sing-dns](https://github.com/shtorm-7/sing-dns) and [shtorm-7/dnscrypt](https://github.com/shtorm-7/dnscrypt): the forks sing-box-extended uses.
+- [shtorm-7/sing-dns](https://github.com/shtorm-7/sing-dns) and [shtorm-7/dnscrypt](https://github.com/shtorm-7/dnscrypt): the forks sing-box-extended uses.
 - [starifly/sing-vmess](https://github.com/starifly/sing-vmess): VLESS encryption.
 - [refraction-networking/utls](https://github.com/refraction-networking/utls) and [metacubex/utls](https://github.com/metacubex/utls): TLS fingerprints.
 - [GFW-knocker](https://github.com/GFW-knocker): the WireGuard noise packets.
