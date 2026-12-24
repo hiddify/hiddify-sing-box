@@ -231,7 +231,7 @@ require (
 	github.com/refraction-networking/ed25519 v0.1.2 // indirect
 	github.com/refraction-networking/gotapdance v1.7.10 // indirect
 	github.com/refraction-networking/obfs4 v0.1.2 // indirect
-	github.com/refraction-networking/utls v1.8.3-0.20261108164504-a13c59ffe98b // indirect
+	github.com/refraction-networking/utls v1.8.3-0.20261118233537-360383f893fb // indirect
 	github.com/safchain/ethtool v0.7.0 // indirect
 	github.com/sagernet/bbolt v0.0.0-20261124060517-2ab7bd6d2bff // indirect
 	github.com/sagernet/cors v1.2.1 // indirect
@@ -362,7 +362,7 @@ replace github.com/sagernet/gvisor => ../replace/gvisor
 
 replace github.com/sagernet/sing-mux => ../replace/sing-mux
 
-replace github.com/metacubex/utls => github.com/Leadaxe/utls-lx v1.8.8-0.20261011005638-ad69b191e2f8
+replace github.com/metacubex/utls => github.com/Leadaxe/utls-lx v1.8.8-0.20261114124401-5b1d579d1486
 
 replace github.com/sagernet/sing => ../replace/sing
 

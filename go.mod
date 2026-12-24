@@ -59,7 +59,7 @@ require (
 	github.com/pion/turn/v4 v4.1.4
 	github.com/pires/go-proxyproto v0.16.0
 	github.com/pkg/sftp v1.13.10
-	github.com/refraction-networking/utls v1.8.3-0.20261108164504-a13c59ffe98b
+	github.com/refraction-networking/utls v1.8.3-0.20261118233537-360383f893fb
 	github.com/sagernet/asc-go v0.0.0-20260914163356-9e3d45a797c1
 	github.com/sagernet/bbolt v0.0.0-20261124060517-2ab7bd6d2bff
 	github.com/sagernet/cors v1.2.1
@@ -351,7 +351,7 @@ replace github.com/sagernet/gvisor => ./replace/gvisor
 
 replace github.com/sagernet/sing-mux => ./replace/sing-mux
 
-replace github.com/metacubex/utls => github.com/Leadaxe/utls-lx v1.8.8-0.20261011005638-ad69b191e2f8
+replace github.com/metacubex/utls => github.com/Leadaxe/utls-lx v1.8.8-0.20261114124401-5b1d579d1486
 
 replace github.com/sagernet/sing => ./replace/sing
 
