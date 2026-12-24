@@ -125,6 +125,69 @@ func TestH_BudgetIsSharedWithUploads(t *testing.T) {
 	require.EqualValues(t, 6<<20, growthBudget())
 }
 
+// On a router every kind of connection starts with half, and a window grows only for an app that keeps
+// reading: any app takes its first megabytes at once.
+func TestH_SmallPool(t *testing.T) {
+	requireBudgetFree(t)
+	enabled, before := Enabled, pool
+	defer func() { Enabled, pool = enabled, before }()
+	Enabled = true
+	pool = dynbuf.NewPool(nil)
+	pool.SetLimit(26<<20, func() (uint64, uint64) { return 26 << 20, 26 << 20 })
+	require.EqualValues(t, startWindow/2, NewConn(nil).(*Conn).start)
+	c := NewLazyConn(nil)
+	require.EqualValues(t, startWindow/2, c.start)
+	require.EqualValues(t, startWindow, NewReportedConn(nil).start, "grpc-go's messages need it")
+
+	c.clientWindow = 6 << 20
+	now := time.Now()
+	s := &stream{window: c.start, roundStart: now, paceStart: now}
+	defer c.setWindow(s, 0)
+	for read := int64(0); read < 4*c.start; read += c.start / 2 {
+		s.round = c.start
+		c.update(s, c.start/2, now)
+	}
+	require.Equal(t, c.start, s.window)
+	addGrown(pool.Room()) // others have it all
+	defer addGrown(-pool.Room())
+	c.setWindow(s, 3*startWindow/4) // where a shrink may leave it
+	for range 100 {
+		s.round = s.window
+		c.update(s, c.start/2, now)
+	}
+	require.EqualValues(t, startWindow, s.window, "one that is read has the ordinary window all the same")
+}
+
+// On a crowded line a stream waits for its turn, which says what the line carries. When nobody gets
+// anything it is the server that has nothing to send.
+func TestH_WaitingForOthersIsMeasured(t *testing.T) {
+	for _, crowded := range []bool{true, false} {
+		conn := newConn(memoryConn{}, startWindow, pressureWindow)
+		conn.clientWindow = 4 << 20
+		conn.sent(frameHeaders, 1)
+		conn.sent(frameHeaders, 3)
+		s := conn.streams[1]
+		for range 2 {
+			conn.received(16<<10, frameData, 0, 1)
+			conn.update(s, 16<<10, time.Now())
+			time.Sleep(paceTime + 50*time.Millisecond)
+			if crowded {
+				for range startWindow >> 14 {
+					conn.received(16<<10, frameData, 0, 3)
+				}
+			}
+		}
+		conn.received(16<<10, frameData, 0, 1)
+		conn.update(s, 16<<10, time.Now())
+		if crowded {
+			require.EqualValues(t, startWindow, s.useful, "slow, but no less than it started with")
+		} else {
+			require.Zero(t, s.useful)
+		}
+		conn.end()
+	}
+}
+
 // What nobody reads stays with the server.
 func TestH_UnreadStreamsHoldLittle(t *testing.T) {
 	get, sent := open(t, 0, managed)
@@ -226,7 +289,8 @@ func TestH_IdleStreamsGiveUpTheirShare(t *testing.T) {
 	// fast reads until the window is as large as the budget lets it be
 	run := func(id uint32) int64 {
 		s := conn.streams[id]
-		for range 200 {
+		s.useful, s.paceStart = 1<<30, now // the line carries any speed
+		for range 2100 {                   // up to eight times 4 MB, the proof it takes when memory is short
 			conn.received(16<<10, frameData, 0, id)
 			conn.update(s, 16<<10, now)
 			s.roundStart = now

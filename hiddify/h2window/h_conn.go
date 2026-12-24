@@ -27,9 +27,19 @@ const (
 	startWindow = 256 << 10
 	// pressureWindow is what a window shrinks to when the process is short of memory.
 	pressureWindow = 64 << 10
+	// smallPool is so little memory for all windows that streams start with half: what they start with is
+	// not counted, and forty of them would hold more than the pool.
+	smallPool = 10 << 20
 	// idleAfter is how long a stream must carry next to nothing for its window to leave the budget.
 	// Two streams that were fast and stay open would hold all of it, and every new one stay slow.
 	idleAfter = 3 * time.Second
+	// provenReads is how many windows an app must have read for its stream to grow while memory is short.
+	provenReads = 8
+	// paceTime is how long a stream is watched to see what the line carries.
+	paceTime = 500 * time.Millisecond
+	// usefulTrips is how many round trips of what the line carries a window may hold: one is needed, a
+	// second to see that more would be faster, and the rest is for a speed that goes up and down.
+	usefulTrips = 8
 	// useStep is the least that counts as use: a keep-alive now and then does not.
 	useStep = startWindow / 2
 
@@ -128,6 +138,7 @@ type Conn struct {
 	settled      bool // the server answered the first SETTINGS
 	rtt          time.Duration
 	streams      map[uint32]*stream
+	total        int64           // received on all streams
 	next         func(id uint32) // see OnNextStream
 	grants       []byte          // WINDOW_UPDATE frames to write between two of the client's
 }
@@ -138,9 +149,17 @@ type stream struct {
 	roundStart time.Time
 	round      int64 // received since roundStart
 
+	// what came since paceStart, without the times when nothing did, to see what the line carries
+	pace                int64
+	paceStart, lastData time.Time
+	totalThen           int64 // the connection's total at lastData
+	waited              bool  // the measurement has a time without data in it, while others got some
+	useful              int64 // the largest window the line has use for, by that; 0 when not known yet
+
 	// for NewReportedConn, in all: what the reader reported, what the client told the server, and
 	// what of it the server was granted
 	reported, told, granted int64
+	readInAll               int64 // what the client gave back in all
 	// what the server may have sent in all, and what it is still to be granted when the client
 	// allows more
 	allowance, owed int64
@@ -153,14 +172,24 @@ type stream struct {
 }
 
 // took counts what the client has read.
-func (s *stream) took(n int64) { s.unread.Store(max(0, s.unread.Load()-n)) }
+func (s *stream) took(n int64) {
+	s.unread.Store(max(0, s.unread.Load()-n))
+	s.readInAll += n
+}
 
 // NewConn is for the connection the HTTP/2 client uses, inside TLS, before anything is written.
 func NewConn(conn net.Conn) net.Conn {
 	if !Enabled {
 		return conn
 	}
-	return newConn(conn, startWindow, pressureWindow)
+	return newConn(conn, firstWindow(), pressureWindow)
+}
+
+func firstWindow() int64 {
+	if pool.Check(); pool.Lasting() < smallPool {
+		return startWindow / 2
+	}
+	return startWindow
 }
 
 // NewReportedConn is for grpc-go, which starts with HTTP/2's own window of 64 KB and measures the
@@ -181,7 +210,7 @@ func NewReportedConn(conn net.Conn) *Conn {
 // forever, so whoever reads the streams says what was read with Consumed.
 func NewLazyConn(conn net.Conn) *Conn {
 	c := NewReportedConn(conn)
-	c.least = pressureWindow
+	c.start, c.least = firstWindow(), pressureWindow
 	return c
 }
 
@@ -425,8 +454,9 @@ func (c *Conn) update(s *stream, increment int64, now time.Time) int64 {
 	excess := s.window - least
 	if pressure == PressureNone && unread < s.window/2 {
 		// all is well with this stream, but idle ones that carry data again may need their share back
-		excess = min(excess, grown.Load()-growthBudget())
+		excess = min(s.window-max(least, startWindow), grown.Load()-growthBudget())
 	}
+	excess = max(excess, s.tooLarge(c, now)) // of the line, or of an app that reads slowly
 	switch {
 	case excess > 0:
 		// an increment of 0 is an error in HTTP/2
@@ -443,12 +473,49 @@ func (c *Conn) update(s *stream, increment int64, now time.Time) int64 {
 			break
 		}
 		by := min(s.window, c.clientWindow-s.window)
+		if s.window < startWindow {
+			by = min(by, startWindow-s.window) // a step past it may be refused, and this one is not
+		}
+		if s.useful > 0 && s.window+by > s.useful {
+			break // a full line brings data in bursts, each of which looks fast
+		}
+		if s.useful == 0 && s.window+by > 2*c.start && c.least < c.start {
+			break // and with pauses so long that there was nothing to measure yet; grpc-go needs it at once
+		}
+		// Any app takes its first megabytes at once, into buffers of its own, and one that then stops
+		// keeps a large window for nothing. So in a small pool, and once half of the budget is taken, a
+		// window grows only for a stream that was read for longer.
+		if (pool.Lasting() < smallPool || grown.Load() > growthBudget()/2) && s.readInAll < provenReads*s.window {
+			break
+		}
 		if by > 0 && c.grow(s, by, now) {
 			s.round, s.roundStart = 0, now
 			return increment + by
 		}
 	}
 	return increment
+}
+
+// tooLarge is how much larger the window is than the line has use for. The window is what the server
+// may have on the way: more than a round trip carries only waits in front of the slowest part of the
+// line, together with everything else that goes there. Twenty downloads with 256 KB each had 2 seconds
+// of data waiting on a line of 50 Mbit/s.
+func (s *stream) tooLarge(c *Conn, now time.Time) int64 {
+	if took := now.Sub(s.paceStart); took >= paceTime {
+		least := c.least
+		if s.waited {
+			least = c.start // it may have been the server's pause after all
+		}
+		s.useful = max(least, int64(usefulTrips*float64(s.pace)/took.Seconds()*c.rtt.Seconds()))
+		s.pace, s.paceStart, s.waited = 0, now, false
+	}
+	if s.useful == 0 || s.window <= s.useful {
+		return 0
+	}
+	if s.useful == c.start {
+		return s.window - c.start
+	}
+	return s.window - max(c.least, s.useful/2)
 }
 
 func (c *Conn) setWindow(s *stream, window int64) {
@@ -466,7 +533,9 @@ func (c *Conn) grow(s *stream, by int64, now time.Time) bool {
 	budgetAccess.Lock()
 	defer budgetAccess.Unlock()
 	need := above - s.above
-	if grown.Load()+need > growthBudget() {
+	// up to the ordinary first window the budget does not matter: where streams start with half, those
+	// that are read could never have it once the pool is full
+	if s.window+by > startWindow && grown.Load()+need > growthBudget() {
 		for other := range aboveStart {
 			if other != s && !other.idle.Load() && other.isIdle(now) {
 				other.idle.Store(true)
@@ -572,7 +641,7 @@ func (c *Conn) received(length int, kind, flags byte, id uint32) {
 	if kind == frameSettings {
 		if flags&flagAck != 0 && !c.settingsSent.IsZero() && !c.settled {
 			c.settled = true
-			c.rtt = max(minRTT, time.Since(c.settingsSent))
+			c.rtt = max(minRTT, leastRTT(c.Conn, time.Since(c.settingsSent)))
 		}
 		return
 	}
@@ -589,6 +658,19 @@ func (c *Conn) received(length int, kind, flags byte, id uint32) {
 		if now.Sub(s.roundStart) > 2*c.rtt {
 			s.round, s.roundStart = 0, now
 		}
+		// A pause of the server does not count. One of an app that has data to read does, and one in which
+		// the connection brought as much for others: there the line is full, and this one had to wait.
+		if s.lastData.IsZero() {
+			s.paceStart = now
+		} else if now.Sub(s.lastData) > paceTime && s.unread.Load()-s.read.Load() < useStep {
+			if s.waited = c.total-s.totalThen >= c.start; !s.waited {
+				s.pace, s.paceStart = 0, now
+			}
+		}
+		c.total += int64(length)
+		s.totalThen = c.total
+		s.pace += int64(length)
+		s.lastData = now
 		s.unread.Add(int64(length))
 		s.round += int64(length)
 		s.used(int64(length), now)

@@ -94,6 +94,7 @@ func TestH_ReportedIdleStreamGivesUpItsShare(t *testing.T) {
 	conn.clientWindow, conn.initial = 4<<20, startWindow
 	conn.sent(frameHeaders, 1)
 	s := conn.streams[1]
+	s.useful, s.paceStart = 1<<30, time.Now() // the line carries any speed
 	for range 1000 {
 		conn.received(16<<10, frameData, 0, 1)
 		conn.Consumed(1, 16<<10)
