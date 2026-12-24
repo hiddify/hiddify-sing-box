@@ -212,6 +212,9 @@ func buildMieruClientConfig(options option.MieruOutboundOptions, dialer mieruDia
 			Level: mierupb.MultiplexingLevel(multiplexing).Enum(),
 		}
 	}
+	if err := hSetClientFragment(config, options.TCPFragment); err != nil { //H
+		return nil, err //H
+	} //H
 	return config, nil
 }
 func validateMieruOptions(options option.MieruOutboundOptions) error {

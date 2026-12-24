@@ -9,6 +9,7 @@ type MieruOutboundOptions struct {
 	Password      string             `json:"password,omitempty"`
 	Multiplexing  string             `json:"multiplexing,omitempty"`
 	HandshakeMode string             `json:"handshake_mode,omitempty"`
+	TCPFragment   *MieruTCPFragment  `json:"tcp_fragment,omitempty"` //H
 }
 
 type MieruInboundOptions struct {
@@ -16,6 +17,7 @@ type MieruInboundOptions struct {
 	Users        []MieruUser        `json:"users,omitempty"`
 	PortBindings []MieruPortBinding `json:"portBindings,omitempty"`
 	Network      NetworkList        `json:"network,omitempty"`
+	TCPFragment  *MieruTCPFragment  `json:"tcp_fragment,omitempty"` //H
 }
 
 type MieruPortBinding struct {
