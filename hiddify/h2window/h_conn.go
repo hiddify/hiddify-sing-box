@@ -33,8 +33,11 @@ const (
 	// idleAfter is how long a stream must carry next to nothing for its window to leave the budget.
 	// Two streams that were fast and stay open would hold all of it, and every new one stay slow.
 	idleAfter = 3 * time.Second
-	// provenReads is how many windows an app must have read for its stream to grow while memory is short.
-	provenReads = 8
+	// provenAfter is how much an app must have read to show that it goes on reading. Any app takes the first
+	// 4 MB at once: they go into the buffers of its socket, also when it reads nothing.
+	provenAfter = 6 << 20
+	// probingShare is the part of growthBudget, 1/probingShare, for the streams that have not shown it yet.
+	probingShare = 4
 	// paceTime is how long a stream is watched to see what the line carries.
 	paceTime = 500 * time.Millisecond
 	// usefulTrips is how many round trips of what the line carries a window may hold: one is needed, a
@@ -102,6 +105,7 @@ const (
 
 var (
 	memoryPressure atomic.Uint32
+	probing        int64        // of grown, what the streams below provenAfter have; under budgetAccess
 	grown          atomic.Int64 // what the windows that count are above their first size, of growthBudget
 
 	budgetAccess sync.Mutex           // taken after a Conn's access
@@ -135,7 +139,8 @@ type Conn struct {
 	clientWindow int64 // the initial window the client announced; 0 until then
 	initial      int64 // for NewReportedConn: the one the server was told
 	settingsSent time.Time
-	settled      bool // the server answered the first SETTINGS
+	trafficThen  int64 // traffic at settingsSent
+	settled      bool  // the server answered the first SETTINGS
 	rtt          time.Duration
 	streams      map[uint32]*stream
 	total        int64           // received on all streams
@@ -168,6 +173,8 @@ type stream struct {
 	step     int64        // received since lastUsed
 	lastUsed atomic.Int64 // when useStep was last full, in Unix nanoseconds
 	above    int64        // of window, the part for growthBudget; under budgetAccess
+	probes   int64        // of above, what counts in probing; under budgetAccess
+	proven   bool         // it was read up to provenAfter; changed under budgetAccess and the conn's access
 	idle     atomic.Bool  // above does not count now; changed under budgetAccess
 }
 
@@ -305,6 +312,7 @@ func (c *Conn) send(data []byte) error {
 	if len(data) == 0 {
 		return nil
 	}
+	traffic.Add(int64(len(data)))
 	_, err := c.Conn.Write(data)
 	return err
 }
@@ -394,7 +402,7 @@ func (c *Conn) change(kind, flags byte, id uint32, payload []byte) (keep bool) {
 			return true
 		}
 		if c.settingsSent.IsZero() {
-			c.settingsSent = time.Now()
+			c.settingsSent, c.trafficThen = time.Now(), traffic.Load()
 		}
 		for ; len(payload) >= 6; payload = payload[6:] {
 			if binary.BigEndian.Uint16(payload) == settingInitialWindowSize {
@@ -441,6 +449,12 @@ func (c *Conn) announced(initial int64) {
 // update is the increment to send when the client has read increment bytes of a stream.
 func (c *Conn) update(s *stream, increment int64, now time.Time) int64 {
 	s.took(increment)
+	if !s.proven && s.readInAll >= provenAfter {
+		budgetAccess.Lock()
+		s.proven = true
+		s.count() // here, not when it grows: one that is large enough would keep its part of probing
+		budgetAccess.Unlock()
+	}
 	unread := s.unread.Load()
 	pool.Check()
 	pressure := Pressure(memoryPressure.Load())
@@ -481,12 +495,6 @@ func (c *Conn) update(s *stream, increment int64, now time.Time) int64 {
 		}
 		if s.useful == 0 && s.window+by > 2*c.start && c.least < c.start {
 			break // and with pauses so long that there was nothing to measure yet; grpc-go needs it at once
-		}
-		// Any app takes its first megabytes at once, into buffers of its own, and one that then stops
-		// keeps a large window for nothing. So in a small pool, and once half of the budget is taken, a
-		// window grows only for a stream that was read for longer.
-		if (pool.Lasting() < smallPool || grown.Load() > growthBudget()/2) && s.readInAll < provenReads*s.window {
-			break
 		}
 		if by > 0 && c.grow(s, by, now) {
 			s.round, s.roundStart = 0, now
@@ -533,16 +541,26 @@ func (c *Conn) grow(s *stream, by int64, now time.Time) bool {
 	budgetAccess.Lock()
 	defer budgetAccess.Unlock()
 	need := above - s.above
-	// up to the ordinary first window the budget does not matter: where streams start with half, those
-	// that are read could never have it once the pool is full
-	if s.window+by > startWindow && grown.Load()+need > growthBudget() {
+	allowed := func() bool {
+		if need <= 0 {
+			return true // back to its first window, which is not counted
+		}
+		if !s.proven {
+			return probing+need <= growthBudget()/probingShare && grown.Load()+need <= growthBudget()
+		}
+		// up to the ordinary first window the budget does not matter: where streams start with half, those
+		// that are read could never have it once the pool is full
+		return s.window+by <= startWindow || grown.Load()+need <= growthBudget()
+	}
+	if !allowed() {
 		for other := range aboveStart {
 			if other != s && !other.idle.Load() && other.isIdle(now) {
 				other.idle.Store(true)
 				addGrown(-other.above)
+				other.count()
 			}
 		}
-		if grown.Load()+need > growthBudget() {
+		if !allowed() {
 			return false
 		}
 	}
@@ -551,7 +569,7 @@ func (c *Conn) grow(s *stream, by int64, now time.Time) bool {
 	return true
 }
 
-// setAbove needs budgetAccess, as the two below.
+// setAbove needs budgetAccess, as grow holds it.
 func (s *stream) setAbove(above int64) {
 	if !s.idle.Load() {
 		addGrown(above - s.above)
@@ -566,6 +584,17 @@ func (s *stream) setAbove(above int64) {
 		delete(aboveStart, s)
 		s.idle.Store(false)
 	}
+	s.count()
+}
+
+// count brings the stream's part of probing up to date. It needs budgetAccess.
+func (s *stream) count() {
+	var probes int64
+	if !s.proven && !s.idle.Load() {
+		probes = s.above
+	}
+	probing += probes - s.probes
+	s.probes = probes
 }
 
 // isIdle is whether a stream carries next to nothing, and nothing of it waits: one that nobody
@@ -586,6 +615,7 @@ func (s *stream) used(n int64, now time.Time) {
 		budgetAccess.Lock()
 		if s.idle.Swap(false) {
 			addGrown(s.above)
+			s.count()
 		}
 		budgetAccess.Unlock()
 	}
@@ -600,6 +630,7 @@ func (c *Conn) closeStream(id uint32) {
 
 func (c *Conn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
+	traffic.Add(int64(n))
 	c.scan(p[:n])
 	if err != nil {
 		if netErr, ok := err.(net.Error); !ok || !netErr.Timeout() {
@@ -641,7 +672,7 @@ func (c *Conn) received(length int, kind, flags byte, id uint32) {
 	if kind == frameSettings {
 		if flags&flagAck != 0 && !c.settingsSent.IsZero() && !c.settled {
 			c.settled = true
-			c.rtt = max(minRTT, leastRTT(c.Conn, time.Since(c.settingsSent)))
+			c.rtt = max(minRTT, leastRTT(c.Conn, time.Since(c.settingsSent), traffic.Load()-c.trafficThen < quietTraffic))
 		}
 		return
 	}

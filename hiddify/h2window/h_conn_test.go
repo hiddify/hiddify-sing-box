@@ -125,8 +125,8 @@ func TestH_BudgetIsSharedWithUploads(t *testing.T) {
 	require.EqualValues(t, 6<<20, growthBudget())
 }
 
-// On a router every kind of connection starts with half, and a window grows only for an app that keeps
-// reading: any app takes its first megabytes at once.
+// On a router every kind of connection starts with half, and where the memory is taken a window grows only
+// for an app that keeps reading.
 func TestH_SmallPool(t *testing.T) {
 	requireBudgetFree(t)
 	enabled, before := Enabled, pool
@@ -143,19 +143,50 @@ func TestH_SmallPool(t *testing.T) {
 	now := time.Now()
 	s := &stream{window: c.start, roundStart: now, paceStart: now}
 	defer c.setWindow(s, 0)
-	for read := int64(0); read < 4*c.start; read += c.start / 2 {
-		s.round = c.start
-		c.update(s, c.start/2, now)
-	}
-	require.Equal(t, c.start, s.window)
 	addGrown(pool.Room()) // others have it all
 	defer addGrown(-pool.Room())
-	c.setWindow(s, 3*startWindow/4) // where a shrink may leave it
-	for range 100 {
-		s.round = s.window
-		c.update(s, c.start/2, now)
+	read := func(n int64) {
+		for ; n > 0; n -= c.start / 2 {
+			s.round = s.window
+			c.update(s, c.start/2, now)
+		}
 	}
+	read(provenAfter - 1<<20)
+	require.Equal(t, c.start, s.window)
+	c.setWindow(s, 3*startWindow/4) // where a shrink may leave it
+	read(2 << 20)
 	require.EqualValues(t, startWindow, s.window, "one that is read has the ordinary window all the same")
+}
+
+// An app that reads nothing takes 4 MB all the same, into the buffers of its socket. Many of them do not
+// get the memory that those who go on reading need.
+func TestH_PausedAppsLeaveTheBudget(t *testing.T) {
+	requireBudgetFree(t)
+	conn := newConn(memoryConn{}, startWindow, pressureWindow)
+	conn.clientWindow = 4 << 20
+	now := time.Now()
+	read := func(id uint32, n int) int64 {
+		conn.sent(frameHeaders, id)
+		s := conn.streams[id]
+		s.useful, s.paceStart = 1<<30, now // the line carries any speed
+		for ; n > 0; n -= 16 << 10 {
+			conn.received(16<<10, frameData, 0, id)
+			conn.update(s, 16<<10, now)
+			s.roundStart = now
+		}
+		return s.window
+	}
+	require.EqualValues(t, 2<<20, read(1, 4<<20), "alone it grows at once")
+	for id := uint32(3); id < 41; id += 2 {
+		read(id, 4<<20)
+	}
+	require.LessOrEqual(t, grown.Load(), testBudget/probingShare)
+	require.Equal(t, grown.Load(), probing)
+	require.EqualValues(t, 4<<20, read(41, 20<<20))
+	require.Less(t, probing, grown.Load(), "it has shown that it reads")
+	conn.end()
+	require.Zero(t, grown.Load())
+	require.Zero(t, probing)
 }
 
 // On a crowded line a stream waits for its turn, which says what the line carries. When nobody gets
@@ -186,6 +217,76 @@ func TestH_WaitingForOthersIsMeasured(t *testing.T) {
 		}
 		conn.end()
 	}
+}
+
+// A download that has all the window it needs shows that it reads all the same: its part is for new ones.
+func TestH_LargeEnoughIsProvenToo(t *testing.T) {
+	requireBudgetFree(t)
+	conn := newConn(memoryConn{}, startWindow, pressureWindow)
+	defer conn.end()
+	conn.clientWindow = 1 << 20
+	now := time.Now()
+	read := func(id uint32, n int) *stream {
+		s := conn.streams[id]
+		s.useful, s.paceStart = 1<<30, now
+		for ; n > 0; n -= 16 << 10 {
+			conn.received(16<<10, frameData, 0, id)
+			conn.update(s, 16<<10, now)
+			s.roundStart = now
+		}
+		return s
+	}
+	for id := uint32(1); id < 9; id += 2 { // four fill the part for unproven ones
+		conn.sent(frameHeaders, id)
+		read(id, 4<<20)
+	}
+	require.Greater(t, probing, testBudget/probingShare/2)
+	for id := uint32(1); id < 9; id += 2 {
+		read(id, 3<<20)
+	}
+	require.Zero(t, probing)
+	conn.sent(frameHeaders, 11)
+	require.EqualValues(t, 1<<20, read(11, 4<<20).window)
+}
+
+// After a time of short memory a window gets back to its first size, also when the budget is taken.
+func TestH_BackToTheFirstWindow(t *testing.T) {
+	requireBudgetFree(t)
+	conn := newConn(memoryConn{}, startWindow, pressureWindow)
+	defer conn.end()
+	conn.clientWindow = 4 << 20
+	conn.sent(frameHeaders, 1)
+	s := conn.streams[1]
+	conn.setWindow(s, pressureWindow)
+	budgetAccess.Lock()
+	probing += testBudget
+	budgetAccess.Unlock()
+	addGrown(testBudget)
+	defer func() { probing -= testBudget; addGrown(-testBudget) }()
+	now := time.Now()
+	s.paceStart = now
+	for range 20 {
+		s.round, s.roundStart = s.window, now
+		conn.update(s, 32<<10, now)
+	}
+	require.EqualValues(t, startWindow, s.window)
+}
+
+type addrConn struct {
+	memoryConn
+	addr string
+}
+
+func (c addrConn) RemoteAddr() net.Addr { return must(net.ResolveTCPAddr("tcp", c.addr)) }
+
+func TestH_RoundTrip(t *testing.T) {
+	conn := addrConn{addr: "192.0.2.1:443"}
+	ms := func(n int) time.Duration { return time.Duration(n) * time.Millisecond }
+	require.Equal(t, ms(50), leastRTT(conn, ms(50), true))
+	require.Equal(t, ms(50), leastRTT(conn, ms(900), false), "it waited behind other data")
+	require.Equal(t, ms(300), leastRTT(conn, ms(300), true), "another network")
+	require.Equal(t, ms(300), leastRTT(conn, ms(900), false))
+	require.Equal(t, ms(900), leastRTT(addrConn{addr: "192.0.2.2:443"}, ms(900), false))
 }
 
 // What nobody reads stays with the server.
