@@ -125,14 +125,14 @@ func (w *hAnswerWatch) downloadEnded(err error) {
 }
 
 // hUploadCopy is connectionCopy from the app to the destination, telling watch when it ended.
-func (m *ConnectionManager) hUploadCopy(ctx context.Context, conn net.Conn, remote net.Conn, watch *hAnswerWatch, relay *bufio.ConnRelay) {
+func (m *ConnectionManager) hUploadCopy(ctx context.Context, conn net.Conn, remote net.Conn, watch *hAnswerWatch, relay *hRelay) {
 	_, err := bufio.Copy(remote, conn)
 	watch.uploadEnded()
 	m.finishConnectionCopy(ctx, err, false, relay)
 }
 
 // hDownloadCopy is connectionCopy from the destination to the app, telling watch how it ended.
-func (m *ConnectionManager) hDownloadCopy(ctx context.Context, remote net.Conn, conn net.Conn, watch *hAnswerWatch, relay *bufio.ConnRelay) {
+func (m *ConnectionManager) hDownloadCopy(ctx context.Context, remote net.Conn, conn net.Conn, watch *hAnswerWatch, relay *hRelay) {
 	err := m.hCopyToApp(conn, remote)
 	watch.downloadEnded(err)
 	m.finishConnectionCopy(ctx, err, true, relay)

@@ -138,15 +138,15 @@ func (m *ConnectionManager) hNewIPv6Connection(ctx context.Context, dialer N.Dia
 			return
 		}
 	}
-	relay := bufio.NewConnRelay(conn, swapper, onClose)
-	go m.connectionCopy(ctx, conn, swapper, false, relay)
+	relay := m.hNewRelay(conn, swapper, onClose)
+	go m.connectionCopy(ctx, conn, relay.remote, false, relay)
 
 	first, readErr := swapper.readFirst(hIPv6FirstByteTimeout)
 	if len(first) > 0 {
 		observe(true)
 		m.hObserveDial(dialer, &metadata, nil)
 		swapper.settle()
-		m.hStartDownload(ctx, conn, swapper, first, relay)
+		m.hStartDownload(ctx, conn, relay.remote, first, relay)
 		return
 	}
 	if swapper.overflowed() {
@@ -182,7 +182,7 @@ func (m *ConnectionManager) hNewIPv6Connection(ctx context.Context, dialer N.Dia
 		observe(false)
 		m.hObserveDial(dialer, &metadata, nil)
 		swapper.settle()
-		m.hStartDownload(ctx, conn, swapper, first, relay)
+		m.hStartDownload(ctx, conn, relay.remote, first, relay)
 		return
 	}
 	// the destination answers over neither family: nothing about IPv6 to learn
@@ -207,13 +207,14 @@ func (m *ConnectionManager) hCopyBothWays(ctx context.Context, conn net.Conn, re
 			return
 		}
 	}
-	relay := bufio.NewConnRelay(conn, remote, onClose)
+	relay := m.hNewRelay(conn, remote, onClose)
+	remote = relay.remote
 	go m.hUploadCopy(ctx, conn, remote, answer, relay)
 	go m.hDownloadCopy(ctx, remote, conn, answer, relay)
 }
 
 // hStartDownload starts the copy from the destination to the app, first bytes first.
-func (m *ConnectionManager) hStartDownload(ctx context.Context, conn net.Conn, remote net.Conn, first []byte, relay *bufio.ConnRelay) {
+func (m *ConnectionManager) hStartDownload(ctx context.Context, conn net.Conn, remote net.Conn, first []byte, relay *hRelay) {
 	var source net.Conn = remote
 	if len(first) > 0 {
 		buffer := buf.NewSize(len(first))
@@ -237,13 +238,13 @@ func (m *ConnectionManager) hFailBeforeCopy(ctx context.Context, conn net.Conn, 
 
 // hFailAfterCopy ends a connection whose upload copy is running: the relay reports to onClose
 // once that has ended too.
-func (m *ConnectionManager) hFailAfterCopy(ctx context.Context, relay *bufio.ConnRelay, err error) {
+func (m *ConnectionManager) hFailAfterCopy(ctx context.Context, relay *hRelay, err error) {
 	m.logger.ErrorContext(ctx, err)
 	relay.Finish(true, err)
 }
 
 // hEndQuietly ends a connection the app itself gave up, upload copy running: no error to report.
-func hEndQuietly(relay *bufio.ConnRelay) {
+func hEndQuietly(relay *hRelay) {
 	relay.Close(nil)
 	relay.Finish(true, nil)
 }
