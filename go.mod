@@ -23,7 +23,7 @@ require (
 	github.com/cretz/bine v0.2.0
 	github.com/database64128/tfo-go/v2 v2.4.2
 	github.com/dblohm7/wingoes v0.0.0-20260526185140-fb298caac7ca
-	github.com/enfein/mieru/v3 v3.38.2
+	github.com/enfein/mieru/v3 v3.41.0
 	github.com/flynn/noise v1.1.0
 	github.com/getlantern/soar v0.2.4
 	github.com/go-chi/chi/v5 v5.2.5
@@ -265,7 +265,7 @@ require (
 	github.com/sagernet/sing-ffi v0.1.0-beta.5 // indirect
 	github.com/sergeyfrolov/bsbuffer v0.0.0-20180903213811-94e85abb8507 // indirect
 	github.com/shadowsocks/go-shadowsocks2 v0.1.5 // indirect
-	github.com/shtorm-7/rmux v1.0.1 // indirect
+	github.com/shtorm-7/rmux v1.0.2 // indirect
 	github.com/sirupsen/logrus v1.9.4 // indirect
 	github.com/smallstep/pkcs7 v0.1.1 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
