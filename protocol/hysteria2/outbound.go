@@ -134,7 +134,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	networkList := options.Network.Build()
 	client, err := hysteria2.NewClient(hysteria2.ClientOptions{
 		Context:            ctx,
-		Dialer:             outboundDialer,
+		Dialer:             dialer.NewSession(outboundDialer), //H: a selector in the detour ends it
 		Logger:             logger,
 		BrutalDebug:        options.BrutalDebug,
 		ServerAddress:      options.ServerOptions.Build(),

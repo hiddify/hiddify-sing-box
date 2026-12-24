@@ -66,7 +66,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	dnsRouter := service.FromContext[adapter.DNSRouter](ctx)
 	client, err := trusttunnel.NewClient(trusttunnel.ClientOptions{
 		Ctx:    ctx,
-		Detour: detour,
+		Detour: dialer.NewSession(detour), //H: a selector in the detour ends it
 		Server: server,
 		Auth: auth.User{
 			Username: options.Username,

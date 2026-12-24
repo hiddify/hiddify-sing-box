@@ -78,7 +78,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	}
 	client, err := tuic.NewClient(tuic.ClientOptions{
 		Context:       ctx,
-		Dialer:        outboundDialer,
+		Dialer:        dialer.NewSession(outboundDialer), //H: a selector in the detour ends it
 		ServerAddress: options.ServerOptions.Build(),
 		TLSConfig:     tlsConfig,
 		QUICOptions: qtls.QUICOptions{

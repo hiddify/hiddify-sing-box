@@ -55,7 +55,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	}
 	client, err := shadowquic.NewClient(shadowquic.ClientOptions{
 		Context:           ctx,
-		Dialer:            outboundDialer,
+		Dialer:            dialer.NewSession(outboundDialer),
 		ServerAddress:     options.ServerOptions.Build(),
 		Username:          options.Username,
 		Password:          options.Password,
