@@ -154,6 +154,7 @@ A range field takes a string `"from-to"`, a single number, or `{"from": 1, "to":
 | `sc_min_posts_interval_ms` | range | `30` | Client: least time between two packet-up uploads, in milliseconds. |
 | `sc_max_buffered_posts` | integer | `30` | Server: packet-up uploads kept while waiting for a missing one. |
 | `sc_stream_up_server_secs` | range | `20-80` | Server: how often, in seconds, it sends padding on a stream-up response so proxies keep it open. |
+| `trusted_proxies` | list | private addresses | Server: the reverse proxies and CDNs it believes `X-Forwarded-For` from. See below. |
 | `xmux` | object | see below | Reuse of HTTP connections. |
 | `h2_params` | object | — | Fine-tuning of HTTP/2, Xray's `h2Params`. See below. |
 | `download` | object | — | Client: send the download request somewhere else. See below. |
@@ -193,6 +194,40 @@ Chrome: a client that sets one of the sizes no longer does.
 `tls` (the same form as the outbound's `tls`) and `detour` (an outbound tag to dial through).
 The upload goes to the outbound's server and the download to this one; both servers must reach
 the same XHTTP server behind them, for example two CDNs in front of one origin.
+
+### The client's address behind a proxy or a CDN
+
+A reverse proxy or a CDN in front of the server connects from its own address, and names the client
+in the `X-Forwarded-For` header. The server uses that address in its log and for rules on the source
+address. Anybody can send the header, so the server believes it only from trusted proxies:
+
+- Without `trusted_proxies`, those are the loopback, private and link-local addresses. A local nginx or
+  Caddy, a proxy in another container and a tunnel such as `cloudflared` work without any setting.
+- A CDN that connects to the server directly, or to an nginx in front of it, is not trusted until you
+  list its addresses. Connections still work, but the log and the rules see the CDN's address. The
+  server writes one warning about it to the log when the CDN connects to it directly.
+- `trusted_proxies` takes addresses and ranges. The list replaces the default, so add the address
+  of a local nginx too:
+
+```json
+"transport": {
+  "type": "xhttp",
+  "path": "/assets",
+  "trusted_proxies": ["127.0.0.1", "173.245.48.0/20", "103.21.244.0/22"]
+}
+```
+
+Your CDN publishes its ranges, for example [Cloudflare](https://www.cloudflare.com/ips/).
+
+The header holds a chain of addresses. The server reads it from the end and takes the first address
+that is not a trusted proxy, so an address that the client itself added is not used.
+
+`["0.0.0.0/0", "::/0"]` trusts everybody, as the server did before this option. Any client can then
+appear under any address. When the server runs in a container and its port is published with a proxy or
+NAT that hides the client's address, all clients come from a private address: list the address of
+your real proxy there.
+
+This is not Xray's `trustedXForwardedFor`, which lists header names, not addresses.
 
 Compatibility: tested in both directions against Xray 26.3.27 and 26.12.22. Option names are the
 snake_case forms of Xray's names (`xPaddingBytes` is `x_padding_bytes`). Both sides must use the

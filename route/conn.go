@@ -205,7 +205,8 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
 	if closed {
 		return
 	}
-	relay := bufio.NewConnRelay(conn, remoteConn, onClose)
+	relay := m.hNewRelay(conn, remoteConn, onClose) //H: a half-closed connection has an idle limit, see h_half_close.go
+	remoteConn = relay.remote                       //H
 	if sourceEOF {
 		answer.uploadEnded() //H
 		go m.finishConnectionCopy(ctx, nil, false, relay)
@@ -356,13 +357,16 @@ func (m *ConnectionManager) deleteURLTestHistory(chain []adapter.Outbound, err e
 	}
 }
 
-func (m *ConnectionManager) connectionCopy(ctx context.Context, source net.Conn, destination net.Conn, direction bool, relay *bufio.ConnRelay) {
+func (m *ConnectionManager) connectionCopy(ctx context.Context, source net.Conn, destination net.Conn, direction bool, relay *hRelay) { //H
 	_, err := bufio.Copy(destination, source)
 	m.finishConnectionCopy(ctx, err, direction, relay)
 }
 
-func (m *ConnectionManager) finishConnectionCopy(ctx context.Context, err error, direction bool, relay *bufio.ConnRelay) {
+func (m *ConnectionManager) finishConnectionCopy(ctx context.Context, err error, direction bool, relay *hRelay) { //H
 	err = relay.Finish(direction, err)
+	if err == nil { //H
+		relay.arm(ctx, direction) //H
+	} //H
 	if !direction {
 		if err == nil {
 			m.logger.DebugContext(ctx, "connection upload finished")

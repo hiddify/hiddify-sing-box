@@ -131,6 +131,9 @@ type Endpoint struct {
 	keyAuth             bool
 	started             atomic.Bool
 	systemDialer        *dialer.DefaultDialer
+
+	hScope      *adapter.Scope        //H: what the endpoint started; h_start_failure.go
+	hStartError atomic.Pointer[error] //H
 }
 
 func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.TailscaleEndpointOptions) (adapter.Endpoint, error) {
@@ -255,7 +258,7 @@ func (t *Endpoint) References() ([]string, []string) {
 	return []string{t.detour}, nil
 }
 
-func (t *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+func (t *Endpoint) startStage(stage adapter.StartStage, scope *adapter.Scope) error { //H: called by Start in h_start_failure.go
 	switch stage {
 	case adapter.StartStateInitialize:
 		t.server.NetstackMemoryPressure = oomkiller.MemoryPressure(t.ctx)
@@ -529,7 +532,7 @@ func (t *Endpoint) applyExitNode() error {
 
 func (t *Endpoint) SetTailscaleExitNode(ctx context.Context, stableID string) error {
 	if !t.started.Load() {
-		return E.New("Tailscale is not ready yet")
+		return t.hNotReady() //H
 	}
 	if t.advertiseExitNode && stableID != "" {
 		return E.New("cannot advertise an exit node and use an exit node at the same time")
@@ -572,7 +575,7 @@ func (t *Endpoint) SetTailscaleExitNode(ctx context.Context, stableID string) er
 
 func (t *Endpoint) Logout(ctx context.Context) error {
 	if !t.started.Load() {
-		return E.New("Tailscale is not ready yet")
+		return t.hNotReady() //H
 	}
 	err := common.Must1(t.server.LocalClient()).Logout(ctx)
 	if err != nil {
@@ -604,7 +607,7 @@ func (t *Endpoint) Logout(ctx context.Context) error {
 
 func (t *Endpoint) Reauthenticate(ctx context.Context) error {
 	if !t.started.Load() {
-		return E.New("Tailscale is not ready yet")
+		return t.hNotReady() //H
 	}
 	err := t.server.ExportLocalBackend().StartLoginInteractive(ctx)
 	if err != nil {
@@ -772,7 +775,7 @@ func (t *Endpoint) DialContext(ctx context.Context, network string, destination 
 		t.logger.InfoContext(ctx, "outbound packet connection to ", destination)
 	}
 	if !t.started.Load() {
-		return nil, E.New("Tailscale is not ready yet")
+		return nil, t.hNotReady() //H
 	}
 	resumeErr := t.resume(ctx)
 	if resumeErr != nil {
@@ -816,7 +819,7 @@ func (t *Endpoint) DialContext(ctx context.Context, network string, destination 
 
 func (t *Endpoint) listenPacketWithAddress(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
 	if !t.started.Load() {
-		return nil, E.New("Tailscale is not ready yet")
+		return nil, t.hNotReady() //H
 	}
 	resumeErr := t.resume(ctx)
 	if resumeErr != nil {

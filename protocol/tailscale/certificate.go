@@ -12,7 +12,7 @@ import (
 
 func (t *Endpoint) GetTailscaleCertificate(ctx context.Context, domain string, minValidity time.Duration) ([]byte, []byte, error) {
 	if !t.started.Load() {
-		return nil, nil, E.New("Tailscale is not ready yet")
+		return nil, nil, t.hNotReady() //H
 	}
 	certificatePEM, privateKeyPEM, err := common.Must1(t.server.LocalClient()).CertPairWithValidity(ctx, domain, minValidity)
 	if err != nil {

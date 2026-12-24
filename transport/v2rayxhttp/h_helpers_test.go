@@ -224,15 +224,6 @@ func TestH_IsValidHTTPHost(t *testing.T) {
 	require.True(t, isValidHTTPHost("[::1]:443", "::1"))
 }
 
-func TestH_ParseXForwardedFor(t *testing.T) {
-	require.Nil(t, parseXForwardedFor(http.Header{}))
-	addrs := parseXForwardedFor(http.Header{"X-Forwarded-For": {"1.2.3.4,5.6.7.8"}})
-	require.Len(t, addrs, 2)
-	require.Equal(t, "1.2.3.4", addrs[0].String())
-	require.True(t, addrs[0].Family().IsIP())
-	require.Equal(t, "5.6.7.8", addrs[1].String())
-}
-
 func TestH_GetBaseRequestURL(t *testing.T) {
 	options := hOptions(t, `{"mode":"auto","x_padding_bytes":"100-1000","path":"tunnel?ed=2048"}`)
 	dest := M.ParseSocksaddr("10.0.0.1:443")

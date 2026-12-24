@@ -315,12 +315,16 @@ func buildMieruServerConfig(_ context.Context, options option.MieruInboundOption
 		userNames = append(userNames, user.Name)
 	}
 
-	return &mieruserver.ServerConfig{
+	config := &mieruserver.ServerConfig{ //H
 		Config: &mierupb.ServerConfig{
 			PortBindings: portBindings,
 			Users:        users,
 		},
-	}, userNames, nil
+	} //H
+	if err := hSetServerFragment(config, options.TCPFragment); err != nil { //H
+		return nil, nil, err //H
+	} //H
+	return config, userNames, nil //H
 }
 
 func validateMieruInboundOptions(options option.MieruInboundOptions) error {

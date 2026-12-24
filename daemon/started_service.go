@@ -1665,6 +1665,9 @@ func tailscaleEndpointStatusToProto(tag string, s *adapter.TailscaleEndpointStat
 		UnreadFileCount:    s.UnreadFileCount,
 		CertDomains:        s.CertDomains,
 	}
+	if s.Error != "" { //H
+		result.StateText += ": " + s.Error //H
+	} //H
 	if s.Self != nil {
 		result.Self = tailscalePeerToProto(s.Self)
 	}

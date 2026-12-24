@@ -28,7 +28,6 @@ import (
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	aTLS "github.com/sagernet/sing/common/tls"
-	sHttp "github.com/sagernet/sing/protocol/http"
 )
 
 var _ adapter.V2RayServerTransport = (*Server)(nil)
@@ -47,6 +46,7 @@ type Server struct {
 	path        string
 	sessionMu   sync.Mutex
 	sessions    sync.Map
+	hProxies    *hTrustedProxies //H
 }
 
 func NewServer(ctx context.Context, logger logger.ContextLogger, options option.V2RayXHTTPOptions, tlsConfig tls.ServerConfig, handler adapter.V2RayServerTransportHandler) (*Server, error) {
@@ -58,6 +58,7 @@ func NewServer(ctx context.Context, logger logger.ContextLogger, options option.
 		options:   &options,
 		host:      options.Host,
 		path:      options.GetNormalizedPath(),
+		hProxies:  hNewTrustedProxies(options), //H
 	}
 	if server.network() == N.NetworkTCP {
 		protocols := new(http.Protocols)
@@ -132,28 +133,8 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		writer.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	forwardedAddrs := parseXForwardedFor(request.Header)
-	var remoteAddr net.Addr
+	remoteAddr := s.hProxies.remoteAddr(request, s.logger) //H
 	var err error
-	remoteAddr, err = net.ResolveTCPAddr("tcp", request.RemoteAddr)
-	if err != nil {
-		remoteAddr = &net.TCPAddr{
-			IP:   []byte{0, 0, 0, 0},
-			Port: 0,
-		}
-	}
-	if request.ProtoMajor == 3 {
-		remoteAddr = &net.UDPAddr{
-			IP:   remoteAddr.(*net.TCPAddr).IP,
-			Port: remoteAddr.(*net.TCPAddr).Port,
-		}
-	}
-	if len(forwardedAddrs) > 0 && forwardedAddrs[0].Family().IsIP() {
-		remoteAddr = &net.TCPAddr{
-			IP:   forwardedAddrs[0].IP(),
-			Port: 0,
-		}
-	}
 	var currentSession *httpSession
 	if sessionId != "" {
 		currentSession = s.upsertSession(sessionId)
@@ -349,7 +330,7 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 			}
 			conn.Close()
 		}()
-		s.handler.NewConnectionEx(request.Context(), &conn, sHttp.SourceAddress(request), M.Socksaddr{}, func(it error) {})
+		s.handler.NewConnectionEx(request.Context(), &conn, M.SocksaddrFromNet(remoteAddr), M.Socksaddr{}, func(it error) {}) //H
 		// "A ResponseWriter may not be used after [Handler.ServeHTTP] has returned."
 		select {
 		case <-request.Context().Done():

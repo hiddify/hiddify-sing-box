@@ -53,6 +53,7 @@ type TailscalePingResult struct {
 
 type TailscaleEndpointStatus struct {
 	BackendState       string
+	Error              string //H: why the endpoint failed to start
 	AuthURL            string
 	NetworkName        string
 	MagicDNSSuffix     string

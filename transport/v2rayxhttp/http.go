@@ -1,7 +1,6 @@
 package xhttp
 
 import (
-	"net/http"
 	"strings"
 	"sync/atomic"
 
@@ -17,19 +16,6 @@ type httpSession struct {
 	// long as the GET request.
 	isFullyConnected *done.Instance
 	downloadBound    atomic.Bool // one GET only reads the upload queue
-}
-
-func parseXForwardedFor(header http.Header) []net.Address {
-	xff := header.Get("X-Forwarded-For")
-	if xff == "" {
-		return nil
-	}
-	list := strings.Split(xff, ",")
-	addrs := make([]net.Address, 0, len(list))
-	for _, proxy := range list {
-		addrs = append(addrs, net.ParseAddress(proxy))
-	}
-	return addrs
 }
 
 func isValidHTTPHost(request string, config string) bool {

@@ -175,6 +175,8 @@ func (l *Locale) TailscaleStateText(state string) string {
 		return l.TailscaleStarting
 	case "Running":
 		return l.TailscaleRunning
+	case "Failed": //H
+		return l.VPNError //H
 	default:
 		return l.Unknown
 	}
