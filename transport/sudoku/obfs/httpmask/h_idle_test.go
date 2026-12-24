@@ -50,12 +50,12 @@ func hSplitConns(t *testing.T) map[string]func() net.Conn {
 	}
 	return map[string]func() net.Conn{
 		"poll": func() net.Conn {
-			c, err := newPollConn(info(), TunnelDialOptions{})
+			c, err := newSplitConn(info(), TunnelDialOptions{}, &splitPollCodec)
 			require.NoError(t, err)
 			return c
 		},
 		"stream": func() net.Conn {
-			c, err := newStreamSplitConn(info(), TunnelDialOptions{})
+			c, err := newSplitConn(info(), TunnelDialOptions{}, &splitStreamCodec)
 			require.NoError(t, err)
 			return c
 		},
