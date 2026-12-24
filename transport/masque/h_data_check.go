@@ -65,7 +65,7 @@ type DataCheckOptions struct {
 
 // dataConn is the part of *connectip.Conn the data check uses.
 type dataConn interface {
-	ReadPacket(b []byte, allowAny bool) (int, error)
+	ReadPacket(b []byte) (int, error)
 	WritePacket(b []byte) ([]byte, error)
 }
 
@@ -122,7 +122,7 @@ func (e *Tunnel) checkData(ctx context.Context, conn dataConn, closeConn func())
 	buffer := make([]byte, max(int(e.options.MTU), DefaultMTU))
 	answers := 0
 	for {
-		n, err := conn.ReadPacket(buffer, true)
+		n, err := conn.ReadPacket(buffer)
 		if err != nil {
 			timer.Stop()
 			stopContext()

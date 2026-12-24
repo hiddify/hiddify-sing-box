@@ -99,7 +99,7 @@ func TestH_HTTP2CloseWhileWriteIsStuck(t *testing.T) {
 	go func() {
 		buffer := make([]byte, 2048)
 		for {
-			if _, readErr := ipConn.ReadPacket(buffer, true); readErr != nil {
+			if _, readErr := ipConn.ReadPacket(buffer); readErr != nil {
 				return
 			}
 		}
@@ -143,7 +143,7 @@ func TestH_HTTP2OutlivesConnectContext(t *testing.T) {
 	received := make(chan error, 1)
 	go func() {
 		buffer := make([]byte, 2048)
-		n, readErr := ipConn.ReadPacket(buffer, true)
+		n, readErr := ipConn.ReadPacket(buffer)
 		if readErr == nil && n != len(packet) {
 			readErr = io.ErrShortBuffer
 		}

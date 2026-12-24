@@ -41,6 +41,8 @@ type Config struct {
 	MaxConcurrentStreams       int
 	SendPingTimeout            time.Duration
 	PingTimeout                time.Duration
+	HChromium                  bool //H: see h_chromium.go
+	HPingOnlyWithStreams       bool //H: no PING while no stream is open
 }
 
 func NewDialFunc(dialer N.Dialer, serverAddr M.Socksaddr) DialFunc {
@@ -51,6 +53,7 @@ func NewDialFunc(dialer N.Dialer, serverAddr M.Socksaddr) DialFunc {
 }
 
 func NewClient(config Config, dial DialFunc) *Client {
+	config.hSetDefaults() //H
 	if config.StreamReceiveWindow == 0 {
 		config.StreamReceiveWindow = defaultStreamWindow
 	}

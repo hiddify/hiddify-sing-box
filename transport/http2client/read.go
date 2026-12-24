@@ -17,7 +17,7 @@ func (cc *clientConn) readLoop() {
 	reader := http2.NewFramer(nil, std_bufio.NewReader(cc.conn))
 	reader.SetReuseFrames()
 	reader.SetMaxReadFrameSize(frameSize)
-	reader.ReadMetaHeaders = hpack.NewDecoder(4096, nil)
+	reader.ReadMetaHeaders = hpack.NewDecoder(cc.config.hHeaderTable(), nil) //H
 	reader.MaxHeaderListSize = maxHeaderBytes
 	frame, err := reader.ReadFrame()
 	if err != nil {
@@ -226,6 +226,7 @@ func (s *StreamConn) refund(size int) {
 type receiveWindow struct {
 	available int
 	pending   int
+	hold      int //H: when set, what is read is given back only once it is more than this
 }
 
 func (w *receiveWindow) consume(size int) bool {
@@ -238,6 +239,9 @@ func (w *receiveWindow) consume(size int) bool {
 
 func (w *receiveWindow) refund(size int) uint32 {
 	w.pending += size
+	if w.hold != 0 && w.pending <= w.hold { //H
+		return 0 //H
+	} //H
 	if w.pending < frameSize && w.pending <= w.available {
 		return 0
 	}

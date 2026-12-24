@@ -5,15 +5,16 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
 	"strings"
 
-	connectip "github.com/Diniboy1123/connect-ip-go"
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/quic-go/http3"
 	"github.com/sagernet/sing-box/hiddify/h2frame" //H
+	"github.com/sagernet/sing-box/transport/masque/connectip"
 	"github.com/sagernet/sing/common/bufio"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -52,6 +53,7 @@ func ConnectTunnel(ctx context.Context, dialer N.Dialer, tlsConfig aTLS.Config, 
 			}
 			return nil, nil, nil, nil, fmt.Errorf("failed to dial connect-ip over HTTP/2: %w", err)
 		}
+		ipConn.SetAllowAnyRoute(true) //H: WARP announces no routes
 		return nil, nil, ipConn, rsp, nil
 	}
 	quicEndpoint, ok := endpoint.(*net.UDPAddr)
@@ -94,8 +96,18 @@ func ConnectTunnel(ctx context.Context, dialer N.Dialer, tlsConfig aTLS.Config, 
 		DisableCompression: true,
 	}
 	hconn := tr.NewClientConn(conn)
-	answered := closeUnanswered(ctx, conn) //H: connect-ip-go waits for the answer without the context
-	ipConn, rsp, err := connectip.Dial(ctx, hconn, template, "cf-connect-ip", additionalHeaders, true)
+	request, err := connectip.NewRequest(ctx, template) //H
+	if err != nil {                                     //H
+		_ = tr.Close()                     //H
+		_ = conn.CloseWithError(0, "")     //H
+		return udpConn, nil, nil, nil, err //H
+	} //H
+	request.SetProtocol("cf-connect-ip")           //H
+	request.SetIgnoreExtendedConnect(true)         //H
+	request.SetAllowAnyRoute(true)                 //H: WARP announces no routes
+	maps.Copy(request.Header(), additionalHeaders) //H
+	answered := closeUnanswered(ctx, conn)         //H: connect-ip-go waits for the answer without the context
+	ipConn, rsp, err := connectip.NewClientConn(hconn).Dial(request)
 	err = statusFromResponse(rsp, err)       //H: the answer's status, for IsRejected and the retries
 	if endErr := answered(); endErr != nil { //H: conn is closed, also when the answer came just then
 		err = endErr //H
@@ -108,7 +120,7 @@ func ConnectTunnel(ctx context.Context, dialer N.Dialer, tlsConfig aTLS.Config, 
 		}
 		return udpConn, nil, nil, nil, fmt.Errorf("failed to dial connect-ip: %w", err)
 	}
-	err = ipConn.AdvertiseRoute(ctx, []connectip.IPRoute{
+	err = ipConn.AdvertiseRoute([]connectip.IPRoute{
 		{
 			IPProtocol: 0,
 			StartIP:    netip.AddrFrom4([4]byte{}),

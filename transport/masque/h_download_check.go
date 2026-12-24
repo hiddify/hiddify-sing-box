@@ -146,7 +146,7 @@ func (e *Tunnel) checkDownload(ctx context.Context, conn dataConn, closeConn fun
 	}()
 	buffer := make([]byte, mtu)
 	for {
-		n, err := conn.ReadPacket(buffer, true)
+		n, err := conn.ReadPacket(buffer)
 		if err != nil {
 			stopContext()
 			if ctx.Err() != nil {
