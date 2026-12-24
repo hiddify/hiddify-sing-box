@@ -2,29 +2,30 @@ package route
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/sniff"
 	C "github.com/sagernet/sing-box/constant"
-	R "github.com/sagernet/sing-box/route/rule"
-	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
 
-// A QUIC connection that a reject rule refused stays refused when the browser repeats it.
+// The domain of a QUIC connection that a reject rule refused is remembered for its repeat.
 //
 // The domain of a QUIC connection is read from its ClientHello, which Chrome sends in two packets.
 // Refused, Chrome tries again from the same port with only a part of it. The router saw a new
 // connection, waited for the rest, found no domain, and no rule on the domain matched: a blocked site
-// opened a second after it was refused. So the router remembers the source and destination of a
-// refused QUIC connection for 30 seconds after its last packet, and gives a repeat the same answer
-// before any rule. Another site on the same address, from the same port within that time, is refused
-// too; the browser then goes over TCP.
+// opened a second after it was refused. So the router remembers the domain of a refused QUIC
+// connection by its source and destination for 30 seconds after its last packet, and a ClientHello
+// that is not whole gets it. The rules then decide as they do for any connection to that domain. A
+// whole one speaks for itself: another site on the same address, from the same port, is not refused
+// for the first.
 //
-// From Leadaxe/sing-box-lx.
+// The idea is from Leadaxe/sing-box-lx, which remembers the refusal itself.
 
 const (
 	hRefusalLifetime = 30 * time.Second
@@ -46,14 +47,10 @@ func hNewRefusalKey(metadata *adapter.InboundContext) hRefusalKey {
 	}
 }
 
-// hRefusal is the rule that refused and what it knew of the connection.
 type hRefusal struct {
-	rule        adapter.Rule
-	destination M.Socksaddr
-	domain      string
-	client      string
-	processInfo *adapter.ConnectionOwner
-	deadline    time.Time
+	domain   string
+	client   string
+	deadline time.Time
 }
 
 // hRefusalMemory is ready as a zero value. It has no timer: old entries go when it is used.
@@ -104,14 +101,6 @@ func (m *hRefusalMemory) find(key hRefusalKey, now time.Time) (hRefusal, bool) {
 	return refusal, true
 }
 
-// clear forgets everything: the rules were replaced, and the new ones may allow what the old refused.
-func (m *hRefusalMemory) clear() {
-	m.access.Lock()
-	defer m.access.Unlock()
-	clear(m.entries)
-	m.size.Store(0)
-}
-
 func (m *hRefusalMemory) clean(now time.Time) {
 	for key, refusal := range m.entries {
 		if !now.Before(refusal.deadline) {
@@ -135,21 +124,16 @@ func (m *hRefusalMemory) removeOldest() {
 }
 
 // hRememberRefusal is told that a reject rule refused the connection key.
-func (r *Router) hRememberRefusal(key hRefusalKey, metadata *adapter.InboundContext, rule adapter.Rule) {
-	if metadata.Network != N.NetworkUDP || metadata.Protocol != C.ProtocolQUIC || !key.source.IsValid() || !key.destination.IsValid() {
+func (r *Router) hRememberRefusal(key hRefusalKey, metadata *adapter.InboundContext) {
+	if metadata.Network != N.NetworkUDP || metadata.Protocol != C.ProtocolQUIC || metadata.Domain == "" ||
+		!key.source.IsValid() || !key.destination.IsValid() {
 		return
 	}
-	r.hRefusals.add(key, hRefusal{
-		rule:        rule,
-		destination: metadata.Destination,
-		domain:      metadata.Domain,
-		client:      metadata.Client,
-		processInfo: metadata.ProcessInfo,
-	}, time.Now())
+	r.hRefusals.add(key, hRefusal{domain: metadata.Domain, client: metadata.Client}, time.Now())
 }
 
 // hRefusedBefore says whether metadata repeats a refused connection. PreMatch leaves such a one to
-// the full pass: the TUN would keep a verdict of its own for longer than the memory.
+// the full pass, which can wait for the rest of its ClientHello.
 func (r *Router) hRefusedBefore(key hRefusalKey, metadata *adapter.InboundContext) bool {
 	if metadata.Network != N.NetworkUDP {
 		return false
@@ -158,18 +142,16 @@ func (r *Router) hRefusedBefore(key hRefusalKey, metadata *adapter.InboundContex
 	return refused
 }
 
-// hRefuseRepeat is the answer of the rule that refused the connection before, nil for any other one.
-func (r *Router) hRefuseRepeat(ctx context.Context, key hRefusalKey, metadata *adapter.InboundContext) error {
+// hRecallDomain is called after a sniff. It gives a QUIC connection whose ClientHello did not come
+// whole the domain of the one refused before it.
+func (r *Router) hRecallDomain(ctx context.Context, key hRefusalKey, metadata *adapter.InboundContext) {
+	if metadata.Network != N.NetworkUDP || metadata.Protocol != C.ProtocolQUIC || !errors.Is(metadata.SniffError, sniff.ErrNeedMoreData) {
+		return
+	}
 	refusal, refused := r.hRefusals.find(key, time.Now())
 	if !refused {
-		return nil
+		return
 	}
-	action, isReject := refusal.rule.Action().(*R.RuleActionReject)
-	if !isReject {
-		return nil
-	}
-	metadata.Protocol, metadata.Domain, metadata.Client = C.ProtocolQUIC, refusal.domain, refusal.client
-	metadata.Destination, metadata.ProcessInfo = refusal.destination, refusal.processInfo
-	r.logger.DebugContext(ctx, "QUIC connection to ", refusal.domain, " repeated after its refusal, match ", refusal.rule, " => ", action)
-	return action.Error(ctx)
+	metadata.Domain, metadata.Client = refusal.domain, refusal.client
+	r.logger.DebugContext(ctx, "part of a QUIC client hello after a refusal, domain: ", refusal.domain)
 }

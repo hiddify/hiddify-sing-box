@@ -45,12 +45,10 @@ type hQUICConn struct {
 	access   sync.Mutex
 	packets  [][]byte
 	deadline time.Time
-	reads    int
 }
 
 func (c *hQUICConn) ReadPacket(buffer *buf.Buffer) (M.Socksaddr, error) {
 	c.access.Lock()
-	c.reads++
 	if len(c.packets) > 0 {
 		packet := c.packets[0]
 		c.packets = c.packets[1:]
@@ -123,10 +121,10 @@ type hAttempt struct {
 }
 
 // hTry routes one session and says whether a rule refused it.
-func hTry(t *testing.T, router *Router, attempt hAttempt) (refused error, conn *hQUICConn) {
+func hTry(t *testing.T, router *Router, attempt hAttempt) error {
 	t.Helper()
 	metadata := hAttemptMetadata(attempt)
-	conn = &hQUICConn{}
+	conn := &hQUICConn{}
 	for _, packet := range attempt.packets {
 		conn.packets = append(conn.packets, hPacketOf(t, packet))
 	}
@@ -135,11 +133,11 @@ func hTry(t *testing.T, router *Router, attempt hAttempt) (refused error, conn *
 	err := router.routePacketConnection(context.Background(), conn, metadata, nil)
 	if R.IsRejected(err) {
 		require.False(t, passed.passed)
-		return err, conn
+		return err
 	}
 	require.NoError(t, err)
 	require.True(t, passed.passed)
-	return nil, conn
+	return nil
 }
 
 type hPassedConnections struct {
@@ -189,24 +187,42 @@ var (
 // Chrome repeats a refused connection with a part of its ClientHello, which has no domain to read.
 func TestH_RefusedQUICStaysRefused(t *testing.T) {
 	router := hRefusalRouter(t, hRejectGoogle)
-	refused, _ := hTry(t, router, hWholeAttempt)
+	refused := hTry(t, router, hWholeAttempt)
 	require.Error(t, refused)
 	for _, pause := range []time.Duration{time.Second, 7 * time.Second, 15 * time.Second, 29 * time.Second} {
 		hElapse(router, pause)
-		repeat, conn := hTry(t, router, hPartAttempt)
+		repeat := hTry(t, router, hPartAttempt)
 		require.Error(t, repeat, "a repeat after %s got through", pause)
-		require.Zero(t, conn.reads, "a repeat is answered at once")
 	}
 
 	hElapse(router, 31*time.Second)
-	forgotten, _ := hTry(t, router, hPartAttempt)
+	forgotten := hTry(t, router, hPartAttempt)
 	require.NoError(t, forgotten, "after 30 s of silence the rules decide again")
+}
+
+// A whole ClientHello speaks for itself: another site on the same address is not refused, however
+// often and soon it comes, as when a server's users share a source.
+func TestH_RefusedQUICDoesNotRefuseAnotherSite(t *testing.T) {
+	router := hRefusalRouter(t, `[{"action":"sniff","timeout":"20ms"},{"domain":["google.com"],"action":"reject"}]`)
+	require.Error(t, hTry(t, router, hWholeAttempt))
+	for range 3 {
+		require.NoError(t, hTry(t, router, hAttempt{packets: []string{hHelloWhole}}))
+	}
+	require.Error(t, hTry(t, router, hPartAttempt))
+}
+
+// The rules decide on a repeat too: one that allows the site by now, as after a mode change, does.
+func TestH_RefusedQUICAsksTheRulesAgain(t *testing.T) {
+	router := hRefusalRouter(t, hRejectGoogle)
+	require.Error(t, hTry(t, router, hWholeAttempt))
+	router.rules = hRefusalRouter(t, `[{"action":"sniff","timeout":"20ms"},{"domain":["youtube.com"],"action":"reject"}]`).rules
+	require.NoError(t, hTry(t, router, hPartAttempt))
 }
 
 // Only the connection that was refused is: any other source, destination or inbound asks the rules.
 func TestH_RefusedQUICIsOneConnection(t *testing.T) {
 	router := hRefusalRouter(t, hRejectGoogle)
-	refused, _ := hTry(t, router, hWholeAttempt)
+	refused := hTry(t, router, hWholeAttempt)
 	require.Error(t, refused)
 	for name, attempt := range map[string]hAttempt{
 		"another source port":      {source: "172.16.0.1:42805"},
@@ -216,10 +232,10 @@ func TestH_RefusedQUICIsOneConnection(t *testing.T) {
 		"another inbound":          {inbound: "tun-2"},
 	} {
 		attempt.packets = hPartAttempt.packets
-		other, _ := hTry(t, router, attempt)
+		other := hTry(t, router, attempt)
 		require.NoError(t, other, name)
 	}
-	mapped, _ := hTry(t, router, hAttempt{source: "[::ffff:172.16.0.1]:42804", destination: "[::ffff:142.250.1.100]:443", packets: hPartAttempt.packets})
+	mapped := hTry(t, router, hAttempt{source: "[::ffff:172.16.0.1]:42804", destination: "[::ffff:142.250.1.100]:443", packets: hPartAttempt.packets})
 	require.Error(t, mapped, "IPv4 in IPv6 is the same address")
 }
 
@@ -227,7 +243,7 @@ func TestH_RefusedQUICGetsTheAnswerOfTheRule(t *testing.T) {
 	for method, want := range map[string]error{"default": R.ErrReset, "drop": R.ErrDrop} {
 		router := hRefusalRouter(t, `[{"action":"sniff","timeout":"20ms"},{"domain_suffix":["google.com"],"action":"reject","method":"`+method+`"}]`)
 		hTry(t, router, hWholeAttempt)
-		repeat, _ := hTry(t, router, hPartAttempt)
+		repeat := hTry(t, router, hPartAttempt)
 		require.ErrorIs(t, repeat, want)
 	}
 }
@@ -235,7 +251,7 @@ func TestH_RefusedQUICGetsTheAnswerOfTheRule(t *testing.T) {
 // What is refused before it is known to be QUIC is refused by the same rule again, and not remembered.
 func TestH_OtherRefusalsAreNotRemembered(t *testing.T) {
 	router := hRefusalRouter(t, `[{"port":443,"action":"reject"}]`)
-	refused, _ := hTry(t, router, hWholeAttempt)
+	refused := hTry(t, router, hWholeAttempt)
 	require.Error(t, refused)
 	require.Zero(t, router.hRefusals.size.Load())
 }
@@ -247,17 +263,17 @@ func TestH_RefusedQUICInPreMatch(t *testing.T) {
 	whole := hPacketOf(t, hHelloWhole)
 	require.Equal(t, adapter.PreMatchReject, router.PreMatch(metadata, whole).Action)
 	require.Equal(t, adapter.PreMatchContinue, router.PreMatch(metadata, whole).Action)
-	repeat, _ := hTry(t, router, hPartAttempt)
+	repeat := hTry(t, router, hPartAttempt)
 	require.Error(t, repeat)
 }
 
-// New rules may allow what the old ones refused: a hot reload forgets the refusals.
-func TestH_ReloadForgetsRefusals(t *testing.T) {
+// New rules may allow what the old ones refused.
+func TestH_ReloadAllowsWhatWasRefused(t *testing.T) {
 	router := hRefusalRouter(t, hRejectGoogle)
 	hTry(t, router, hWholeAttempt)
 	require.EqualValues(t, 1, router.hRefusals.size.Load())
 	require.NoError(t, router.ReloadRules(context.Background(), nil, nil))
-	allowed, _ := hTry(t, router, hWholeAttempt)
+	allowed := hTry(t, router, hPartAttempt)
 	require.NoError(t, allowed)
 }
 

@@ -136,7 +136,6 @@ func (r *Router) ReloadRules(ctx context.Context, ruleOptions []option.Rule, rul
 	r.rulesAccess.Lock()
 	r.rules = newRules
 	r.rulesAccess.Unlock()
-	r.hRefusals.clear()
 	r.hReload.reloaded = true
 	for _, rule := range oldRules {
 		_ = rule.Close()

@@ -18,11 +18,12 @@ It does not. It makes your own rules hold.
 
 ## How it works
 
-- When a `reject` rule refuses a QUIC connection, the router remembers its inbound, its source and
-  destination address and port, and the rule.
-- A new connection with the same values gets the answer of that rule at once, before any other rule.
-- The memory ends after 30 seconds without a try, and when the rules are hot reloaded. It holds at
-  most 1024 connections.
+- When a `reject` rule refuses a QUIC connection, the router remembers its domain by its inbound and its
+  source and destination address and port.
+- When a new connection with the same values sends only a part of its first message, it gets that domain.
+  Your rules then decide as they do for any connection to it, with the rules, the mode and the rule sets of now.
+- A connection whose domain can be read is never touched by this: another site at the same address opens.
+- The memory ends after 30 seconds without a try and holds at most 1024 connections.
 - Only QUIC that was recognized (by `sniff`) and refused by a `reject` rule is remembered.
 
 ## Configuration
@@ -42,10 +43,8 @@ There is nothing to configure. The rules need a `sniff` action before the rule o
 
 ## Notes
 
-- Another site at the same address, from the same source port and within 30 seconds, is refused too.
-  This is rare, and the browser then uses TCP.
 - When the very first try loses one of its two packets, it is not recognized and passes, as before.
 
 ## Sources and credits
 
-- [Leadaxe/sing-box-lx](https://github.com/Leadaxe/sing-box-lx): the idea and the code.
+- [Leadaxe/sing-box-lx](https://github.com/Leadaxe/sing-box-lx): the idea and the first code, which remembered the refusal itself.

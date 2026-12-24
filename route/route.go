@@ -286,10 +286,7 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
 	if deadline.NeedAdditionalReadDeadline(conn) {
 		conn = deadline.NewPacketConn(bufio.NewNetPacketConn(conn))
 	}
-	refusalKey := hNewRefusalKey(&metadata)                                     //H
-	if refusal := r.hRefuseRepeat(ctx, refusalKey, &metadata); refusal != nil { //H: a repeat of a refused QUIC connection
-		return refusal //H
-	} //H
+	refusalKey := hNewRefusalKey(&metadata) //H
 	selectedRule, _, _, packetBuffers, err := r.matchRule(ctx, &metadata, nil, conn)
 	if err != nil {
 		N.ReleaseMultiPacketBuffer(packetBuffers)
@@ -321,7 +318,7 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
 			if action.Method == C.RuleActionRejectMethodReply {
 				return E.New("reject method `reply` is not supported for UDP connections")
 			}
-			r.hRememberRefusal(refusalKey, &metadata, selectedRule) //H
+			r.hRememberRefusal(refusalKey, &metadata) //H
 			return action.Error(ctx)
 		case *R.RuleActionHijackDNS:
 			return r.hijackDNSPacket(ctx, conn, packetBuffers, metadata, onClose)
@@ -451,7 +448,7 @@ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) a
 			if rejectErr == nil && metadata.Network == N.NetworkICMP {
 				return continueResult
 			}
-			r.hRememberRefusal(refusalKey, &metadata, currentRule) //H
+			r.hRememberRefusal(refusalKey, &metadata) //H
 			if errors.Is(rejectErr, R.ErrDrop) {
 				return adapter.PreMatchResult{Action: adapter.PreMatchDrop}
 			}
@@ -643,6 +640,7 @@ func (r *Router) matchRule(
 	selectedRule adapter.Rule, selectedRuleIndex int,
 	buffers []*buf.Buffer, packetBuffers []*N.PacketBuffer, fatalErr error,
 ) {
+	refusalKey := hNewRefusalKey(metadata) //H: before the rules change it
 	fatalErr = r.prepareMatchMetadata(ctx, metadata)
 	if fatalErr != nil {
 		return
@@ -713,6 +711,7 @@ match:
 				fatalErr = newErr
 				return
 			}
+			r.hRecallDomain(ctx, refusalKey, metadata) //H: a repeat of a refused QUIC connection
 		case *R.RuleActionResolve:
 			if resolveErr := r.actionResolve(ctx, metadata, action); resolveErr != nil { //H: was fatal to the connection
 				r.hLogResolveFailed(ctx, metadata, resolveErr) //H
