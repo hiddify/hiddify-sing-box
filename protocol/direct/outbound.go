@@ -313,6 +313,13 @@ func (h *Outbound) ListenSerialNetworkPacket(ctx context.Context, destination M.
 	if err != nil {
 		return nil, netip.Addr{}, err
 	}
+	if hSourcePortCollides(conn, metadata.Source) { //H
+		defer conn.Close()                                                                                                      //H: held while the next one is opened
+		conn, newDestination, err = h.dialer.ListenSerialNetworkPacket(ctx, destination, destinationAddresses, networkStrategy) //H
+		if err != nil {                                                                                                         //H
+			return nil, netip.Addr{}, err //H
+		} //H
+	} //H
 	return iponly.NewPacketConn(h.logger, conn), newDestination, nil
 }
 

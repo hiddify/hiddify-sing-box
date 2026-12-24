@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sagernet/sing-box/adapter"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	M "github.com/sagernet/sing/common/metadata"
 
@@ -43,6 +44,10 @@ func (d *hPortDialer) ListenPacketWithDestination(ctx context.Context, destinati
 	return conn, netip.Addr{}, err
 }
 
+func (d *hPortDialer) ListenSerialNetworkPacket(ctx context.Context, destination M.Socksaddr, _ []netip.Addr, _ *C.NetworkStrategy) (net.PacketConn, netip.Addr, error) {
+	return d.ListenPacketWithDestination(ctx, destination)
+}
+
 func TestH_DirectUDPAvoidsSourcePort(t *testing.T) {
 	defer func(old bool) { hSourcePortMayCollide = old }(hSourcePortMayCollide)
 	hSourcePortMayCollide = true
@@ -53,6 +58,10 @@ func TestH_DirectUDPAvoidsSourcePort(t *testing.T) {
 		},
 		"with destination": func(ctx context.Context, o *Outbound) (net.PacketConn, error) {
 			conn, _, err := o.ListenPacketWithDestination(ctx, destination)
+			return conn, err
+		},
+		"from the router": func(ctx context.Context, o *Outbound) (net.PacketConn, error) {
+			conn, _, err := o.ListenSerialNetworkPacket(ctx, destination, nil, nil)
 			return conn, err
 		},
 	} {
