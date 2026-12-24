@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,6 +37,8 @@ type hBlink struct {
 	issued    int
 	refreshes int
 	approved  bool // the login link was opened
+	media     *hOutageConn
+	mediaAPI  *webrtc.API
 	members   []*hMember
 	joined    int
 	resumed   int
@@ -81,9 +85,19 @@ func newHBlink(t *testing.T) *hBlink {
 	b := &hBlink{t: t, valid: "access-0", refresh: "refresh-0"}
 	b.server = httptest.NewServer(http.HandlerFunc(b.serveSignal))
 	b.http = &http.Client{Transport: hRoundTripper(b.api)}
+	socket, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	require.NoError(t, err)
+	b.media = &hOutageConn{PacketConn: socket}
+	var engine webrtc.SettingEngine
+	engine.SetICEUDPMux(webrtc.NewICEUDPMux(nil, b.media))
+	engine.SetIncludeLoopbackCandidate(true)
+	var codecs webrtc.MediaEngine
+	require.NoError(t, codecs.RegisterDefaultCodecs())
+	b.mediaAPI = webrtc.NewAPI(webrtc.WithSettingEngine(engine), webrtc.WithMediaEngine(&codecs))
 	t.Cleanup(func() {
 		b.kickAll()
 		b.server.Close()
+		_ = socket.Close()
 	})
 	return b
 }
@@ -246,7 +260,7 @@ func (b *hBlink) serveSignal(writer http.ResponseWriter, request *http.Request) 
 }
 
 func (b *hBlink) addMember(socket *websocket.Conn) (*hMember, error) {
-	pc, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+	pc, err := b.mediaAPI.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		return nil, err
 	}
@@ -335,6 +349,28 @@ func (b *hBlink) cut() {
 	for _, member := range members {
 		member.drop()
 	}
+}
+
+// hOutageConn is the server's media socket. While down it loses every packet, as without a network.
+type hOutageConn struct {
+	net.PacketConn
+	down atomic.Bool
+}
+
+func (c *hOutageConn) ReadFrom(p []byte) (int, net.Addr, error) {
+	for {
+		n, addr, err := c.PacketConn.ReadFrom(p)
+		if err != nil || !c.down.Load() {
+			return n, addr, err
+		}
+	}
+}
+
+func (c *hOutageConn) WriteTo(p []byte, addr net.Addr) (int, error) {
+	if c.down.Load() {
+		return len(p), nil
+	}
+	return c.PacketConn.WriteTo(p, addr)
 }
 
 func (b *hBlink) count(value *int) int {

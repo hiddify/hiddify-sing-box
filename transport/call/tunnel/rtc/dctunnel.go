@@ -93,6 +93,10 @@ func (t *DCTunnel) SendData(data []byte) {
 			return
 		}
 		body := data[4 : 4+frameLen]
+		if t.flow.Full(body[4]) { //H
+			data = data[4+frameLen:] //H
+			continue                 //H
+		} //H
 		wire := body
 		if t.obf != nil {
 			wire = t.obf.EncryptPayload(body)

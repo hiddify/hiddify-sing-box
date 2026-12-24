@@ -130,3 +130,19 @@ func TestH_DataChannelQueueLimitIsSet(t *testing.T) {
 	}, 10*time.Second, time.Millisecond)
 	require.LessOrEqual(t, channel.most, uint64(limit+2*chunk))
 }
+
+// UDP does not wait: what does not fit is dropped, as a slow line does.
+func TestH_DataChannelDropsUDPWhenFull(t *testing.T) {
+	channel := new(hSlowChannel)
+	dcTunnel := &DCTunnel{raw: channel, logger: benchLogger{}, readBuf: 4096}
+	dcTunnel.limitQueue(channel)
+	for _, message := range []byte{tunnel.MsgUDP, tunnel.MsgUDPReply} {
+		for range 4096 { // 5 MB
+			dcTunnel.SendData(tunnel.EncodeFrame(1, message, make([]byte, 1200)))
+		}
+	}
+	require.LessOrEqual(t, channel.BufferedAmount(), uint64(hFlowHighWater+4096))
+	channel.drain()
+	dcTunnel.SendData(tunnel.EncodeFrame(1, tunnel.MsgUDP, make([]byte, 1200)))
+	require.NotZero(t, channel.BufferedAmount())
+}

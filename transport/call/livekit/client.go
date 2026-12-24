@@ -392,10 +392,20 @@ func (c *Client) watchPublisher(publisher *webrtc.PeerConnection) {
 		if state == webrtc.PeerConnectionStateConnected && c.OnPubConnected != nil {
 			c.OnPubConnected()
 		}
+		c.hEndOnFailure(state) //H
 	})
 	publisher.OnICEConnectionStateChange(func(state webrtc.ICEConnectionState) {
 		c.logger.Debug(fmt.Sprintf("[lk] pub ICE state: %s", state.String()))
 	})
+}
+
+// hEndOnFailure ends the session once the media connection has failed, as after half a minute without
+// a network. It does not come back by itself, while the signaling does: the session lived on with a
+// dead tunnel. Ended, the call is joined again.
+func (c *Client) hEndOnFailure(state webrtc.PeerConnectionState) {
+	if state == webrtc.PeerConnectionStateFailed {
+		go c.Close() // it waits for the callbacks
+	}
 }
 
 func (c *Client) buildPeerConnections() error {
@@ -433,6 +443,7 @@ func (c *Client) buildPeerConnections() error {
 		if state == webrtc.PeerConnectionStateConnected && c.OnSubConnected != nil {
 			c.OnSubConnected()
 		}
+		c.hEndOnFailure(state) //H
 	})
 	subscriber.OnICEConnectionStateChange(func(state webrtc.ICEConnectionState) {
 		c.logger.Debug(fmt.Sprintf("[lk] sub ICE state: %s", state.String()))

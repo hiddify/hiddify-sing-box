@@ -340,6 +340,9 @@ func (u *TunnelRelay) handleDCMessage(data []byte) {
 }
 
 func (u *TunnelRelay) sendDCFrame(connectionID uint32, messageType byte, payload []byte) {
+	if u.flowGate.Full(messageType) { //H
+		return //H
+	} //H
 	u.flowGate.Wait(messageType)
 	u.dcMu.Lock()
 	defer u.dcMu.Unlock()

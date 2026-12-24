@@ -80,6 +80,14 @@ func (g *FlowGate) Wait(msgType byte) {
 	}
 }
 
+// Full tells whether a UDP message is to be dropped: much is queued, and unlike data it can not wait.
+func (g *FlowGate) Full(msgType byte) bool {
+	if g == nil || msgType != tunnel.MsgUDP && msgType != tunnel.MsgUDPReply {
+		return false
+	}
+	return g.channel.BufferedAmount() > g.high
+}
+
 // Close ends every wait, now and later.
 func (g *FlowGate) Close() {
 	if g != nil {

@@ -195,6 +195,26 @@ func TestH_BlinkJoinsAgain(t *testing.T) {
 	}
 }
 
+// The media connection can fail while the signaling stays: both sides join again too.
+func TestH_BlinkJoinsAgainWhenMediaFails(t *testing.T) {
+	if testing.Short() {
+		t.Skip("takes the half minute after which a connection has failed")
+	}
+	b, logger := newHBlink(t), newHLog(t)
+	leave, _, err := ConnectCreator(context.Background(), hConfig(b, "", logger), hAccept())
+	require.NoError(t, err)
+	defer leave()
+	bridge, leaveJoiner := hJoin(t, b, "dc", logger)
+	defer leaveJoiner()
+	hEcho(t, bridge, 1000)
+	b.media.down.Store(true)
+	require.Eventually(t, func() bool { return strings.Count(logger.String(), "PC state: failed") >= 2 }, 90*time.Second, 50*time.Millisecond)
+	b.media.down.Store(false)
+	require.Eventually(t, func() bool { return strings.Count(logger.String(), "joined the call again") >= 2 }, 90*time.Second, 50*time.Millisecond)
+	time.Sleep(2 * time.Second)
+	hEcho(t, bridge, 10000)
+}
+
 // Leaving ends the loop: nobody joins after it.
 func TestH_BlinkLeaveEndsTheCall(t *testing.T) {
 	b, logger := newHBlink(t), newHLog(t)
