@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sagernet/sing-box/hiddify/dynbuf"
+	"github.com/hiddify/dynbuf"
 
 	"github.com/stretchr/testify/require"
 	"golang.org/x/net/http2"

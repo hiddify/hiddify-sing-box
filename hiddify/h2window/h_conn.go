@@ -19,7 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sagernet/sing-box/hiddify/dynbuf"
+	"github.com/hiddify/dynbuf"
 )
 
 const (
@@ -76,7 +76,7 @@ const (
 
 // Enabled says whether NewConn does anything: in iOS's VPN process, and on small devices as routers.
 // A variable for the tests.
-var Enabled = dynbuf.SmallDevice()
+var Enabled = onSmallDevice()
 
 // pool is the memory the windows share with the other buffers of the process. A variable for the tests.
 var pool = dynbuf.Shared
@@ -123,6 +123,8 @@ type Conn struct {
 	start    int64 // a stream's first window
 	least    int64 // what it shrinks to under memory pressure
 	reported bool  // see NewReportedConn
+	gaps     bool  // data may wait for some before it that was lost, see behind
+	doubled  bool  // what waits takes twice its size
 
 	writeAccess sync.Mutex // taken before access; guards the two below
 	skip        int        // bytes until the next frame the client writes
@@ -175,6 +177,8 @@ type stream struct {
 	above    int64        // of window, the part for growthBudget; under budgetAccess
 	probes   int64        // of above, what counts in probing; under budgetAccess
 	proven   bool         // it was read up to provenAfter; changed under budgetAccess and the conn's access
+	lastRead time.Time    // for Streams
+	late     time.Time    // see behind
 	idle     atomic.Bool  // above does not count now; changed under budgetAccess
 }
 
@@ -455,7 +459,7 @@ func (c *Conn) update(s *stream, increment int64, now time.Time) int64 {
 		s.count() // here, not when it grows: one that is large enough would keep its part of probing
 		budgetAccess.Unlock()
 	}
-	unread := s.unread.Load()
+	unread := c.behind(s, now)
 	pool.Check()
 	pressure := Pressure(memoryPressure.Load())
 	if pool.Tight() {
@@ -526,9 +530,38 @@ func (s *stream) tooLarge(c *Conn, now time.Time) int64 {
 	return s.window - max(c.least, s.useful/2)
 }
 
+// behind is what waits for the reader. Where data may be lost on the way, all that came after it waits too,
+// and is read at once when it comes again: that is not a slow app, unless it lasts.
+func (c *Conn) behind(s *stream, now time.Time) int64 {
+	unread := s.unread.Load()
+	if !c.gaps {
+		return unread
+	}
+	if unread <= s.window/4 {
+		s.late = time.Time{}
+		return unread
+	}
+	if s.late.IsZero() {
+		s.late = now
+	}
+	if now.Sub(s.late) < 4*c.rtt {
+		return 0
+	}
+	return unread
+}
+
+// above is what a window counts for growthBudget.
+func (c *Conn) above(window int64) int64 {
+	above := max(0, window-c.start)
+	if c.doubled {
+		above *= 2
+	}
+	return above
+}
+
 func (c *Conn) setWindow(s *stream, window int64) {
 	s.window = window
-	if above := max(0, window-c.start); above != 0 || s.above != 0 {
+	if above := c.above(window); above != 0 || s.above != 0 {
 		budgetAccess.Lock()
 		s.setAbove(above)
 		budgetAccess.Unlock()
@@ -537,7 +570,7 @@ func (c *Conn) setWindow(s *stream, window int64) {
 
 // grow makes a window larger if the budget allows it, with what idle streams have of it.
 func (c *Conn) grow(s *stream, by int64, now time.Time) bool {
-	above := max(0, s.window+by-c.start)
+	above := c.above(s.window + by)
 	budgetAccess.Lock()
 	defer budgetAccess.Unlock()
 	need := above - s.above
@@ -685,27 +718,31 @@ func (c *Conn) received(length int, kind, flags byte, id uint32) {
 		return
 	}
 	if kind == frameData {
-		now := time.Now()
-		if now.Sub(s.roundStart) > 2*c.rtt {
-			s.round, s.roundStart = 0, now
-		}
-		// A pause of the server does not count. One of an app that has data to read does, and one in which
-		// the connection brought as much for others: there the line is full, and this one had to wait.
-		if s.lastData.IsZero() {
-			s.paceStart = now
-		} else if now.Sub(s.lastData) > paceTime && s.unread.Load()-s.read.Load() < useStep {
-			if s.waited = c.total-s.totalThen >= c.start; !s.waited {
-				s.pace, s.paceStart = 0, now
-			}
-		}
-		c.total += int64(length)
-		s.totalThen = c.total
-		s.pace += int64(length)
-		s.lastData = now
-		s.unread.Add(int64(length))
-		s.round += int64(length)
-		s.used(int64(length), now)
+		c.arrived(s, int64(length), time.Now())
 	}
+}
+
+// arrived counts n bytes that came for a stream. It needs access.
+func (c *Conn) arrived(s *stream, n int64, now time.Time) {
+	if now.Sub(s.roundStart) > 2*c.rtt {
+		s.round, s.roundStart = 0, now
+	}
+	// A pause of the server does not count. One of an app that has data to read does, and one in which
+	// the connection brought as much for others: there the line is full, and this one had to wait.
+	if s.lastData.IsZero() {
+		s.paceStart = now
+	} else if now.Sub(s.lastData) > paceTime && s.unread.Load()-s.read.Load() < useStep {
+		if s.waited = c.total-s.totalThen >= c.start; !s.waited {
+			s.pace, s.paceStart = 0, now
+		}
+	}
+	c.total += n
+	s.totalThen = c.total
+	s.pace += n
+	s.lastData = now
+	s.unread.Add(n)
+	s.round += n
+	s.used(n, now)
 }
 
 func parseHeader(h []byte) (length int, kind, flags byte, id uint32) {

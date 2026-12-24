@@ -5,7 +5,7 @@ import (
 	"runtime/metrics"
 	"time"
 
-	"github.com/sagernet/sing-box/hiddify/dynbuf"
+	"github.com/hiddify/dynbuf"
 	"github.com/sagernet/sing-box/hiddify/h2window"
 )
 
