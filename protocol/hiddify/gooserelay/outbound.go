@@ -121,13 +121,19 @@ func (h *Outbound) PostStart() error {
 	h.runCancel = cancel
 	h.mu.Unlock()
 
+	go h.diagnoseAndMarkReady(runCtx)
+	return nil
+}
+
+// run starts the relay once an endpoint works. Until then it would only spend the endpoints' daily
+// requests, and it has to know the batch format of the server.
+func (h *Outbound) run(runCtx context.Context, format goose.WireFormat) {
+	h.client.SetWireFormat(format)
 	go func() {
 		if err := h.client.Run(runCtx); err != nil && runCtx.Err() == nil {
 			h.logger.ErrorContext(runCtx, "carrier run exited: ", err)
 		}
 	}()
-	go h.diagnoseAndMarkReady(runCtx)
-	return nil
 }
 
 // diagnoseAndMarkReady probes every configured script_key concurrently using a
@@ -160,8 +166,9 @@ func (h *Outbound) diagnoseAndMarkReady(runCtx context.Context) {
 	fronting := goose.FrontingConfig{GoogleIP: googleHost, SNIHosts: sniHosts}
 
 	type probeResult struct {
-		key string
-		err error
+		key    string
+		format goose.WireFormat
+		err    error
 	}
 	keys := h.options.ScriptKeys
 	results := make(chan probeResult, len(keys))
@@ -174,10 +181,11 @@ func (h *Outbound) diagnoseAndMarkReady(runCtx context.Context) {
 				AESKeyHex:  h.options.TunnelKey,
 			})
 			if err != nil {
-				results <- probeResult{trimmed, err}
+				results <- probeResult{key: trimmed, err: err}
 				return
 			}
-			results <- probeResult{trimmed, probe.Diagnose(probeCtx)}
+			err = probe.Diagnose(probeCtx)
+			results <- probeResult{trimmed, probe.WireFormat(), err}
 		}(key)
 	}
 
@@ -185,10 +193,11 @@ func (h *Outbound) diagnoseAndMarkReady(runCtx context.Context) {
 		select {
 		case r := <-results:
 			if r.err == nil {
+				h.run(runCtx, r.format)
 				h.mu.Lock()
 				h.started = 1
 				h.mu.Unlock()
-				h.logger.InfoContext(runCtx, "goose-relay ready (first healthy endpoint: ", r.key, ")")
+				h.logger.InfoContext(runCtx, "goose-relay ready (first healthy endpoint: ", r.key, ", server ", r.format, ")")
 				return
 			}
 			h.logger.WarnContext(probeCtx, "goose-relay endpoint ", r.key, " diagnose failed: ", r.err)
