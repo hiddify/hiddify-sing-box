@@ -45,6 +45,11 @@ func (c *recordingConn) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// Upstream and WriterReplaceable let a half close reach the connection below; reads stay recorded.
+func (c *recordingConn) Upstream() any { return c.Conn }
+
+func (c *recordingConn) WriterReplaceable() bool { return true }
+
 // stop ends the recording once the handshake worked.
 func (c *recordingConn) stop() {
 	c.access.Lock()
