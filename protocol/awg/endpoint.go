@@ -163,6 +163,9 @@ func genIpcConfig(opts option.AwgEndpointOptions, resolvePeer func(domain string
 	if err := applyMasquerade(&awg); err != nil { //H
 		return "", err
 	}
+	if err := checkSizes(awg); err != nil { //H
+		return "", err
+	}
 	if awg.Jc != 0 {
 		s += "\njc=" + format.ToString(awg.Jc)
 	}
