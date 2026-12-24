@@ -254,7 +254,7 @@ func (s *MediaSession) maybeStartDCTunnel() {
 	if readBuf == 0 {
 		readBuf = common.DCBufSize
 	}
-	dctun := rtc.NewChunkedDCTunnelFromRaw(readWrapped, writeWrapped, s.obf, readBuf, s.p.Logger)
+	dctun := rtc.NewChunkedDCTunnelFromRaw(readWrapped, writeWrapped, pubDC, s.obf, readBuf, s.p.Logger)
 	s.mu.Lock()
 	s.dctun = dctun
 	s.mu.Unlock()

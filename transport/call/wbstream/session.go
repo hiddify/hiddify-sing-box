@@ -378,7 +378,7 @@ func (s *Session) maybeStartDCTunnel() {
 	if readBuf == 0 {
 		readBuf = common.DCBufSize
 	}
-	dctun := rtc.NewChunkedDCTunnelFromRaw(readWrapped, writeWrapped, s.cfg.Obfuscator, readBuf, s.cfg.Logger)
+	dctun := rtc.NewChunkedDCTunnelFromRaw(readWrapped, writeWrapped, pubDC, s.cfg.Obfuscator, readBuf, s.cfg.Logger)
 	s.mu.Lock()
 	s.dctun = dctun
 	s.mu.Unlock()

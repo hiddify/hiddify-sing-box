@@ -33,6 +33,7 @@ type DCTunnel struct {
 	obf      *tunnel.TunnelObfuscator
 	chunked  bool
 	readBuf  int
+	flow     *hFlowGate //H
 
 	recvBufs  sync.Map
 	sendMsgID atomic.Uint32
@@ -40,6 +41,7 @@ type DCTunnel struct {
 
 func NewDCTunnel(dc *webrtc.DataChannel, obf *tunnel.TunnelObfuscator, readBuf int, logger logger.ContextLogger) *DCTunnel {
 	t := &DCTunnel{dc: dc, obf: obf, readBuf: readBuf, logger: logger}
+	t.limitQueue(dc) //H
 	raw, err := dc.Detach()
 	if err != nil {
 		logger.Warn(fmt.Sprintf("dctunnel: detach failed, using callback mode: %v", err))
@@ -47,6 +49,7 @@ func NewDCTunnel(dc *webrtc.DataChannel, obf *tunnel.TunnelObfuscator, readBuf i
 			t.deliverMessage(msg.Data)
 		})
 		dc.OnClose(func() {
+			t.flow.close() //H
 			if t.onClose != nil {
 				t.onClose()
 			}
@@ -60,6 +63,7 @@ func NewDCTunnel(dc *webrtc.DataChannel, obf *tunnel.TunnelObfuscator, readBuf i
 
 func NewDCTunnelFromRaw(dc *webrtc.DataChannel, raw datachannel.ReadWriteCloser, obf *tunnel.TunnelObfuscator, readBuf int, logger logger.ContextLogger) *DCTunnel {
 	t := &DCTunnel{dc: dc, raw: raw, obf: obf, readBuf: readBuf, logger: logger}
+	t.limitQueue(dc) //H
 	go t.readLoop()
 	return t
 }
@@ -71,12 +75,14 @@ func NewChunkedDCTunnel(readRaw datachannel.ReadWriteCloser, writeDC *webrtc.Dat
 		return nil
 	}
 	t := &DCTunnel{raw: readRaw, writeRaw: writeRaw, obf: obf, readBuf: readBuf, logger: logger, chunked: true}
+	t.limitQueue(writeDC) //H
 	go t.readLoop()
 	return t
 }
 
-func NewChunkedDCTunnelFromRaw(readRaw, writeRaw datachannel.ReadWriteCloser, obf *tunnel.TunnelObfuscator, readBuf int, logger logger.ContextLogger) *DCTunnel {
+func NewChunkedDCTunnelFromRaw(readRaw, writeRaw datachannel.ReadWriteCloser, writeDC *webrtc.DataChannel, obf *tunnel.TunnelObfuscator, readBuf int, logger logger.ContextLogger) *DCTunnel {
 	t := &DCTunnel{raw: readRaw, writeRaw: writeRaw, obf: obf, readBuf: readBuf, logger: logger, chunked: true}
+	t.limitQueue(writeDC) //H
 	go t.readLoop()
 	return t
 }
@@ -96,6 +102,7 @@ func (t *DCTunnel) SendData(data []byte) {
 				continue
 			}
 		}
+		t.flow.wait(body[4]) //H
 		if t.chunked {
 			t.sendChunked(wire)
 		} else {
@@ -111,6 +118,7 @@ func (t *DCTunnel) SetOnClose(fn func())       { t.onClose = fn }
 func (t *DCTunnel) Reconfigure(fps, batch int) {}
 
 func (t *DCTunnel) readLoop() {
+	defer t.flow.close() //H
 	buf := make([]byte, t.readBuf)
 	for {
 		n, isString, err := t.raw.ReadDataChannel(buf)
