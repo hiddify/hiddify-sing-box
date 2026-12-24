@@ -128,11 +128,11 @@ require (
 	github.com/AndreasBriese/bbloom v0.0.0-20190825152654-46b345b51c96 // indirect
 	github.com/BurntSushi/toml v1.4.1-0.20240526193622-a339e1f7089c // indirect
 	github.com/Jigsaw-Code/outline-sdk v0.0.20 // indirect
-	github.com/Psiphon-Labs/bolt v0.0.0-20260921192800-17f196515990 // indirect
+	github.com/Psiphon-Labs/bolt v0.0.0-20261020160549-5e39149d57c2 // indirect
 	github.com/Psiphon-Labs/consistent v0.0.0-20240322131436-20aaa4e05737 // indirect
 	github.com/Psiphon-Labs/covert-dtls v0.0.0-20260423180104-2d3b15cbc8be // indirect
-	github.com/Psiphon-Labs/pion-ice/v4 v4.0.0-20260423180031-37d6e92d021f // indirect
-	github.com/Psiphon-Labs/pion-webrtc/v4 v4.0.0-20260423180049-7ff453f9681a // indirect
+	github.com/Psiphon-Labs/pion-ice/v4 v4.0.0-20261026204224-ea8b9a9ff059 // indirect
+	github.com/Psiphon-Labs/pion-webrtc/v4 v4.0.0-20261026144143-b3b8f4477c88 // indirect
 	github.com/Psiphon-Labs/psiphon-tls v0.0.0-20260612202619-4944f00a8304 // indirect
 	github.com/Psiphon-Labs/quic-go v0.0.0-20250527153145-79fe45fb83b1 // indirect
 	github.com/Psiphon-Labs/utls v1.1.1-0.20260729134728-7a1fc711853d // indirect
@@ -331,9 +331,9 @@ replace github.com/sagernet/quic-go => ./replace/quic-go
 
 replace github.com/Psiphon-Labs/psiphon-tls => ./replace/psiphon-tls
 
-replace github.com/net2share/vaydns => github.com/hiddify/vaydns v0.0.0-20260401180616-890dc987a6a9
+replace github.com/net2share/vaydns => /home/dev/P/fork-sync/ext/vaydns
 
-replace github.com/kianmhz/GooseRelayVPN => github.com/hiddify/GooseRelayVPN v0.0.0-20260429125124-0e68c2a3ae4c
+replace github.com/kianmhz/GooseRelayVPN => /home/dev/P/fork-sync/ext/GooseRelayVPN
 
 // MasterDnsVPN with a library API (lib/): github.com/hiddify/MasterDnsVPN, branch hiddify
 replace masterdnsvpn-go => ./replace/MasterDnsVPN
@@ -351,11 +351,11 @@ replace github.com/sagernet/gvisor => ./replace/gvisor
 
 replace github.com/sagernet/sing-mux => ./replace/sing-mux
 
-replace github.com/metacubex/utls => github.com/Leadaxe/utls-lx v1.8.8-0.20261114124401-5b1d579d1486
+replace github.com/metacubex/utls => /home/dev/P/fork-sync/ext/utls-lx
 
 replace github.com/sagernet/sing => ./replace/sing
 
-replace github.com/Psiphon-Labs/psiphon-tunnel-core => github.com/hiddify/psiphon-tunnel-core v0.0.0-20261222001200-e8d22aefae0f
+replace github.com/Psiphon-Labs/psiphon-tunnel-core => /home/dev/P/fork-sync/ext/psiphon-tunnel-core
 
 replace github.com/sagernet/sing-openvpn => ./replace/sing-openvpn
 
