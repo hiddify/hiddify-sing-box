@@ -5,8 +5,10 @@ import (
 	"context"
 	"io"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"runtime"
 	"strings"
 	"sync"
@@ -26,6 +28,10 @@ import (
 // postSizes uploads for a while to a server that takes all at once, and returns
 // the largest post it got.
 func postSizes(t *testing.T, options string) int64 {
+	return postSizesOver(t, options, N.SystemDialer)
+}
+
+func postSizesOver(t *testing.T, options string, dialer N.Dialer) int64 {
 	var largest atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
@@ -39,7 +45,7 @@ func postSizes(t *testing.T, options string) int64 {
 	}))
 	t.Cleanup(server.CloseClientConnections)
 	addr := M.ParseSocksaddr(strings.TrimPrefix(server.URL, "http://"))
-	transport, err := NewClient(context.Background(), N.SystemDialer, addr, hOptions(t, options), nil)
+	transport, err := NewClient(context.Background(), dialer, addr, hOptions(t, options), nil)
 	require.NoError(t, err)
 	defer transport.Close()
 	conn, err := transport.DialContext(context.Background())
@@ -65,6 +71,37 @@ func TestH_PostsGrowOnAFastNetwork(t *testing.T) {
 	largest = postSizes(t, `{"mode":"packet-up","path":"/xh","sc_max_each_post_bytes":"200000"}`)
 	require.Greater(t, largest, int64(128<<10))
 	require.LessOrEqual(t, largest, int64(200000))
+}
+
+// slowDialer takes 1 MB per second of each connection, which take a while to open.
+type slowDialer struct{ N.Dialer }
+
+func (d slowDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	time.Sleep(200 * time.Millisecond)
+	conn, err := d.Dialer.DialContext(ctx, network, destination)
+	return slowConn{conn}, err
+}
+
+type slowConn struct{ net.Conn }
+
+func (c slowConn) Write(p []byte) (int, error) {
+	time.Sleep(time.Duration(len(p)) * time.Second >> 20)
+	return c.Conn.Write(p)
+}
+
+// Over HTTP/1.1 a post is written to memory first: that is not the network taking it.
+func TestH_PostsStaySmallOnASlowNetwork(t *testing.T) {
+	require.LessOrEqual(t, postSizesOver(t, `{"mode":"packet-up","path":"/xh"}`, slowDialer{N.SystemDialer}), int64(dynbuf.First))
+}
+
+// The wait for a new connection does not count.
+func TestH_DialIsNotSending(t *testing.T) {
+	var sending hSending
+	before := time.Now().Add(-time.Second)
+	require.GreaterOrEqual(t, sending.took(before), time.Second)
+	hGotConn(httptrace.WithClientTrace(context.Background(), &httptrace.ClientTrace{GotConn: sending.start}))
+	require.Less(t, sending.took(before), time.Second/2)
+	hGotConn(context.Background())
 }
 
 func requirePoolEmpty(t *testing.T, message string) {

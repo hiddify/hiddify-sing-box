@@ -1,6 +1,9 @@
 package xhttp
 
 import (
+	"context"
+	"net/http/httptrace"
+	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/common/xray/buf"
@@ -44,4 +47,28 @@ func (s hPostSize) next(reader *pipe.Reader) (buf.MultiBuffer, error) {
 // sent tells that a post of size bytes was written in took.
 func (s hPostSize) sent(size int32, took time.Duration) {
 	s.Sent(size, size > s.pipeLimit(), took)
+}
+
+// hSending is when a post began to go out: it may have waited for a new connection before, which says
+// nothing about how fast the network takes it.
+type hSending struct{ at atomic.Pointer[time.Time] }
+
+func (s *hSending) start(httptrace.GotConnInfo) {
+	now := time.Now()
+	s.at.Store(&now)
+}
+
+// took is how long it took until now, from since where the start is not known.
+func (s *hSending) took(since time.Time) time.Duration {
+	if at := s.at.Load(); at != nil {
+		since = *at
+	}
+	return time.Since(since)
+}
+
+// hGotConn tells the trace in ctx that a post goes out on a connection of our own.
+func hGotConn(ctx context.Context) {
+	if trace := httptrace.ContextClientTrace(ctx); trace != nil && trace.GotConn != nil {
+		trace.GotConn(httptrace.GotConnInfo{})
+	}
 }

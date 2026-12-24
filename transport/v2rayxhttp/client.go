@@ -221,10 +221,12 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 		}()
 		for {
 			wroteRequest := done.New()
+			var sending hSending //H
 			ctx := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 				WroteRequest: func(httptrace.WroteRequestInfo) {
 					wroteRequest.Close()
 				},
+				GotConn: sending.start, //H
 			})
 			// this intentionally makes a shallow-copy of the struct so we
 			// can reassign Path (potentially concurrently)
@@ -277,7 +279,7 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 				}
 
 			}
-			size.sent(length, time.Since(lastWrite)) //H
+			size.sent(length, sending.took(lastWrite)) //H
 		}
 	}()
 	return &conn, nil

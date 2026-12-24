@@ -221,7 +221,8 @@ func (c *DefaultDialerClient) PostPacket(ctx context.Context, url string, sessio
 		// times, the body is already drained after the first
 		// request
 		requestBuff := new(bytes.Buffer)
-		if err := req.Write(requestBuff); err != nil { //H: a header the config got wrong was a panic
+		// H: without the trace, which told of a request sent when it was only in the buffer
+		if err := req.WithContext(context.Background()).Write(requestBuff); err != nil { //H: a header the config got wrong was a panic
 			return err //H
 		} //H
 		var uploadConn any
@@ -257,6 +258,7 @@ func (c *DefaultDialerClient) PostPacket(ctx context.Context, url string, sessio
 					}
 				}
 			}
+			hGotConn(ctx) //H
 			_, err := h1UploadConn.Write(requestBuff.Bytes())
 			// if the write failed, we try another connection from
 			// the pool, until the write on a new connection fails.
