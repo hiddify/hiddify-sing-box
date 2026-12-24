@@ -23,7 +23,7 @@ fragment. برای این کار باید یک پاسخ مشترک برای «ک
 
 - فهرست در `schema/h_sensitive.go` است، با نام فیلد JSON: آدرس‌ها (`server`، `server_name`،
   `address`، `host`، `path`، `headers`، ...)، اطلاعات ورود (`uuid`، `password`، `private_key`،
-  `short_id`، ...) و گواهی‌ها (`certificate`، `certificate_path`، pinها، ...).
+  `short_id`، ‏`join_link` و `cookies` تماس، ...) و گواهی‌ها (`certificate`، `certificate_path`، pinها، ...).
 - مولد schema برای هر فیلدی که می‌نویسد `IsSensitiveField` را صدا می‌زند و به ویژگی
   `x-sensitive: true` اضافه می‌کند. فیلدی با همین نام هر جا باشد علامت می‌خورد.
 - hiddify-core (`v2/confenc`) مقدار فیلدهای علامت‌خوردهٔ هر outbound و endpoint را به شکل رشتهٔ

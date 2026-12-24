@@ -21,7 +21,7 @@ It does not change traffic. It only changes what a user can read from a config.
 
 - `schema/h_sensitive.go` holds the list, by JSON field name: addresses (`server`, `server_name`,
   `address`, `host`, `path`, `headers`, ...), credentials (`uuid`, `password`, `private_key`,
-  `short_id`, ...) and certificates (`certificate`, `certificate_path`, pins, ...).
+  `short_id`, a call's `join_link` and `cookies`, ...) and certificates (`certificate`, `certificate_path`, pins, ...).
 - The schema generator calls `IsSensitiveField` for every struct field it writes and adds
   `x-sensitive: true` to the property. A field of the same name is marked wherever it appears.
 - hiddify-core (`v2/confenc`) encrypts the values of the marked fields of each outbound and

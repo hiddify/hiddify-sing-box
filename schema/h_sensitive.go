@@ -23,7 +23,7 @@ var sensitiveFields = map[string]bool{
 	"reserved": true,
 	// who the user is and what unlocks the server
 	"uuid": true, "username": true, "user": true, "password": true, "psk": true, "userkey": true,
-	"token": true, "auth_token": true, "cookie": true, "secret": true, "pin": true, "license": true,
+	"token": true, "auth_token": true, "cookie": true, "cookies": true, "join_link": true, "secret": true, "pin": true, "license": true,
 	"key": true, "private_key": true, "private_key_passphrase": true, "public_key": true,
 	"pre_shared_key": true, "preshared_key": true, "peer_public_key": true, "server_public_key": true,
 	"short_id": true, "static_key": true, "host_key": true, "header_protection_key": true,

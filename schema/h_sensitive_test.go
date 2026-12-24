@@ -42,3 +42,44 @@ func TestH_SensitiveFieldsMarked(t *testing.T) {
 		t.Error("IsSensitiveField list is wrong")
 	}
 }
+
+// The link of a call is the key of its tunnel, and its cookies are a login: a provider who protects a
+// config hides both.
+func TestH_CallSecretsMarked(t *testing.T) {
+	content, err := schema.Generate(include.Context(context.Background()), reflect.TypeFor[option.Options]())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document any
+	if err := json.Unmarshal(content, &document); err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]int{}
+	var walk func(node any)
+	walk = func(node any) {
+		switch node := node.(type) {
+		case []any:
+			for _, item := range node {
+				walk(item)
+			}
+		case map[string]any:
+			if properties, isMap := node["properties"].(map[string]any); isMap {
+				for _, name := range []string{"join_link", "cookies"} {
+					if property, isMap := properties[name].(map[string]any); isMap {
+						found[name]++
+						if property["x-sensitive"] != true {
+							t.Errorf("%s is not marked sensitive", name)
+						}
+					}
+				}
+			}
+			for _, item := range node {
+				walk(item)
+			}
+		}
+	}
+	walk(document)
+	if found["join_link"] == 0 || found["cookies"] == 0 {
+		t.Fatal("the options of a call are not in the schema: ", found)
+	}
+}
