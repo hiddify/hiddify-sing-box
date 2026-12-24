@@ -2,12 +2,13 @@ package http
 
 import (
 	"context"
-
-	C "github.com/sagernet/sing-box/constant"
+	"time"
 )
 
-// hHandshakeTimeout bounds the wait for a proxy's answer to CONNECT, a variable for the tests.
-var hHandshakeTimeout = C.TCPTimeout
+// hHandshakeTimeout bounds the wait for a proxy's answer to CONNECT, a variable for the tests. The
+// proxy gives it once it has reached the destination, which takes the HTTP port of Tor up to two
+// minutes for an onion site.
+var hHandshakeTimeout = 130 * time.Second
 
 // hHandshakeContext bounds the exchange with the proxy once the connection to it is there. Dials have
 // no deadline and the connect timeout ends when the proxy accepts, so one that accepted and stayed
