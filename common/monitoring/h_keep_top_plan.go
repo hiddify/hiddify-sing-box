@@ -151,26 +151,28 @@ type topPlan struct {
 // quick, once the ones left were slower the last time (pickTopEarly), or, with fill, once count
 // answered, or, with firstFound, once firstFoundTarget answered.
 func planKeepTop(in topPlanInput) topPlan {
-	known := make(map[string]*topPing, len(in.tags))
-	var best, left []string
+	// a stage is planned after every test, of a profile of a thousand and more: nothing here is
+	// copied for each outbound but its place in left
+	known := in.pings
+	var best []string
+	left := make([]string, 0, len(in.tags))
 	for _, tag := range in.tags {
 		ping := in.pings[tag]
-		country := proxyCountry(tag, nil)
-		if ping != nil && ping.Country != "" {
-			country = ping.Country
+		var country string
+		if len(in.countries) > 0 {
+			country = proxyCountry(tag, nil)
+			if ping != nil && ping.Country != "" {
+				country = ping.Country
+			}
 		}
 		if ping != nil && ping.pick == in.pick && in.pick != 0 {
 			if pingAlive(ping.Delay) && !outsideCountries(in.countries, country, true) {
-				known[tag] = ping
 				best = append(best, tag)
 			}
 			continue
 		}
 		if outsideCountries(in.countries, country, false) {
 			continue
-		}
-		if ping != nil {
-			known[tag] = ping
 		}
 		left = append(left, tag)
 	}
@@ -360,12 +362,17 @@ func proxyCountry(tag string, history *adapter.URLTestHistory) string {
 	if history != nil && history.IpInfo != nil && len(history.IpInfo.CountryCode) == 2 {
 		return strings.ToUpper(history.IpInfo.CountryCode)
 	}
-	runes := []rune(tag)
-	regional := func(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }
-	for i := 0; i+1 < len(runes); i++ {
-		if regional(runes[i]) && regional(runes[i+1]) {
-			return string([]rune{runes[i] - 0x1F1E6 + 'A', runes[i+1] - 0x1F1E6 + 'A'})
+	const first = rune(0x1F1E6) // the regional indicator A: two of them are a flag
+	var previous rune
+	for _, r := range tag {
+		if r < first || r > first+25 {
+			previous = 0
+			continue
 		}
+		if previous != 0 {
+			return string([]byte{byte(previous-first) + 'A', byte(r-first) + 'A'})
+		}
+		previous = r
 	}
 	return ""
 }
