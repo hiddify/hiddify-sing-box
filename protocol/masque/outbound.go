@@ -248,11 +248,12 @@ func (w *Outbound) startTunnel(appConfig *Config) error {
 		UDPInitialPacketSize: options.UDPInitialPacketSize,
 		MTU:                  options.MTU,
 		ReconnectDelay:       options.ReconnectDelay.Build(),
-		RefusedRetries:       options.RefusedRetries, //H
-		Opener:               opener,                 //H
-		DataCheck:            dataCheck,              //H
-		StallTimeout:         stallTimeout(options),  //H
-		Handoff:              handoff,                //H
+		RefusedRetries:       options.RefusedRetries,      //H
+		Opener:               opener,                      //H
+		DataCheck:            dataCheck,                   //H
+		StallTimeout:         stallTimeout(options),       //H
+		Handoff:              handoff,                     //H
+		DisableConnectionID:  options.DisableConnectionID, //H
 	})
 	if err != nil {
 		if scanner != nil { //H

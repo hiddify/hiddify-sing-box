@@ -50,6 +50,9 @@ type TunnelOptions struct {
 	// Handoff makes each HTTP/3 connection through a detour and then moves it to Dialer (see
 	// HandoffOptions); the zero value is off. //H
 	Handoff HandoffOptions //H
+	// DisableConnectionID connects over HTTP/3 without a QUIC connection ID of this side (see
+	// h_connection_id.go). //H
+	DisableConnectionID bool //H
 	// ConnectURI is the URI template of the CONNECT-IP request; DefaultConnectURI when empty.
 	ConnectURI string
 }

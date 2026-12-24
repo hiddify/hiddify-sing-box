@@ -107,7 +107,7 @@ func (e *Tunnel) connectLeg(ctx context.Context, http2 bool) (*connection, net.A
 	var path *pathWidth
 	if !http2 {
 		path = &pathWidth{}
-		ctx = context.WithValue(ctx, pathWidthKey{}, path)
+		ctx = e.connectionIDContext(context.WithValue(ctx, pathWidthKey{}, path))
 	}
 	if !http2 && e.options.Handoff.Enabled() { // the handshake abroad, then this line (h_handoff.go)
 		udpConn, tr, ipConn, rsp, err = e.connectHandoff(ctx, tlsConfig, quicConfig, connectURI, endpoint)

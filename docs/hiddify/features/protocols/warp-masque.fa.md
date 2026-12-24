@@ -167,6 +167,7 @@ WARP روی MASQUE شما را با MASQUE، پروتکلی که اپ‌های �
 | `opener_refresh` | duration | `15s` | opener پیش از بسته‌ای که پس از این مدت بی‌ارسال می‌آید دوباره فرستاده می‌شود. مقدار منفی هرگز دوباره نمی‌فرستد. |
 | `data_check` | object | خاموش | بررسی جابه‌جا شدن بسته‌ها در هر اتصال. پایین‌تر را ببینید. |
 | `stall_timeout` | duration | `6s` | اتصالی را که به این مدت بسته می‌فرستد و هیچ بسته‌ای نمی‌گیرد ببند و به endpoint دیگری برو. مقدار منفی آن را خاموش می‌کند. «اتصال ازکارافتاده (stall)» را ببینید. |
+| `disable_connection_id` | bool | `false` | اتصال روی HTTP/3 بدون connection ID ‏QUIC از سمت کلاینت. به‌طور پیش‌فرض یک شناسهٔ ۲۰ بایتی فرستاده می‌شود، مانند کلاینت خود کلادفلر، چون کلادفلر بعضی اتصال‌های بدون آن را با `PROTOCOL_VIOLATION` می‌بندد. فقط وقتی روشنش کنید که فیلتر اتصال‌های دارای این شناسه را می‌بندد. با `handshake_detour` شناسه‌ای کوتاه (۴ بایت) می‌ماند، چون انتقال به آن نیاز دارد. |
 | `handshake_detour` | string | خالی (خاموش) | tag یک outbound که UDP را جابه‌جا می‌کند و هر اتصال HTTP/3 پیش از انتقال به این خط، handshake و CONNECT-IP خود را از طریق آن انجام می‌دهد. با `vhttp` برابر `h2` کار نمی‌کند. «خروجی در خارج (handoff)» را ببینید. |
 | `handshake_detour_timeout` | duration | `10s` | بیشترین زمان handshake ‏QUIC و CONNECT-IP از طریق detour. |
 | `handoff_timeout` | duration | `10s` | بیشترین زمان انتقال به این خط، از اولین سوکت تازه تا پاسخی از طریق آن. |
@@ -240,7 +241,7 @@ WARP روی MASQUE شما را با MASQUE، پروتکلی که اپ‌های �
 
 ### در endpoint ‏`warp`
 
-`server_names`، `server_name_labels`، `refused_retries`، `opener`، `opener_wait`، `opener_refresh`، `data_check`، `stall_timeout`، `handshake_detour`، `handshake_detour_timeout`، `handoff_timeout`، `handoff_try`، `handoff_settle` و `tls.disable_sni` در بلوک `masque` در endpoint ‏warp هم قرار می‌گیرند، با همین معنا، و وقتی آن endpoint ‏MASQUE را اجرا می‌کند (`mode` برابر `masque`، یا `auto` وقتی MASQUE را برگزیند) اعمال می‌شوند. `handshake_detour` نمی‌تواند خود endpoint ‏warp باشد.
+`server_names`، `server_name_labels`، `refused_retries`، `opener`، `opener_wait`، `opener_refresh`، `data_check`، `stall_timeout`، `disable_connection_id`، `handshake_detour`، `handshake_detour_timeout`، `handoff_timeout`، `handoff_try`، `handoff_settle` و `tls.disable_sni` در بلوک `masque` در endpoint ‏warp هم قرار می‌گیرند، با همین معنا، و وقتی آن endpoint ‏MASQUE را اجرا می‌کند (`mode` برابر `masque`، یا `auto` وقتی MASQUE را برگزیند) اعمال می‌شوند. `handshake_detour` نمی‌تواند خود endpoint ‏warp باشد.
 
 نکته‌ها:
 
