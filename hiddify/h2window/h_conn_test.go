@@ -170,9 +170,9 @@ func TestH_PausedAppsLeaveTheBudget(t *testing.T) {
 		s := conn.streams[id]
 		s.useful, s.paceStart = 1<<30, now // the line carries any speed
 		for ; n > 0; n -= 16 << 10 {
+			s.roundStart = time.Now() // received has the real clock: a round lasts microseconds
 			conn.received(16<<10, frameData, 0, id)
 			conn.update(s, 16<<10, now)
-			s.roundStart = now
 		}
 		return s.window
 	}
@@ -230,9 +230,9 @@ func TestH_LargeEnoughIsProvenToo(t *testing.T) {
 		s := conn.streams[id]
 		s.useful, s.paceStart = 1<<30, now
 		for ; n > 0; n -= 16 << 10 {
+			s.roundStart = time.Now() // received has the real clock: a round lasts microseconds
 			conn.received(16<<10, frameData, 0, id)
 			conn.update(s, 16<<10, now)
-			s.roundStart = now
 		}
 		return s
 	}
@@ -392,9 +392,9 @@ func TestH_IdleStreamsGiveUpTheirShare(t *testing.T) {
 		s := conn.streams[id]
 		s.useful, s.paceStart = 1<<30, now // the line carries any speed
 		for range 2100 {                   // up to eight times 4 MB, the proof it takes when memory is short
+			s.roundStart = time.Now() // received has the real clock: a round lasts microseconds
 			conn.received(16<<10, frameData, 0, id)
 			conn.update(s, 16<<10, now)
-			s.roundStart = now
 		}
 		return s.window
 	}
