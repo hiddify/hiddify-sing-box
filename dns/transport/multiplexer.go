@@ -26,7 +26,7 @@ const (
 	reuseProbeRetryInterval = time.Minute
 	reuseDemoteFailureLimit = 3
 
-	defaultTCPKeepaliveTimeout = 10 * time.Second
+	defaultTCPKeepaliveTimeout = 60 * time.Second //H: was 10 s, a new connection for almost every page; see TestH_SharedConnectionIdleLimit
 
 	reuseProbeQueryIdA uint16 = 1
 	reuseProbeQueryIdB uint16 = 2
