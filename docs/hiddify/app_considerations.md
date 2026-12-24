@@ -237,6 +237,10 @@ do about it. Items marked **Required** break or misbehave until they are handled
   holds none.
 - **HTTP/2 receive windows on iOS and on devices with up to 512 MB of memory (routers, containers).** They
   follow what is read and the OOM killer's memory pressure (`hiddify/h2window`), also gRPC's. Nothing to set.
+- **Paused downloads are closed when they hold up the others.** On iOS and on devices with up to 512 MB, the windows of
+  QUIC protocols, yamux and WireGuard follow what is read too. A stream nobody reads is closed after 1 s when the memory is
+  short, or 5 s when it only holds up the others (smux: on every device). The app sees a closed connection, and players
+  open a new one. Nothing to set.
 - **Buffers follow the free memory.** Buffers that use [dynbuf](https://github.com/hiddify/dynbuf) start at 256 KB, or at 64 KB when many
   share the memory, double while they hold a connection back, are halved on a slow network, and share half of the
   memory that is free (64 MB at most). When they pass that by a quarter, all are halved; with almost none free
