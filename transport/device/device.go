@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	_ "github.com/sagernet/sing-box/hiddify/h2window/tunroom" //H: shares the memory
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/buf"
