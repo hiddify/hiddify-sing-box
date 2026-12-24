@@ -50,6 +50,8 @@ type Endpoint struct {
 	// on its way, see moveTo
 	handshakeAccess sync.Mutex //H
 	moved           bool       //H
+
+	linkFailedAt atomic.Int64 //H: when the bind could not be opened, see h_link_retry.go
 }
 
 func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
@@ -325,7 +327,7 @@ func (e *Endpoint) SetIdle(idle bool) {
 }
 
 func (e *Endpoint) resume() {
-	if !e.idle.Load() {
+	if !e.idle.Load() && !e.hLinkRetry() { //H
 		return
 	}
 	e.stateAccess.Lock()
@@ -338,11 +340,11 @@ func (e *Endpoint) resume() {
 }
 
 func (e *Endpoint) resumeLocked(wgDevice *device.Device) {
-	if !e.idle.Load() {
+	if !e.idle.Load() && !e.hLinkFailed() { //H
 		return
 	}
 	if e.pause == nil || !e.pause.IsNetworkPaused() {
-		wgDevice.Up()
+		e.hUp(wgDevice) //H
 	}
 	e.idle.Store(false)
 }
@@ -391,8 +393,8 @@ func (e *Endpoint) BindUpdate() error {
 	if wgDevice == nil || e.idle.Load() || e.pause != nil && e.pause.IsNetworkPaused() {
 		return nil
 	}
-	e.pathChanged() //H: the path may differ on the new network
-	return wgDevice.BindUpdate()
+	e.pathChanged()                //H: the path may differ on the new network
+	return e.hBindUpdate(wgDevice) //H
 }
 
 func (e *Endpoint) onPauseUpdated(event int) {
@@ -412,7 +414,7 @@ func (e *Endpoint) updateNetworkPause(paused bool) {
 	if paused {
 		wgDevice.Down()
 	} else if !e.idle.Load() {
-		wgDevice.Up()
+		e.hUp(wgDevice) //H
 	}
 }
 
