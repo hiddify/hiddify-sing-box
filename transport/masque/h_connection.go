@@ -95,6 +95,12 @@ func (e *Tunnel) adopt(attempt *connectAttempt, conn *connection) bool {
 }
 
 // drop closes conn when it is still the one in use, and reports whether it was.
+//
+// The tunnel's loops call it at any error of a read or a write, for each one is final: connect-ip-go
+// itself skips a packet it cannot use and answers one that is too large with ICMP, and what is left is
+// the end of the stream or of its QUIC connection, or a server that sends no valid datagrams. They
+// used to wait for CloseError, which the library returns only once a goroutine of its own has noticed
+// and logged the end; until then a read gives the same error at once, over and over.
 func (e *Tunnel) drop(conn *connection) bool {
 	e.mtx.Lock()
 	inUse := e.conn == conn

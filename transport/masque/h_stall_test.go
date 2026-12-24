@@ -46,13 +46,19 @@ type hInternet struct {
 
 func hNewInternet(t *testing.T) *hInternet {
 	t.Helper()
+	return hNewInternetIdle(t, 0)
+}
+
+// hNewInternetIdle is hNewInternet whose QUIC connections end after idleTimeout without a packet.
+func hNewInternetIdle(t *testing.T, idleTimeout time.Duration) *hInternet {
+	t.Helper()
 	internet := &hInternet{}
 	udpConn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	require.NoError(t, err)
 	listener, err := quic.ListenEarly(udpConn, &tls.Config{
 		Certificates: []tls.Certificate{hServerCertificate(t)},
 		NextProtos:   []string{http3.NextProtoH3},
-	}, &quic.Config{EnableDatagrams: true, InitialPacketSize: 1400}) // a tunnel's packet fits from the start
+	}, &quic.Config{EnableDatagrams: true, InitialPacketSize: 1400, MaxIdleTimeout: idleTimeout}) // a tunnel's packet fits from the start
 	require.NoError(t, err)
 	server := &http3.Server{EnableDatagrams: true, Handler: http.HandlerFunc(internet.serve)}
 	go server.ServeListener(listener)

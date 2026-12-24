@@ -135,13 +135,9 @@ func (e *Tunnel) maintainTunnel() {
 			conn.stall.sent() //H
 			icmp, err := conn.ipConn.WritePacket(buf[:n])
 			if err != nil {
-				if errors.As(err, new(*connectip.CloseError)) {
-					if ok := e.drop(conn); ok {
-						e.logger.ErrorContext(e.ctx, fmt.Errorf("connection closed while writing to IP connection: %w", err))
-					}
-					continue
-				}
-				e.logger.ErrorContext(e.ctx, fmt.Errorf("Error writing to IP connection: %v, continuing...", err))
+				if ok := e.drop(conn); ok { //H: any error, see h_connection.go
+					e.logger.ErrorContext(e.ctx, fmt.Errorf("connection closed while writing to IP connection: %w", err)) //H
+				} //H
 				continue
 			}
 			if len(icmp) > 0 {
@@ -164,13 +160,9 @@ func (e *Tunnel) maintainTunnel() {
 			}
 			n, err := conn.ipConn.ReadPacket(buf, true)
 			if err != nil {
-				if conn.http2 || errors.As(err, new(*connectip.CloseError)) {
-					if ok := e.drop(conn); ok {
-						e.logger.ErrorContext(e.ctx, fmt.Errorf("connection closed while reading from IP connection: %v", err))
-					}
-					continue
-				}
-				e.logger.ErrorContext(e.ctx, fmt.Errorf("Error reading from IP connection: %v, continuine...", err))
+				if ok := e.drop(conn); ok { //H: any error, see h_connection.go
+					e.logger.ErrorContext(e.ctx, fmt.Errorf("connection closed while reading from IP connection: %v", err)) //H
+				} //H
 				continue
 			}
 			if conn.stall.received(buf[:n]) { //H: the answer to a query of the stall watch
