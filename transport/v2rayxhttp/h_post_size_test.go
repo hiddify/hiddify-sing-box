@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -64,22 +67,25 @@ func TestH_PostsGrowOnAFastNetwork(t *testing.T) {
 	require.LessOrEqual(t, largest, int64(200000))
 }
 
+func requirePoolEmpty(t *testing.T, message string) {
+	require.Eventually(t, func() bool { return dynbuf.Shared.Used() == 0 }, 5*time.Second, 10*time.Millisecond, message)
+}
+
 // A connection that ends or has nothing to send holds nothing of the pool.
 func TestH_PostSizeRests(t *testing.T) {
-	empty := func() bool { return dynbuf.Shared.Used() == 0 }
-	require.Eventually(t, empty, 5*time.Second, 10*time.Millisecond, "the connections of the other tests ended")
+	requirePoolEmpty(t, "the connections of the other tests ended")
 	size := hNewPostSize(1000000, Xbadoption.Range{From: 30, To: 30})
-	size.sent(64<<10, 0)
-	require.EqualValues(t, 2*128<<10, dynbuf.Shared.Used())
-	reader, writer := pipe.New(pipe.WithChangingLimit(size.pipeLimit))
+	require.EqualValues(t, dynbuf.First-size.piece, size.pipeLimit())
+	require.EqualValues(t, dynbuf.First, dynbuf.Shared.Used())
+	reader, _ := pipe.New(pipe.WithChangingLimit(size.pipeLimit))
 	done := make(chan error, 1)
 	go func() {
 		_, err := size.next(reader)
 		done <- err
 	}()
-	require.Eventually(t, empty, 3*time.Second, 10*time.Millisecond)
-	require.NoError(t, writer.Close())
-	require.ErrorIs(t, <-done, io.EOF)
+	requirePoolEmpty(t, "it rests")
+	reader.Interrupt()
+	require.Error(t, <-done)
 	size.Close()
 }
 
@@ -87,8 +93,79 @@ func TestH_PostSizeRests(t *testing.T) {
 func TestH_PostSizeFollowsTheInterval(t *testing.T) {
 	size := hNewPostSize(1000000, Xbadoption.Range{From: 100, To: 200})
 	defer size.Close()
-	size.sent(64<<10, 150*time.Millisecond)
-	require.EqualValues(t, 128<<10, size.Limit())
-	size.sent(128<<10, 250*time.Millisecond)
-	require.EqualValues(t, 128<<10, size.Limit())
+	size.sent(dynbuf.First, 150*time.Millisecond)
+	require.EqualValues(t, 2*dynbuf.First, size.Limit())
+	size.sent(2*dynbuf.First, 250*time.Millisecond)
+	require.EqualValues(t, 2*dynbuf.First, size.Limit())
+}
+
+// Hundreds of uploads at once, ended in every way (by the app while it writes, by the server, or left
+// alone), leave no share of the pool, no goroutine and no memory behind.
+func TestH_UploadsLeaveNothingBehind(t *testing.T) {
+	var refuse atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if refuse.Load() && rand.IntN(4) == 0 {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if r.Method == http.MethodGet {
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+			return
+		}
+		_, _ = io.Copy(io.Discard, r.Body)
+	}))
+	defer server.Close()
+	defer server.CloseClientConnections()
+	addr := M.ParseSocksaddr(strings.TrimPrefix(server.URL, "http://"))
+	round := func(connections int) {
+		transport, err := NewClient(context.Background(), N.SystemDialer, addr, hOptions(t, `{"mode":"packet-up","path":"/xh"}`), nil)
+		require.NoError(t, err)
+		defer transport.Close()
+		var group sync.WaitGroup
+		for range connections {
+			group.Go(func() {
+				conn, err := transport.DialContext(context.Background())
+				if err != nil {
+					return
+				}
+				stop := time.AfterFunc(time.Duration(rand.IntN(400))*time.Millisecond, func() { conn.Close() })
+				defer stop.Stop()
+				defer conn.Close()
+				payload := make([]byte, 1+rand.IntN(100<<10))
+				for range rand.IntN(100) {
+					if _, err := conn.Write(payload); err != nil {
+						return
+					}
+				}
+			})
+		}
+		group.Wait()
+	}
+	live := func() (heap uint64, goroutines int) {
+		server.CloseClientConnections()
+		http.DefaultClient.CloseIdleConnections()
+		for range 3 {
+			runtime.GC()
+			time.Sleep(50 * time.Millisecond)
+		}
+		var stats runtime.MemStats
+		runtime.ReadMemStats(&stats)
+		return stats.HeapAlloc, runtime.NumGoroutine()
+	}
+	round(100) // what stays for good, as pools and caches
+	requirePoolEmpty(t, "after the first round")
+	heap, goroutines := live()
+	refuse.Store(true)
+	for range 5 {
+		round(200)
+	}
+	requirePoolEmpty(t, "after all rounds")
+	require.Eventually(t, func() bool {
+		_, now := live()
+		return now <= goroutines+5
+	}, 10*time.Second, 100*time.Millisecond, "goroutines left")
+	after, _ := live()
+	require.Less(t, after, heap+(2<<20), "memory left")
 }

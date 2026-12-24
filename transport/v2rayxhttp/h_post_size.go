@@ -43,5 +43,5 @@ func (s hPostSize) next(reader *pipe.Reader) (buf.MultiBuffer, error) {
 
 // sent tells that a post of size bytes was written in took.
 func (s hPostSize) sent(size int32, took time.Duration) {
-	s.Sent(size > s.pipeLimit(), took)
+	s.Sent(size, size > s.pipeLimit(), took)
 }

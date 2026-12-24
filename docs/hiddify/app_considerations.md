@@ -237,11 +237,13 @@ do about it. Items marked **Required** break or misbehave until they are handled
   holds none.
 - **HTTP/2 receive windows on iOS and on devices with up to 512 MB of memory (routers, containers).** They
   follow what is read and the OOM killer's memory pressure (`hiddify/h2window`), also gRPC's. Nothing to set.
-- **Buffers follow the free memory.** Buffers that use `hiddify/dynbuf` start at 64 KB, double while they hold
-  a connection back, and share half of the memory that is free (64 MB at most). When they pass that, all are
-  halved; with less than 5 MB free all go back to 64 KB. With an `oom-killer` service that has a
-  `memory_limit`, its limit counts and a third of it is always theirs. Without one, the free memory of the
-  system or container does. Nothing to set; a new buffer needs only `dynbuf.Shared.NewSize`.
+- **Buffers follow the free memory.** Buffers that use `hiddify/dynbuf` start at 256 KB, or at 64 KB when many
+  share the memory, double while they hold a connection back, are halved on a slow network, and share half of the
+  memory that is free (64 MB at most). When they pass that by a quarter, all are halved; with almost none free
+  (5 MB, or a tenth of the process's limit when that is less) all go back to 64 KB. With an `oom-killer` service
+  that has a `memory_limit`, that limit counts, or Go's own when it is lower, without the garbage; up to a third of
+  it is theirs while the rest leaves enough. Without one, the free memory of the system or container does. Nothing
+  to set; a new buffer needs only `dynbuf.Shared.NewSize`.
 - **Stalled connections under memory pressure.** In low-memory builds the OOM killer closes the
   connections whose app takes nothing (a paused video) before it resets the network. The
   `oom-killer` service option `stalled_timeout` (10s) says after how long; negative turns it off.
