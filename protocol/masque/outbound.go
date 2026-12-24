@@ -251,6 +251,7 @@ func (w *Outbound) startTunnel(appConfig *Config) error {
 		RefusedRetries:       options.RefusedRetries, //H
 		Opener:               opener,                 //H
 		DataCheck:            dataCheck,              //H
+		StallTimeout:         stallTimeout(options),  //H
 		Handoff:              handoff,                //H
 	})
 	if err != nil {

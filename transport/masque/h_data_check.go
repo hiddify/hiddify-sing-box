@@ -53,6 +53,14 @@ type DataCheckOptions struct {
 	Resend time.Duration
 	// Resolvers are asked in turn, those of the family of the tunnel address used.
 	Resolvers []netip.Addr
+	// Download is how many bytes a leg downloads after the answers, before it counts as connected
+	// (see h_download_check.go); none when 0.
+	Download int
+	// DownloadURLs are tried in turn, "{bytes}" in them being Download; DefaultDataCheckDownloadURL
+	// when empty.
+	DownloadURLs []string
+	// DownloadIdle is how long the download may bring nothing before the leg fails.
+	DownloadIdle time.Duration
 }
 
 // dataConn is the part of *connectip.Conn the data check uses.
@@ -63,6 +71,9 @@ type dataConn interface {
 
 // checkData is (*Tunnel).checkData; tests replace it.
 var checkData = (*Tunnel).checkData
+
+// checkDownload is (*Tunnel).checkDownload; tests replace it.
+var checkDownload = (*Tunnel).checkDownload
 
 // checkData runs the data check on conn, a leg that just connected. closeConn ends the leg; the
 // check calls it to end its read when time is up or ctx ends, and the caller must not use conn

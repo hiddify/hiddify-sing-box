@@ -45,6 +45,11 @@ type connection struct {
 	http2   bool
 	// cancel ends the context the connection was made with: a detour's connection may live on it
 	cancel context.CancelFunc
+	// endpoint is the server the connection was made to
+	endpoint net.Addr
+	// checked is how long the data check took, which says nothing about the endpoint's distance
+	checked time.Duration
+	stall   *stallWatch // nil when off, see h_stall.go
 }
 
 func (c *connection) close() {
@@ -103,7 +108,7 @@ func (e *Tunnel) connectLeg(ctx context.Context, http2 bool) (*connection, net.A
 	} else {
 		udpConn, tr, ipConn, rsp, err = connectTunnel(ctx, e.legDialer(http2), tlsConfig, quicConfig, connectURI, endpoint, http2)
 	}
-	conn := &connection{udpConn: udpConn, tr: tr, ipConn: ipConn, http2: http2}
+	conn := &connection{udpConn: udpConn, tr: tr, ipConn: ipConn, http2: http2, endpoint: endpoint, stall: e.newStallWatch()}
 	if err != nil {
 		conn.close()
 		return nil, endpoint, err
@@ -115,10 +120,16 @@ func (e *Tunnel) connectLeg(ctx context.Context, http2 bool) (*connection, net.A
 	if e.options.DataCheck.Enabled { // packets must flow, not only CONNECT-IP succeed (h_data_check.go)
 		var closeOnce sync.Once
 		closeConn := func() { closeOnce.Do(conn.close) }
-		if err = checkData(e, ctx, conn.ipConn, closeConn); err != nil {
+		start := time.Now()
+		err = checkData(e, ctx, conn.ipConn, closeConn)
+		if err == nil && e.options.DataCheck.Download > 0 { // nor only small packets (h_download_check.go)
+			err = checkDownload(e, ctx, conn.ipConn, closeConn)
+		}
+		if err != nil {
 			closeConn()
 			return nil, endpoint, err
 		}
+		conn.checked = time.Since(start)
 	}
 	return conn, endpoint, nil
 }
@@ -253,7 +264,7 @@ func (e *Tunnel) report(ctx context.Context, endpoint net.Addr, http2 bool, elap
 		return
 	}
 	e.endpointAccess.Lock()
-	onConnected, nextEndpoint, onRejected := e.options.OnConnected, e.options.NextEndpoint, e.options.OnRejected
+	onConnected, onRejected := e.options.OnConnected, e.options.OnRejected
 	if err == nil {
 		e.failures[http2] = 0
 		e.endpointAccess.Unlock()
@@ -273,22 +284,9 @@ func (e *Tunnel) report(ctx context.Context, endpoint net.Addr, http2 bool, elap
 		e.failures[http2] = 0
 	}
 	e.endpointAccess.Unlock()
-	if !failed || nextEndpoint == nil {
-		return
+	if failed {
+		e.switchEndpoint(ctx, endpoint, http2)
 	}
-	next := nextEndpoint(endpoint, http2)
-	if next == nil || ctx.Err() != nil { // or it was looked for on the network before
-		return
-	}
-	e.endpointAccess.Lock()
-	// the same choice as connectLeg: HTTP/2 uses H2Endpoint when there is one
-	if http2 && e.options.H2Endpoint != nil {
-		e.options.H2Endpoint = next
-	} else {
-		e.options.Endpoint = next
-	}
-	e.endpointAccess.Unlock()
-	e.logger.InfoContext(e.ctx, "MASQUE: switched endpoint ", endpoint, " -> ", next)
 }
 
 // SetOnRejected sets the callback for a connect the server refused because of the device (see

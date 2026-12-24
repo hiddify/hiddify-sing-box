@@ -26,7 +26,7 @@ func TestH_MASQUEConnectOptionsValidate(t *testing.T) {
 
 	check, err := dataCheckOptions(option.MASQUEOutboundOptions{MASQUEConnectOptions: option.MASQUEConnectOptions{DataCheck: &option.MASQUEDataCheckOptions{Enabled: true}}})
 	require.NoError(t, err)
-	require.Equal(t, masque.DataCheckOptions{Enabled: true, Timeout: 10 * time.Second, Answers: 2, Resend: 700 * time.Millisecond}, check)
+	require.Equal(t, masque.DataCheckOptions{Enabled: true, Timeout: 10 * time.Second, Answers: 2, Resend: 700 * time.Millisecond, Download: 100 * 1024, DownloadIdle: 5 * time.Second}, check)
 	check, err = dataCheckOptions(option.MASQUEOutboundOptions{MASQUEConnectOptions: option.MASQUEConnectOptions{DataCheck: &option.MASQUEDataCheckOptions{
 		Enabled: true, Timeout: badoption.Duration(time.Second), Answers: 1, Resolvers: []netip.Addr{netip.MustParseAddr("1.1.1.1")},
 	}}})
@@ -34,6 +34,17 @@ func TestH_MASQUEConnectOptionsValidate(t *testing.T) {
 	require.Equal(t, time.Second, check.Timeout)
 	require.Equal(t, 1, check.Answers)
 	require.Equal(t, []netip.Addr{netip.MustParseAddr("1.1.1.1")}, check.Resolvers)
+
+	check, err = dataCheckOptions(option.MASQUEOutboundOptions{MASQUEConnectOptions: option.MASQUEConnectOptions{DataCheck: &option.MASQUEDataCheckOptions{Enabled: true, Download: -1}}})
+	require.NoError(t, err)
+	require.Zero(t, check.Download)
+	require.ErrorContains(t, validateConnectOptions(option.MASQUEOutboundOptions{MASQUEConnectOptions: option.MASQUEConnectOptions{DataCheck: &option.MASQUEDataCheckOptions{
+		Enabled: true, DownloadURLs: []string{"example.com/file"},
+	}}}), "download_urls")
+
+	require.Equal(t, 6*time.Second, stallTimeout(option.MASQUEOutboundOptions{}))
+	require.Equal(t, time.Second, stallTimeout(option.MASQUEOutboundOptions{MASQUEConnectOptions: option.MASQUEConnectOptions{StallTimeout: badoption.Duration(time.Second)}}))
+	require.Zero(t, stallTimeout(option.MASQUEOutboundOptions{MASQUEConnectOptions: option.MASQUEConnectOptions{StallTimeout: -1}}))
 
 	opener, err := tunnelOpener(option.MASQUEOutboundOptions{MASQUEConnectOptions: option.MASQUEConnectOptions{Opener: "auto", OpenerWait: badoption.Duration(time.Second)}})
 	require.NoError(t, err)

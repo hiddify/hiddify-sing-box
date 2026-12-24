@@ -33,6 +33,7 @@ type Tunnel struct {
 	mtx     sync.Mutex
 	conn    *connection     // the connection in use
 	attempt *connectAttempt // the connect under way
+	stalled *connection     // the last one, when it stalled: the next connect leaves its endpoint (h_stall.go)
 
 	// h_connect.go
 	endpointAccess sync.Mutex
@@ -131,6 +132,7 @@ func (e *Tunnel) maintainTunnel() {
 			if err != nil {
 				return
 			}
+			conn.stall.sent() //H
 			icmp, err := conn.ipConn.WritePacket(buf[:n])
 			if err != nil {
 				if errors.As(err, new(*connectip.CloseError)) {
@@ -171,6 +173,9 @@ func (e *Tunnel) maintainTunnel() {
 				e.logger.ErrorContext(e.ctx, fmt.Errorf("Error reading from IP connection: %v, continuine...", err))
 				continue
 			}
+			if conn.stall.received(buf[:n]) { //H: the answer to a query of the stall watch
+				continue //H
+			} //H
 			if err := e.tunnelDevice.WritePacket(buf[:n]); err != nil {
 				continue
 			}

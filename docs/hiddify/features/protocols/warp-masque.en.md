@@ -173,6 +173,22 @@ and the failed connect counts for the endpoint as any other. Packets of other fl
 during the check go on as usual. The queries come from the tunnel's first IPv4 address (to the
 IPv4 resolvers), else its first IPv6 one.
 
+Small packets pass on a connection that is about to stall, so after the answers the leg downloads
+`download` bytes (100 KB) over HTTP through the tunnel, from `download_urls` in turn, and only then
+counts as connected. A download that has begun and brings nothing for `download_idle` fails the leg.
+A download server that refuses, is down or sends less says nothing about the leg: it passes at the
+next packet that comes back. So does a leg whose download still goes on after 15 seconds, as it is
+slow, not stalled. The time of the check is not counted in the endpoint's score.
+
+**Stalled connection.** A filter can let a connection work for a while and then drop what follows,
+with nothing closed. QUIC notices after 30 seconds or more, HTTP/2 much later, and the
+handshake of the same endpoint still works. With `stall_timeout` (6 s, on by default), a connection
+that carries packets out and none in for that long is dropped, and the tunnel asks the scanner for
+another endpoint (without one, for the next of `server_names`; with neither, it connects to the same
+endpoint again). Silence alone is not enough, since a packet to a dead host has no answer either:
+from half the time on, DNS queries go through the tunnel to the resolvers of `data_check`, and any
+packet that comes back clears the connection. An idle tunnel sends nothing.
+
 **Exit abroad (handoff).** Cloudflare tags a WARP session with the place its handshake came
 from, and the tag stays for the life of the QUIC connection. `handshake_detour` uses that, as
 Aether's `--handshake-via`: each HTTP/3 connection makes its QUIC handshake and CONNECT-IP
@@ -284,6 +300,7 @@ tunnel never connected through Shadowsocks, VLESS or Trojan.
 | `opener_wait` | duration | `600ms` | Longest wait for the answer to the QUIC v2 packet. A negative value does not wait. |
 | `opener_refresh` | duration | `15s` | The opener is sent again before a packet that follows this long without one sent. A negative value never sends it again. |
 | `data_check` | object | off | Check that packets flow on each connect. See below. |
+| `stall_timeout` | duration | `6s` | Drop a connection that carries packets out and none in for this long, and move to another endpoint. A negative value turns it off. See "Stalled connection". |
 | `handshake_detour` | string | empty (off) | Tag of an outbound that carries UDP, through which each HTTP/3 connection makes its handshake and CONNECT-IP before it moves to this line. Not with `vhttp` `h2`. See "Exit abroad (handoff)". |
 | `handshake_detour_timeout` | duration | `10s` | Most time the QUIC handshake and CONNECT-IP through the detour take. |
 | `handoff_timeout` | duration | `10s` | Most time the move to this line takes, from the first new socket to an answer through it. |
@@ -350,15 +367,19 @@ The other scanner fields and their defaults are the same as in [WARP](warp.en.md
 | `timeout` | duration | `10s` | Time the check waits for its answers; the leg fails after it. |
 | `answers` | number | `2` | Answers that pass the check. |
 | `resend` | duration | `700ms` | Time after which the next query goes, to the next resolver, when no answer came. |
-| `resolvers` | list of IPs | `9.9.9.9`, `208.67.222.222`, `94.140.14.14`, `8.8.8.8`, `2620:fe::fe`, `2620:119:35::35`, `2a10:50c0::ad1:ff`, `2001:4860:4860::8888` | Resolvers asked in turn, those of the family of the tunnel address used. |
+| `resolvers` | list of IPs | `9.9.9.9`, `208.67.222.222`, `94.140.14.14`, `8.8.8.8`, `2620:fe::fe`, `2620:119:35::35`, `2a10:50c0::ad1:ff`, `2001:4860:4860::8888` | Resolvers asked in turn, those of the family of the tunnel address used. `stall_timeout` asks them too. |
+| `download` | number | `102400` | Bytes to download through the tunnel after the answers. A negative value downloads nothing. |
+| `download_urls` | list of strings | `http://speed.cloudflare.com/__down?bytes={bytes}` | `http` or `https` URLs tried in turn; `{bytes}` is replaced by `download`. |
+| `download_idle` | duration | `5s` | The leg fails when a download that has begun brings nothing for this long. |
 
-It adds about two round trips to each connect. If every resolver is filtered at the WARP exit,
-every connect fails, which is why it is off by default.
+It adds a few round trips and about 100 KB to each connect. If every resolver is filtered at the
+WARP exit, every connect fails, which is why it is off by default. hiddify-core turns it on for
+WARP.
 
 ### In the `warp` endpoint
 
 `server_names`, `server_name_labels`, `refused_retries`, `opener`, `opener_wait`,
-`opener_refresh`, `data_check`, `handshake_detour`, `handshake_detour_timeout`,
+`opener_refresh`, `data_check`, `stall_timeout`, `handshake_detour`, `handshake_detour_timeout`,
 `handoff_timeout`, `handoff_try`, `handoff_settle` and `tls.disable_sni` go in the warp
 endpoint's `masque` block too, with the same meaning, and apply when it runs MASQUE (`mode`
 `masque`, or `auto` once it picks MASQUE). `handshake_detour` cannot be the warp endpoint

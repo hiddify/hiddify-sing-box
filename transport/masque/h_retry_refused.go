@@ -56,7 +56,11 @@ func (e *Tunnel) connectLegRetrying(ctx context.Context, http2 bool) (*connectio
 		start := time.Now()
 		conn, endpoint, err := e.connectLeg(ctx, http2)
 		if err == nil || try >= retries || ctx.Err() != nil || !IsServerWithoutMASQUE(err) {
-			return conn, endpoint, time.Since(start), err
+			elapsed := time.Since(start)
+			if conn != nil {
+				elapsed -= conn.checked
+			}
+			return conn, endpoint, elapsed, err
 		}
 		e.logger.DebugContext(ctx, "MASQUE: server without MASQUE at ", endpoint, " (", err, "), connecting again (try ", try+2, ")")
 	}

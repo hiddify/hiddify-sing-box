@@ -586,8 +586,9 @@ do about it. Items marked **Required** break or misbehave until they are handled
   [the scanner](features/protocols/warp-scanner.en.md):
   - MASQUE (outbound and the warp endpoint's `masque`): `server_names` (more server names,
     searched like the noise presets; `*.domain` gets a random label), `tls.disable_sni`, `opener`
-    (STUN and QUIC v2 packets ahead of HTTP/3), `data_check` (a DNS query through the tunnel
-    before it counts as connected) and `refused_retries`, which is **on by default** (3): a
+    (STUN and QUIC v2 packets ahead of HTTP/3), `data_check` (DNS queries and a 100 KB download
+    through the tunnel before it counts as connected), `stall_timeout`, which is **on by default**
+    (6 s): a connection that sends and gets nothing back is left for another endpoint, and `refused_retries`, which is **on by default** (3): a
     server that answers CONNECT-IP with 400 is tried again at once on a new connection.
   - warp endpoint: `nat64` (dial the WireGuard peer through a public NAT64 behind a detour, so
     the exit is abroad), `persistent_keepalive_interval`, `peer_outside_ranges` (`last` by
@@ -596,8 +597,9 @@ do about it. Items marked **Required** break or misbehave until they are handled
   - scanner: `mode: stealth`, `probe_interval`, `probe_jitter`, `enough`, `port_order`,
     `exclude_addresses`.
   The NAT64 gateways are run by third parties, who see the tunnel's timing and volume: that is
-  why `nat64` stays off unless the config asks for it. hiddify-core turns `opener`, `data_check`
-  and `nat64` on only for `aether://` links, as Aether does by default.
+  why `nat64` stays off unless the config asks for it. hiddify-core turns `opener`
+  and `nat64` on only for `aether://` links, as Aether does by default, and `data_check` for every
+  WARP endpoint that can run MASQUE, unless the link says `data_check=0`.
 - **Exit abroad for MASQUE (`handshake_detour`, Aether's handoff).** The MASQUE HTTP/3 handshake
   goes through the outbound named there (for example a Psiphon outbound with `egress_region`), then
   the QUIC connection moves to a direct socket, so the exit follows the detour and the traffic goes

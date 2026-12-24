@@ -44,6 +44,9 @@ type TunnelOptions struct {
 	// DataCheck checks that packets flow on each leg once CONNECT-IP succeeds (see
 	// DataCheckOptions); the zero value is off. //H
 	DataCheck DataCheckOptions //H
+	// StallTimeout drops a connection that carries packets out and none in for this long, and
+	// leaves its endpoint (see h_stall.go); 0 is off. //H
+	StallTimeout time.Duration //H
 	// Handoff makes each HTTP/3 connection through a detour and then moves it to Dialer (see
 	// HandoffOptions); the zero value is off. //H
 	Handoff HandoffOptions //H

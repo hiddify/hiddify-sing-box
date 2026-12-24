@@ -135,3 +135,13 @@ func TestH_WARPLiveMASQUEMTU(t *testing.T) {
 		})
 	}
 }
+
+// MASQUE to WARP with the data check: its DNS answers and its download pass, on each HTTP version.
+func TestH_WARPLiveMASQUEDataCheck(t *testing.T) {
+	for _, vhttp := range []string{"h3", "h2"} {
+		t.Run(vhttp, func(t *testing.T) {
+			hWARPTrace(t, `"endpoints": [{"type": "warp", "tag": "warp", "mode": "masque", "scanner": {"enabled": true},
+				"masque": {"vhttp": "`+vhttp+`", "data_check": {"enabled": true}}}]`)
+		})
+	}
+}

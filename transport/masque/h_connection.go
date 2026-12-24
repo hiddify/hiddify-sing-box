@@ -52,13 +52,16 @@ func (e *Tunnel) connection() (*connection, error) {
 
 func (e *Tunnel) runAttempt(attempt *connectAttempt) {
 	defer close(attempt.done)
+	e.leaveStalled(attempt.ctx)
 	for failures := 1; ; failures++ {
 		conn, err := e.connect(attempt.ctx)
 		if err == nil {
 			conn.cancel = attempt.cancel
 			if !e.adopt(attempt, conn) {
 				conn.close()
+				return
 			}
+			e.watchStall(attempt.ctx, conn)
 			return
 		}
 		if attempt.ctx.Err() != nil {
@@ -111,7 +114,7 @@ func (e *Tunnel) detach() (*connection, *connectAttempt) {
 	e.mtx.Lock()
 	defer e.mtx.Unlock()
 	conn, attempt := e.conn, e.attempt
-	e.conn, e.attempt = nil, nil
+	e.conn, e.attempt, e.stalled = nil, nil, nil
 	e.connected.Store(false)
 	return conn, attempt
 }

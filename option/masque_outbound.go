@@ -84,7 +84,8 @@ func (o *WARPMASQUEOptions) IsEnabled() bool {
 
 // MASQUEConnectOptions are the settings of how the tunnel connects that the masque outbound and
 // the warp endpoint's masque block share. Every one of them off or empty keeps the old
-// behaviour, except refused_retries, whose default retries a server without MASQUE. The
+// behaviour, except refused_retries, whose default retries a server without MASQUE, and
+// stall_timeout, whose default leaves a connection that went silent. The
 // handshake_detour and handoff_* settings are the handoff (Aether's --handshake-via). //H
 type MASQUEConnectOptions struct {
 	// RefusedRetries is how many times a connect is made again at once, on a new connection,
@@ -109,6 +110,10 @@ type MASQUEConnectOptions struct {
 	OpenerRefresh badoption.Duration `json:"opener_refresh,omitempty"`
 	// DataCheck checks, after CONNECT-IP succeeds, that packets flow through the tunnel.
 	DataCheck *MASQUEDataCheckOptions `json:"data_check,omitempty"`
+	// StallTimeout drops a connection that carries packets out and none in for this long, though
+	// DNS queries were sent through it too, and moves to another endpoint; 6s when 0, never when
+	// negative.
+	StallTimeout badoption.Duration `json:"stall_timeout,omitempty"`
 	// HandshakeDetour is the tag of an outbound that carries UDP: each HTTP/3 connection makes its
 	// QUIC handshake and CONNECT-IP through it, then moves to a socket of the tunnel's own dialer
 	// as the same connection, so Cloudflare places the session (and its exit) where the detour
@@ -129,7 +134,8 @@ type MASQUEConnectOptions struct {
 }
 
 // MASQUEDataCheckOptions: a DNS query sent through the tunnel's IP packets to public resolvers,
-// after CONNECT-IP succeeds; a connection without answers fails, so auto moves to HTTP/2. //H
+// after CONNECT-IP succeeds, and then a download; a connection that does not carry them fails, so
+// auto moves to HTTP/2. //H
 type MASQUEDataCheckOptions struct {
 	Enabled bool `json:"enabled,omitempty"`
 	// Timeout is how long the check waits for its answers; 10s when 0.
@@ -142,4 +148,12 @@ type MASQUEDataCheckOptions struct {
 	// Resolvers are asked in turn, those of the tunnel address's family; when empty, 9.9.9.9,
 	// 208.67.222.222, 94.140.14.14, 8.8.8.8 and their IPv6 ones.
 	Resolvers badoption.Listable[netip.Addr] `json:"resolvers,omitempty"`
+	// Download is how many bytes are downloaded through the tunnel after the answers, since small
+	// packets pass on a connection that is about to stall; 102400 when 0, none when negative.
+	Download int `json:"download,omitempty"`
+	// DownloadURLs are tried in turn, "{bytes}" in them being the size; Cloudflare's speed test
+	// when empty.
+	DownloadURLs badoption.Listable[string] `json:"download_urls,omitempty"`
+	// DownloadIdle is how long the download may bring nothing before the check fails; 5s when 0.
+	DownloadIdle badoption.Duration `json:"download_idle,omitempty"`
 }

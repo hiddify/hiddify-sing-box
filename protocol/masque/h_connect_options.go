@@ -2,6 +2,8 @@ package masque
 
 import (
 	"context"
+	"net/url"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/log"
@@ -107,6 +109,16 @@ func dataCheckOptions(options option.MASQUEOutboundOptions) (masque.DataCheckOpt
 		Answers:   check.Answers,
 		Resend:    check.Resend.Build(),
 		Resolvers: check.Resolvers,
+
+		Download:     max(check.Download, 0),
+		DownloadURLs: check.DownloadURLs,
+		DownloadIdle: check.DownloadIdle.Build(),
+	}
+	if check.Download == 0 {
+		result.Download = masque.DefaultDataCheckDownload
+	}
+	if result.DownloadIdle == 0 {
+		result.DownloadIdle = masque.DefaultDataCheckDownloadIdle
 	}
 	if result.Timeout == 0 {
 		result.Timeout = masque.DefaultDataCheckTimeout
@@ -117,13 +129,26 @@ func dataCheckOptions(options option.MASQUEOutboundOptions) (masque.DataCheckOpt
 	if result.Resend == 0 {
 		result.Resend = masque.DefaultDataCheckResend
 	}
-	if result.Timeout < 0 || result.Answers < 0 || result.Resend < 0 {
-		return masque.DataCheckOptions{}, E.New("masque: data_check: timeout, answers and resend cannot be negative")
+	if result.Timeout < 0 || result.Answers < 0 || result.Resend < 0 || result.DownloadIdle < 0 {
+		return masque.DataCheckOptions{}, E.New("masque: data_check: timeout, answers, resend and download_idle cannot be negative")
 	}
 	for _, resolver := range result.Resolvers {
 		if !resolver.IsValid() {
 			return masque.DataCheckOptions{}, E.New("masque: data_check: a resolver is no IP address")
 		}
 	}
+	for _, downloadURL := range result.DownloadURLs {
+		if parsed, err := url.Parse(downloadURL); err != nil || parsed.Scheme != "http" && parsed.Scheme != "https" || parsed.Host == "" {
+			return masque.DataCheckOptions{}, E.New("masque: data_check: download_urls: not an http or https URL: ", downloadURL)
+		}
+	}
 	return result, nil
+}
+
+// stallTimeout is the stall timeout of options' connections, 0 when off.
+func stallTimeout(options option.MASQUEOutboundOptions) time.Duration {
+	if options.StallTimeout == 0 {
+		return masque.DefaultStallTimeout
+	}
+	return max(options.StallTimeout.Build(), 0)
 }
