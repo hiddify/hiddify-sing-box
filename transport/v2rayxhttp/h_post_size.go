@@ -6,10 +6,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/hiddify/dynbuf"
 	"github.com/sagernet/sing-box/common/xray/buf"
 	Xbadoption "github.com/sagernet/sing-box/common/xray/json/badoption"
 	"github.com/sagernet/sing-box/common/xray/pipe"
-	"github.com/sagernet/sing-box/hiddify/dynbuf"
 )
 
 // hPostSize is how large the posts of one packet-up connection may be.

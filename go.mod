@@ -33,6 +33,7 @@ require (
 	github.com/gofrs/uuid/v5 v5.5.1
 	github.com/google/go-cmp v0.7.0
 	github.com/google/uuid v1.6.0
+	github.com/hiddify/dynbuf v0.1.0 //H
 	github.com/hiddify/hmrd_multi_resolver_dns v0.0.0-20261205151447-0309b48ddac1
 	github.com/insomniacslk/dhcp v0.0.0-20260901064844-234b97448fae
 	github.com/jsimonetti/rtnetlink v1.4.2

@@ -19,7 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sagernet/sing-box/hiddify/dynbuf"
+	"github.com/hiddify/dynbuf"
 )
 
 const (
@@ -76,7 +76,7 @@ const (
 
 // Enabled says whether NewConn does anything: in iOS's VPN process, and on small devices as routers.
 // A variable for the tests.
-var Enabled = dynbuf.SmallDevice()
+var Enabled = onSmallDevice()
 
 // pool is the memory the windows share with the other buffers of the process. A variable for the tests.
 var pool = dynbuf.Shared

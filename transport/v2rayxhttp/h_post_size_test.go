@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hiddify/dynbuf"
 	Xbadoption "github.com/sagernet/sing-box/common/xray/json/badoption"
 	"github.com/sagernet/sing-box/common/xray/pipe"
-	"github.com/sagernet/sing-box/hiddify/dynbuf"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 
