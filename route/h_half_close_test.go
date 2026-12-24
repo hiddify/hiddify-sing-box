@@ -112,6 +112,19 @@ func TestH_HalfClosedConnectionIsClosedWhenIdle(t *testing.T) {
 	}
 }
 
+// An answer that did not end is never handed to the app as a whole one: it gets a reset, not an end.
+func TestH_HalfCloseLimitResetsTheApp(t *testing.T) {
+	hSetHalfCloseTimeout(t, 300*time.Millisecond)
+	c := hHalfCloseOpen(t, "site.example:443", false)
+	require.NoError(t, c.app.CloseWrite())
+	go func() { // more than the app reads
+		_, _ = c.peer.Write(make([]byte, 32<<20))
+	}()
+	require.True(t, c.isClosed(10*time.Second))
+	_, err := io.Copy(io.Discard, c.app)
+	require.Error(t, err, "a cut answer looked complete")
+}
+
 // Bytes in the direction that goes on keep the connection, however long it takes.
 func TestH_HalfClosedConnectionThatTransfersStays(t *testing.T) {
 	const timeout = 400 * time.Millisecond

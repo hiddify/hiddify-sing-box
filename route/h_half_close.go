@@ -30,6 +30,7 @@ var hHalfCloseIdleTimeout = 2 * time.Minute
 // made with: it counts what passes, and the copies reach the connection under it all the same.
 type hRelay struct {
 	*bufio.ConnRelay
+	app     net.Conn
 	remote  net.Conn
 	manager *ConnectionManager
 
@@ -44,7 +45,7 @@ type hRelay struct {
 }
 
 func (m *ConnectionManager) hNewRelay(conn net.Conn, remote net.Conn, onClose N.CloseHandlerFunc) *hRelay {
-	relay := &hRelay{manager: m}
+	relay := &hRelay{manager: m, app: conn}
 	counters := []N.CountFunc{relay.touch}
 	relay.remote = bufio.NewCounterConn(remote, counters, counters)
 	relay.ConnRelay = bufio.NewConnRelay(conn, remote, func(err error) {
@@ -92,6 +93,7 @@ func (r *hRelay) expire(ctx context.Context, download bool) {
 		r.manager.logger.DebugContext(ctx, "connection download finished, upload idle for ", r.timeout, ": closing")
 	} else {
 		r.manager.logger.DebugContext(ctx, "connection upload finished, download idle for ", r.timeout, ": closing")
+		hResetOnClose(r.app) // the answer did not end: the app must not take what it has for all of it
 	}
 	r.Close(nil)
 }

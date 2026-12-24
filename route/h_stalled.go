@@ -62,6 +62,13 @@ func (m *ConnectionManager) hCopyToApp(conn net.Conn, remote net.Conn) error {
 	return common.Error(bufio.CopyWithIncreateBuffer(destination, remote, bufio.DefaultIncreaseBufferAfter, bufio.DefaultBatchSize))
 }
 
+// hResetOnClose makes the Close of conn a reset, where conn is one that can.
+func hResetOnClose(conn net.Conn) {
+	if lingerer, ok := common.Cast[interface{ SetLinger(sec int) error }](conn); ok {
+		_ = lingerer.SetLinger(0)
+	}
+}
+
 // CloseStalledConnections closes the connections stalled for at least timeout, the longest stalled
 // first: half of them, so that one call after another takes the rest only while it is needed. It
 // returns how many it closed. The app gets a reset, not an end: it must not take what it has for
@@ -84,9 +91,7 @@ func (m *ConnectionManager) CloseStalledConnections(timeout time.Duration) int {
 	found = found[:(len(found)+1)/2]
 	for _, it := range found {
 		m.hStallWriters.Delete(it.hStallWriter) // not found again while its copy ends
-		if lingerer, ok := common.Cast[interface{ SetLinger(sec int) error }](it.conn); ok {
-			_ = lingerer.SetLinger(0)
-		}
+		hResetOnClose(it.conn)
 		common.Close(it.remote, it.conn)
 	}
 	return len(found)

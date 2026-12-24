@@ -24,6 +24,8 @@ It does not. It only frees memory and sockets.
 - Connections that the go stack of the TUN carries without the core copying them have the same limit.
   There, data the app acknowledges counts too, so an app that reads slowly is not cut. The app gets a
   normal end if it ended first and has everything the server sent, and a reset otherwise.
+- A connection the core copies gets a reset when the app ended first: the answer did not end, and must not
+  look complete.
 - UDP is not affected; it has its own timeouts (`udp_timeout`).
 
 ## Configuration
