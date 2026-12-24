@@ -458,6 +458,7 @@ type urlTestBatch struct {
 	result   map[string]uint16
 	stored   map[string]*adapter.URLTestHistory
 	deleted  []string
+	failedAt map[string]time.Time //H: when each of deleted failed
 }
 
 func URLTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManager, history *urltest.HistoryStorage, logger log.Logger, outbounds []adapter.Outbound, link string, interval time.Duration, force bool) map[string]uint16 {
@@ -477,10 +478,11 @@ func urlTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManag
 		checked:  make(map[string]bool),
 		result:   make(map[string]uint16),
 		stored:   make(map[string]*adapter.URLTestHistory),
+		failedAt: make(map[string]time.Time), //H
 	}
 	testBatch.test(outbounds, links, interval, force) //H
 	b.Wait()
-	history.UpdateURLTestHistory(testBatch.stored, testBatch.deleted)
+	history.UpdateURLTestHistory(testBatch.stored, testBatch.outdated()) //H: not a result newer than the failure
 	for _, outboundGroup := range testBatch.groups {
 		groupHistory := history.LoadURLTestHistory(RealTag(outboundGroup, N.NetworkTCP))
 		if groupHistory != nil {
@@ -541,6 +543,7 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, links []string, interv
 					b.logger.Debug("outbound ", tag, " unavailable: ", testResult.err)
 					b.access.Lock()
 					b.deleted = append(b.deleted, tag)
+					b.failedAt[tag] = time.Now() //H
 					b.access.Unlock()
 				} else {
 					b.logger.Debug("outbound ", tag, " available: ", testResult.delay, "ms")
