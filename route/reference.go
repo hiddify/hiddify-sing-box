@@ -32,6 +32,7 @@ type ReferenceManager struct {
 	devicePaused           atomic.Bool
 	keepIdle               map[any]bool
 	unreferencedTransports map[string]bool
+	hResults               *observable.Subscriber[struct{}] // H: test results, see h_reference_pace.go
 }
 
 func NewReferenceManager(ctx context.Context, logger log.ContextLogger, options option.Options) *ReferenceManager {
@@ -103,7 +104,9 @@ func (m *ReferenceManager) Start(stage adapter.StartStage, scope *adapter.Scope)
 	scope.Add(m.subscriber.Close)
 	history := service.PtrFromContext[urltest.HistoryStorage](m.ctx)
 	if history != nil {
-		history.AddUpdateHook(m.subscriber)
+		m.hResults = observable.NewSubscriber[struct{}](1) //H: apart, they are paced
+		scope.Add(m.hResults.Close)                        //H
+		history.AddUpdateHook(m.hResults)                  //H
 	}
 	clashMode := service.PtrFromContext[clashmode.Manager](m.ctx)
 	if clashMode != nil {
@@ -140,14 +143,11 @@ func (m *ReferenceManager) Start(stage adapter.StartStage, scope *adapter.Scope)
 
 func (m *ReferenceManager) loop() {
 	subscription, done := m.subscriber.Subscription()
-	for {
-		select {
-		case <-subscription:
-		case <-done:
-			return
-		}
-		m.update()
-	}
+	var results <-chan struct{} //H
+	if m.hResults != nil {      //H
+		results, _ = m.hResults.Subscription() //H
+	} //H
+	hReferenceLoop(subscription, results, done, hReferenceInterval, m.update) //H: see h_reference_pace.go
 }
 
 func (m *ReferenceManager) update() {
