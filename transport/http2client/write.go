@@ -13,8 +13,9 @@ const frameHeaderSize = 9
 
 type frameWriter struct {
 	*http2.Framer
-	headers bytes.Buffer
-	encoder *hpack.Encoder
+	headers  bytes.Buffer
+	encoder  *hpack.Encoder
+	chromium bool //H
 }
 
 type writeControl func(*frameWriter) error
@@ -30,14 +31,14 @@ func (cc *clientConn) hasWritableStream() bool {
 
 func (cc *clientConn) writeLoop() {
 	output := std_bufio.NewWriterSize(cc.conn, 2*(frameSize+frameHeaderSize))
-	w := &frameWriter{Framer: http2.NewFramer(output, nil)}
+	w := &frameWriter{Framer: http2.NewFramer(output, nil), chromium: cc.config.HChromium} //H
 	w.encoder = hpack.NewEncoder(&w.headers)
 	output.WriteString(http2.ClientPreface)
-	w.WriteSettings(
+	w.WriteSettings(cc.config.hSettings( //H
 		http2.Setting{ID: http2.SettingEnablePush, Val: 0},
 		http2.Setting{ID: http2.SettingInitialWindowSize, Val: uint32(cc.config.StreamReceiveWindow)},
 		http2.Setting{ID: http2.SettingMaxHeaderListSize, Val: maxHeaderBytes},
-	)
+	)...) //H
 	if window := cc.config.ConnectionReceiveWindow; window > initialWindow {
 		w.WriteWindowUpdate(0, uint32(window-initialWindow))
 	}
@@ -128,7 +129,7 @@ func (s *StreamConn) unscheduleWrite() {
 
 func (s *StreamConn) writeFrame(w *frameWriter) error {
 	cc := s.conn
-	size := min(int64(len(s.pending)), frameSize, s.sendWindow, cc.sendWindow)
+	size := min(int64(len(s.pending)), cc.config.hMaxData(), s.sendWindow, cc.sendWindow) //H
 	if err := w.WriteData(s.id, false, s.pending[:size]); err != nil {
 		return err
 	}

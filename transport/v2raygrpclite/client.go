@@ -28,6 +28,7 @@ var defaultClientHeader = common.Must1(http2client.NewHeader(http.Header{
 type Client struct {
 	*http2client.Client
 	request http2client.Request
+	inFull  bool //H: see h_chromium.go
 }
 
 func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, options option.V2RayGRPCOptions, tlsConfig tls.Config) adapter.V2RayClientTransport {
@@ -43,17 +44,21 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 		}
 		dialer = tls.NewDialer(dialer, tlsConfig)
 	}
+	config := http2client.Config{ //H
+		SendPingTimeout: time.Duration(options.IdleTimeout),
+		PingTimeout:     time.Duration(options.PingTimeout),
+	} //H
+	header, inFull := hChromium(&config, options, tlsConfig) //H
 	return &Client{
-		Client: http2client.NewClient(http2client.Config{
-			SendPingTimeout: time.Duration(options.IdleTimeout),
-			PingTimeout:     time.Duration(options.PingTimeout),
-		}, http2client.NewDialFunc(dialer, serverAddr)),
+		inFull: inFull, //H
+		Client: http2client.NewClient(config, //H
+			http2client.NewDialFunc(dialer, serverAddr)),
 		request: http2client.Request{
 			Method:    http.MethodPost,
 			Authority: host,
 			Scheme:    "https",
 			Path:      grpcname.Path(options.ServiceName), //H: Xray's custom paths, as sent on the wire
-			Header:    defaultClientHeader,
+			Header:    header,                             //H
 		},
 	}
 }
@@ -63,9 +68,9 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newGunConn(stream), nil
+	return &hClientConn{newGunConn(stream), stream}, nil //H
 }
 
 func (c *Client) MultiplexEnabled() bool {
-	return true
+	return !c.inFull //H
 }

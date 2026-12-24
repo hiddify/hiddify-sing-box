@@ -22,6 +22,7 @@ type Request struct {
 	Protocol         string
 	Header           Header
 	ResponseDeadline time.Time
+	hAlone           bool //H: no other stream is open
 }
 
 type StatusError int
@@ -60,6 +61,9 @@ func NewHeader(header http.Header) (Header, error) {
 }
 
 func (w *frameWriter) writeHeaders(id uint32, request Request) error {
+	if w.chromium { //H
+		return w.hWriteChromium(id, request) //H
+	} //H
 	w.headers.Reset()
 	w.encoder.WriteField(hpack.HeaderField{Name: ":authority", Value: request.Authority})
 	w.encoder.WriteField(hpack.HeaderField{Name: ":method", Value: request.Method})
@@ -116,6 +120,10 @@ func (s *StreamConn) receiveHeaders(frame *http2.MetaHeadersFrame) {
 		s.finishResponse()
 	}
 	if frame.StreamEnded() {
+		if err := hGRPCStatus(frame); err != nil { //H
+			s.reset(err, http2.ErrCodeCancel) //H
+			return                            //H
+		} //H
 		s.enqueue(nil, true)
 	}
 }
