@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	connectip "github.com/Diniboy1123/connect-ip-go"
 	"github.com/sagernet/quic-go/http3"
+	"github.com/sagernet/sing-box/transport/masque/connectip"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/tls"
 	aTLS "github.com/sagernet/sing/common/tls"

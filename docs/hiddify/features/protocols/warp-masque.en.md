@@ -401,7 +401,7 @@ Notes:
 Parts of this feature come from these projects. Thanks to their authors.
 
 - [SagerNet/sing-box](https://github.com/SagerNet/sing-box): the MASQUE support this outbound runs on.
-- [Diniboy1123/connect-ip-go](https://github.com/Diniboy1123/connect-ip-go): CONNECT-IP for Cloudflare's WARP, a fork of [quic-go/connect-ip-go](https://github.com/quic-go/connect-ip-go), used through [shtorm-7/connect-ip-go](https://github.com/shtorm-7/connect-ip-go).
+- [Diniboy1123/connect-ip-go](https://github.com/Diniboy1123/connect-ip-go): CONNECT-IP for Cloudflare's WARP, a fork of [quic-go/connect-ip-go](https://github.com/quic-go/connect-ip-go). Its version of December 2026 is copied into `transport/masque/connectip`.
 - [Leadaxe/sing-box-lx](https://github.com/Leadaxe/sing-box-lx): `vhttp` auto, `server_name` and endpoint failover follow it.
 - [CluvexStudio/Aether](https://github.com/CluvexStudio/Aether): the opener, the data check, and the handoff of `handshake_detour` (its `--handshake-via`).
 

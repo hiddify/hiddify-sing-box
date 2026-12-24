@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	connectip "github.com/Diniboy1123/connect-ip-go"
+	"github.com/sagernet/sing-box/transport/masque/connectip"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
@@ -117,9 +117,9 @@ func (e *Tunnel) Close() error {
 
 func (e *Tunnel) maintainTunnel() {
 	go func() {
-		buf := make([]byte, e.options.MTU) //H: a packet as large as the MTU, not cut at 1280
+		buf := make([]byte, 1+e.options.MTU) //H: a packet as large as the MTU, not cut at 1280, and the context ID before it
 		for e.ctx.Err() == nil {
-			n, err := e.tunnelDevice.ReadPacket(buf)
+			n, err := e.tunnelDevice.ReadPacket(buf[1:]) //H
 			if err != nil {
 				if e.ctx.Err() != nil {
 					// closed: the device read fails at once, so going on would spin
@@ -132,9 +132,9 @@ func (e *Tunnel) maintainTunnel() {
 			if err != nil {
 				return
 			}
-			conn.stall.sent()      //H
-			conn.path.fit(buf[:n]) //H
-			icmp, err := conn.ipConn.WritePacket(buf[:n])
+			conn.stall.sent()                                     //H
+			conn.path.fit(buf[1 : 1+n])                           //H
+			icmp, err := conn.ipConn.WritePacketBuffer(buf, 1, n) //H: sent from buf
 			if err != nil {
 				if ok := e.drop(conn); ok { //H: any error, see h_connection.go
 					e.logger.ErrorContext(e.ctx, fmt.Errorf("connection closed while writing to IP connection: %w", err)) //H
@@ -154,23 +154,22 @@ func (e *Tunnel) maintainTunnel() {
 		}
 	}()
 	go func() {
-		buf := make([]byte, e.options.MTU) //H: a packet as large as the MTU, not cut at 1280
 		for e.ctx.Err() == nil {
 			conn, err := e.connection()
 			if err != nil {
 				return
 			}
-			n, err := conn.ipConn.ReadPacket(buf, true)
+			packet, err := conn.ipConn.ReadPacketZeroCopy() //H: valid until the next read; the device copies it
 			if err != nil {
 				if ok := e.drop(conn); ok { //H: any error, see h_connection.go
 					e.logger.ErrorContext(e.ctx, fmt.Errorf("connection closed while reading from IP connection: %v", err)) //H
 				} //H
 				continue
 			}
-			if conn.stall.received(buf[:n]) { //H: the answer to a query of the stall watch
+			if conn.stall.received(packet) { //H: the answer to a query of the stall watch
 				continue //H
 			} //H
-			if err := e.tunnelDevice.WritePacket(buf[:n]); err != nil {
+			if err := e.tunnelDevice.WritePacket(packet); err != nil {
 				continue
 			}
 		}

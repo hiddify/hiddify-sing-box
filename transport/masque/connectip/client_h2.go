@@ -1,6 +1,7 @@
 package connectip
 
 import (
+	"bufio" //H
 	"context"
 	"errors"
 	"fmt"
@@ -60,7 +61,6 @@ func DialH2(ctx context.Context, client *http.Client, template *uritemplate.Temp
 	stream := &h2DatagramStream{
 		requestBody:  pw,
 		responseBody: rsp.Body,
-		recvBuf:      make([]byte, 0, 4096),
 	}
 	return newDatagramOnlyConn(stream, nil), rsp, nil
 }
@@ -82,44 +82,11 @@ type h2DatagramStream struct {
 
 	readMu  sync.Mutex
 	writeMu sync.Mutex
-	recvBuf []byte
+	hReader *bufio.Reader //H
+	hPacket []byte        //H
 }
 
-func (s *h2DatagramStream) ReceiveDatagram(_ context.Context) ([]byte, error) {
-	s.readMu.Lock()
-	defer s.readMu.Unlock()
-
-	for {
-		capsuleType, payload, consumed, ok, err := parseH2Capsule(s.recvBuf)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			if capsuleType != h2DatagramCapsuleType {
-				s.recvBuf = s.recvBuf[consumed:]
-				continue
-			}
-			payloadOffset := consumed - len(payload)
-			if payloadOffset < len(contextIDZero) {
-				return nil, errors.New("connect-ip: malformed datagram capsule")
-			}
-			copy(s.recvBuf[payloadOffset-len(contextIDZero):payloadOffset], contextIDZero)
-			data := s.recvBuf[payloadOffset-len(contextIDZero) : consumed]
-			s.recvBuf = s.recvBuf[consumed:]
-			return data, nil
-		}
-
-		buf := make([]byte, 4096)
-		n, readErr := s.responseBody.Read(buf)
-		if n > 0 {
-			s.recvBuf = append(s.recvBuf, buf[:n]...)
-			continue
-		}
-		if readErr != nil {
-			return nil, readErr
-		}
-	}
-}
+// ReceiveDatagram is in h_receive.go. //H
 
 func (s *h2DatagramStream) SendDatagram(data []byte) error {
 	contextID, n, err := quicvarint.Parse(data)
@@ -160,40 +127,4 @@ func (s *h2DatagramStream) Write(_ []byte) (int, error) {
 func (s *h2DatagramStream) Close() error {
 	_ = s.requestBody.Close()
 	return s.responseBody.Close()
-}
-
-func parseH2Capsule(buf []byte) (capsuleType uint64, payload []byte, consumed int, ok bool, err error) {
-	capsuleType, typeLen, ok := parseVarint(buf)
-	if !ok {
-		return 0, nil, 0, false, nil
-	}
-	payloadLen, payloadLenLen, ok := parseVarint(buf[typeLen:])
-	if !ok {
-		return 0, nil, 0, false, nil
-	}
-	headerLen := typeLen + payloadLenLen
-	totalLen := headerLen + int(payloadLen)
-	if totalLen < headerLen {
-		return 0, nil, 0, false, errors.New("connect-ip: malformed capsule length")
-	}
-	if len(buf) < totalLen {
-		return 0, nil, 0, false, nil
-	}
-	return capsuleType, buf[headerLen:totalLen], totalLen, true, nil
-}
-
-func parseVarint(buf []byte) (v uint64, n int, ok bool) {
-	if len(buf) == 0 {
-		return 0, 0, false
-	}
-	prefix := buf[0] >> 6
-	n = 1 << prefix
-	if len(buf) < n {
-		return 0, 0, false
-	}
-	v = uint64(buf[0] & 0x3f)
-	for i := 1; i < n; i++ {
-		v = (v << 8) | uint64(buf[i])
-	}
-	return v, n, true
 }

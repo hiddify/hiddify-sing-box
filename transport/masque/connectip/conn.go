@@ -2,11 +2,9 @@ package connectip
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/netip"
 	"slices"
@@ -101,16 +99,16 @@ type Conn struct {
 }
 
 func newProxiedConn(str http3Stream, closeConn func() error) *Conn {
-	return newConn(str, closeConn, false)
+	return newConn(str, closeConn, false, false) //H
 }
 
 // newDatagramOnlyConn creates a Conn for a transport that only carries
 // DATAGRAMs, and neither sends nor receives control capsules.
 func newDatagramOnlyConn(str http3Stream, closeConn func() error) *Conn {
-	return newConn(str, closeConn, true)
+	return newConn(str, closeConn, true, false) //H
 }
 
-func newConn(str http3Stream, closeConn func() error, datagramOnly bool) *Conn {
+func newConn(str http3Stream, closeConn func() error, datagramOnly bool, allowAny bool) *Conn { //H: allowAny, before the first capsule
 	ctx, ctxCancel := context.WithCancelCause(context.Background())
 	c := &Conn{
 		str:                    str,
@@ -124,6 +122,7 @@ func newConn(str http3Stream, closeConn func() error, datagramOnly bool) *Conn {
 		ctxCancel:              ctxCancel,
 		datagramOnly:           datagramOnly,
 	}
+	c.allowAny.Store(allowAny) //H
 	if datagramOnly {
 		close(c.writeDone)
 		return c
@@ -373,6 +372,12 @@ func (c *Conn) readFromStream() error {
 		if err != nil {
 			return err
 		}
+		if c.allowAny.Load() { //H: addresses and routes have no use then, so a wrong or repeated one does no harm
+			if err = cr.Discard(); err != nil { //H
+				return err //H
+			} //H
+			continue //H
+		} //H
 		capsule, err := parseCapsule(t, cr)
 		if err != nil {
 			return err
@@ -454,7 +459,7 @@ func (c *Conn) ReadPacketZeroCopy() ([]byte, error) {
 start:
 	data, err := c.str.ReceiveDatagram(c.ctx)
 	if err != nil {
-		return nil, err
+		return nil, c.hReceiveError(err) //H
 	}
 	contextID, n, err := quicvarint.Parse(data)
 	if err != nil {
@@ -466,13 +471,15 @@ start:
 		goto start
 	}
 	if err := c.handleIncomingProxiedPacket(data[n:]); err != nil {
-		log.Printf("dropping proxied packet: %s", err)
-		goto start
+		goto start //H: without a log line on standard error for each packet
 	}
 	return data[n:], nil
 }
 
 func (c *Conn) handleIncomingProxiedPacket(data []byte) error {
+	if c.allowAny.Load() { //H
+		return hCheckHeader(data) //H
+	} //H
 	src, dst, ipProto, err := parseIPHeader(data)
 	if err != nil {
 		return err
@@ -516,7 +523,7 @@ func (c *Conn) handleIncomingProxiedPacket(data []byte) error {
 	// The destination IP address is valid if it
 	// 1. is within one of the ranges assigned to us, or
 	// 2. is within one of the ranges that we advertised to the peer.
-	if !isAllowedDestination(dst, ipProto, assignedAddresses, localRoutes) && !c.allowAny.Load() {
+	if !isAllowedDestination(dst, ipProto, assignedAddresses, localRoutes) {
 		// TODO: send ICMP
 		return fmt.Errorf("connect-ip: datagram destination address / protocol not allowed: %s (protocol: %d)", dst, ipProto)
 	}
@@ -540,7 +547,6 @@ func (c *Conn) WritePacket(b []byte) (icmp []byte, err error) {
 
 	data, err := c.composeDatagram(b)
 	if err != nil {
-		log.Printf("dropping proxied packet (%d bytes) that can't be proxied: %s", len(b), err)
 		return nil, nil
 	}
 	return c.sendComposedDatagram(data, b)
@@ -564,7 +570,6 @@ func (c *Conn) WritePacketBuffer(buf []byte, packetOffset, packetLen int) (icmp 
 
 	packet := buf[packetOffset : packetOffset+packetLen]
 	if err := c.validateOutgoingPacket(packet); err != nil {
-		log.Printf("dropping proxied packet (%d bytes) that can't be proxied: %s", len(packet), err)
 		return nil, nil
 	}
 	copy(buf[packetOffset-len(contextIDZero):packetOffset], contextIDZero)
@@ -578,7 +583,6 @@ func (c *Conn) sendComposedDatagram(data, b []byte) (icmp []byte, err error) {
 			resp := newICMPTooLargePacket(b, minMTU)
 			icmpPacket, err := resp.Marshal()
 			if err != nil {
-				log.Printf("failed to compose ICMP too large packet: %s", err)
 				return nil, nil
 			}
 			return icmpPacket, nil
@@ -606,6 +610,12 @@ func (c *Conn) composeDatagram(b []byte) ([]byte, error) {
 // validateOutgoingPacket checks the packet against the negotiated addresses and routes,
 // and decrements its TTL / Hop Limit (updating the IPv4 checksum) in place.
 func (c *Conn) validateOutgoingPacket(b []byte) error {
+	if c.allowAny.Load() { //H
+		if err := hCheckHeader(b); err != nil { //H
+			return err //H
+		} //H
+		return lowerHopLimit(b) //H
+	} //H
 	src, dst, ipProto, err := parseIPHeader(b)
 	if err != nil {
 		return err
@@ -617,7 +627,6 @@ func (c *Conn) validateOutgoingPacket(b []byte) error {
 	peerAddresses := c.peerAddresses
 	peerRoutes := c.peerRoutes
 	c.mu.Unlock()
-	allowAny := c.allowAny.Load()
 
 	// The source IP address is valid if
 	// 1. the peer didn't assign any addresses to us, or
@@ -645,34 +654,17 @@ func (c *Conn) validateOutgoingPacket(b []byte) error {
 				invokingSrc, invokingDst, invokingProto,
 			)
 		}
-	} else if !isAllowedSource(src, assignedAddresses, localRoutes) && !allowAny {
+	} else if !isAllowedSource(src, assignedAddresses, localRoutes) {
 		return fmt.Errorf("connect-ip: source address not allowed: %s", src)
 	}
 	// The destination IP address is valid if it
 	// 1. is within one of the ranges that we assigned to the peer, or
 	// 2. is within one of the ranges that the peer advertised to us.
-	if !isAllowedDestination(dst, ipProto, peerAddresses, peerRoutes) && !allowAny {
+	if !isAllowedDestination(dst, ipProto, peerAddresses, peerRoutes) {
 		return fmt.Errorf("connect-ip: destination address / protocol not allowed: %s (protocol: %d)", dst, ipProto)
 	}
 
-	switch ipVersion(b) {
-	case 4:
-		ttl := b[8]
-		if ttl <= 1 {
-			return fmt.Errorf("connect-ip: datagram TTL too small: %d", ttl)
-		}
-		b[8]-- // decrement TTL
-		// recalculate the checksum
-		hdrLen := int(b[0]&0x0f) * 4
-		binary.BigEndian.PutUint16(b[10:12], calculateIPv4Checksum(b[:hdrLen]))
-	case 6:
-		hopLimit := b[7]
-		if hopLimit <= 1 {
-			return fmt.Errorf("connect-ip: datagram Hop Limit too small: %d", hopLimit)
-		}
-		b[7]-- // Decrement Hop Limit
-	}
-	return nil
+	return lowerHopLimit(b) //H
 }
 
 func (c *Conn) Close() error {

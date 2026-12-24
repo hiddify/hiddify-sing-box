@@ -11,10 +11,10 @@ import (
 	"sync"
 	"time"
 
-	connectip "github.com/Diniboy1123/connect-ip-go"
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/quic-go/http3"
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/transport/masque/connectip"
 	qtls "github.com/sagernet/sing-quic"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
@@ -221,7 +221,7 @@ func (e *Tunnel) handOff(ctx context.Context, options HandoffOptions, conn *quic
 	go func() { // the move's reader: it stops at the answer that proves this line
 		buffer := make([]byte, max(int(e.options.MTU), DefaultMTU))
 		for {
-			n, err := ipConn.ReadPacket(buffer, true)
+			n, err := ipConn.ReadPacket(buffer)
 			if err != nil {
 				return
 			}

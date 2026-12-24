@@ -8,7 +8,6 @@ godebug multipathtcp=0
 
 require (
 	filippo.io/edwards25519 v1.2.0
-	github.com/Diniboy1123/connect-ip-go v0.0.0-20260613064811-66cba32d7d33
 	github.com/PoriyaVali/mirage v0.2.1-0.20261024195444-7c21af6f60d8
 	github.com/Psiphon-Labs/psiphon-tunnel-core v1.0.11-0.20260126173038-c86a1497a760
 	github.com/ameshkov/dnscrypt/v2 v2.4.0
@@ -230,7 +229,6 @@ require (
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/puzpuzpuz/xsync/v4 v4.5.2 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
-	github.com/quic-go/quic-go v0.59.1 // indirect
 	github.com/refraction-networking/conjure v0.7.11-0.20240130155008-c8df96195ab2 // indirect
 	github.com/refraction-networking/ed25519 v0.1.2 // indirect
 	github.com/refraction-networking/gotapdance v1.7.10 // indirect
@@ -314,8 +312,6 @@ require (
 replace github.com/sagernet/sing-vmess => ./replace/sing-vmess
 
 replace github.com/xchacha20-poly1305/sing-trusttunnel => ./replace/sing-trusttunnel
-
-replace github.com/Diniboy1123/connect-ip-go => github.com/shtorm-7/connect-ip-go v1.0.0-extended-1.1.1
 
 replace github.com/sagernet/sing-dns => github.com/shtorm-7/sing-dns v0.4.6-extended-1.0.0
 

@@ -3,6 +3,7 @@ package connectip
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"testing"
 
@@ -61,7 +62,6 @@ func TestH2DatagramStreamReceiveDatagram(t *testing.T) {
 	stream := &h2DatagramStream{
 		requestBody:  writer,
 		responseBody: io.NopCloser(bytes.NewReader(append(nonDatagramCapsule, datagramCapsule...))),
-		recvBuf:      make([]byte, 0, 64),
 	}
 
 	got, err := stream.ReceiveDatagram(context.Background())
@@ -75,4 +75,41 @@ func buildCapsule(capsuleType uint64, payload []byte) []byte {
 	buf = quicvarint.Append(buf, uint64(len(payload)))
 	buf = append(buf, payload...)
 	return buf
+}
+
+// The parser of the source, which this package replaced for reading; the test of sending uses it.
+func parseH2Capsule(buf []byte) (capsuleType uint64, payload []byte, consumed int, ok bool, err error) {
+	capsuleType, typeLen, ok := parseVarint(buf)
+	if !ok {
+		return 0, nil, 0, false, nil
+	}
+	payloadLen, payloadLenLen, ok := parseVarint(buf[typeLen:])
+	if !ok {
+		return 0, nil, 0, false, nil
+	}
+	headerLen := typeLen + payloadLenLen
+	totalLen := headerLen + int(payloadLen)
+	if totalLen < headerLen {
+		return 0, nil, 0, false, errors.New("connect-ip: malformed capsule length")
+	}
+	if len(buf) < totalLen {
+		return 0, nil, 0, false, nil
+	}
+	return capsuleType, buf[headerLen:totalLen], totalLen, true, nil
+}
+
+func parseVarint(buf []byte) (v uint64, n int, ok bool) {
+	if len(buf) == 0 {
+		return 0, 0, false
+	}
+	prefix := buf[0] >> 6
+	n = 1 << prefix
+	if len(buf) < n {
+		return 0, 0, false
+	}
+	v = uint64(buf[0] & 0x3f)
+	for i := 1; i < n; i++ {
+		v = (v << 8) | uint64(buf[i])
+	}
+	return v, n, true
 }

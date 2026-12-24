@@ -158,7 +158,7 @@ func (c *hDataConn) WritePacket(b []byte) ([]byte, error) {
 	return nil, nil
 }
 
-func (c *hDataConn) ReadPacket(b []byte, _ bool) (int, error) {
+func (c *hDataConn) ReadPacket(b []byte) (int, error) {
 	select {
 	case packet := <-c.inbound:
 		return copy(b, packet), nil

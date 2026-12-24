@@ -30,6 +30,7 @@ func init() {
 type Request struct {
 	req                   *http.Request
 	ignoreExtendedConnect bool
+	hAllowAny             bool //H
 }
 
 // NewRequest creates a CONNECT-IP request.

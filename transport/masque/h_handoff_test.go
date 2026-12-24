@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	connectip "github.com/Diniboy1123/connect-ip-go"
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/quic-go/http3"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-box/transport/masque/connectip"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/stretchr/testify/require"
@@ -72,11 +72,12 @@ func hHandoffServer(t *testing.T) (*net.UDPAddr, *hSources) {
 			if err != nil {
 				return
 			}
+			conn.SetAllowAnyRoute(true)
 			w.(http.Flusher).Flush() // the answer goes now, not when the handler returns
 			defer conn.Close()
 			buffer := make([]byte, 2048)
 			for {
-				n, err := conn.ReadPacket(buffer, true)
+				n, err := conn.ReadPacket(buffer)
 				if err != nil {
 					return
 				}
@@ -176,7 +177,7 @@ func hExchange(t *testing.T, conn *connectip.Conn) {
 	go func() {
 		buffer := make([]byte, 2048)
 		for {
-			n, err := conn.ReadPacket(buffer, true)
+			n, err := conn.ReadPacket(buffer)
 			if err != nil {
 				done <- false
 				return

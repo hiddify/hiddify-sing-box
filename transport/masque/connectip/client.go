@@ -77,5 +77,5 @@ func (c *ClientConn) dial(req *Request, closeConn func() error) (*Conn, *http.Re
 		return nil, rsp, fmt.Errorf("connect-ip: server responded with %d", rsp.StatusCode)
 	}
 	keepStream = true
-	return newProxiedConn(rstr, closeConn), rsp, nil
+	return newConn(rstr, closeConn, false, req.hAllowAny), rsp, nil //H
 }

@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	connectip "github.com/Diniboy1123/connect-ip-go"
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/quic-go/http3"
 	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-box/transport/masque/connectip"
 	"github.com/sagernet/sing-tun/gtcpip/header"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -39,6 +39,7 @@ func TestH_NarrowPathLowersMSS(t *testing.T) {
 		if err != nil {
 			return
 		}
+		conn.SetAllowAnyRoute(true)
 		w.(http.Flusher).Flush()
 		defer conn.Close()
 		go func() {
@@ -58,7 +59,7 @@ func TestH_NarrowPathLowersMSS(t *testing.T) {
 		}()
 		buffer := make([]byte, 2048)
 		for {
-			n, err := conn.ReadPacket(buffer, true)
+			n, err := conn.ReadPacket(buffer)
 			if err != nil {
 				return
 			}
