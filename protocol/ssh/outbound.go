@@ -221,7 +221,7 @@ func (s *Outbound) connect(ctx context.Context) (client *ssh.Client, err error) 
 	if len(s.kexAlgorithm) > 0 {
 		config.KeyExchanges = s.kexAlgorithm
 	}
-	clientConn, chans, reqs, err := ssh.NewClientConn(conn, s.serverAddr.Addr.String(), config)
+	clientConn, chans, reqs, err := ssh.NewClientConn(hWriteErrorConn{conn}, s.serverAddr.Addr.String(), config) //H
 	if err != nil {
 		conn.Close()
 		return nil, E.Cause(err, "connect to ssh server")
