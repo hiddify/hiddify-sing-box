@@ -734,6 +734,11 @@ func (s *Box) applyHotReload(ctx context.Context, plan *hotReloadPlan) error {
 	for _, tag := range plan.result.DNSServers.Removed {
 		s.hotReloadRemove(plan.dnsServers.oldItems[tag])
 	}
+	if !plan.result.DNSServers.IsEmpty() || plan.result.DNSFinal {
+		// the cached answers are of the servers before: names stayed unfiltered for a day after the user
+		// chose a filtering server
+		s.dnsRouter.ClearCache()
+	}
 	// inbounds: the old one goes first, so a changed inbound can listen on the same port
 	inbounds := plan.inbounds
 	for _, tag := range append(append([]string(nil), plan.result.Inbounds.Removed...), plan.result.Inbounds.Replaced...) {
