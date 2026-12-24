@@ -88,7 +88,7 @@ func (c *Client) Open(ctx context.Context, request Request) (*StreamConn, net.Co
 		}
 		if pending != nil {
 			c.access.Unlock()
-			if err := pending.hWaitSettings(ctx); err != nil { //H: not for ever
+			if err := pending.waitSettings(ctx); err != nil {
 				return nil, nil, err
 			}
 			continue

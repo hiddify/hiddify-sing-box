@@ -1,18 +1,25 @@
 package http2client
 
 import (
-	"context"
+	"time"
 
 	C "github.com/sagernet/sing-box/constant"
+	E "github.com/sagernet/sing/common/exceptions"
 )
 
 // hSettingsTimeout bounds the wait for the server's SETTINGS, a variable for the tests.
 var hSettingsTimeout = C.TCPTimeout
 
-// hWaitSettings is waitSettings with a limit: a server that finished TLS and never sent its SETTINGS
-// held every stream but the first for ever.
-func (cc *clientConn) hWaitSettings(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, hSettingsTimeout)
-	defer cancel()
-	return cc.waitSettings(ctx)
+// hExpectSettings closes a connection whose server finished TLS and never sent its SETTINGS, as one
+// that a firewall cut after the handshake. Every stream waited for them, on this connection only: it
+// has to go for the next stream to open another.
+func (cc *clientConn) hExpectSettings(timeout time.Duration) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-cc.settings:
+	case <-cc.done:
+	case <-timer.C:
+		cc.close(E.New("http2: no SETTINGS from the server"))
+	}
 }

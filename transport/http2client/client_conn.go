@@ -77,6 +77,7 @@ func newClientConn(conn net.Conn, config Config, closeIdle *atomic.Bool) *client
 	}
 	go cc.writeLoop()
 	go cc.readLoop()
+	go cc.hExpectSettings(hSettingsTimeout) //H
 	return cc
 }
 
