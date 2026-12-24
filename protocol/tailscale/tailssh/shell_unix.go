@@ -12,6 +12,7 @@ const hupEscalation = 5 * time.Second
 
 type Shell struct {
 	master *os.File
+	stderr *os.File
 	waiter *ProcessWaiter
 	isPty  bool
 }
@@ -29,18 +30,23 @@ func OpenPtyShell(shell string, args, env []string, dir string, uid, gid int, gr
 }
 
 func OpenSocketpairShell(shell string, args, env []string, dir string, uid, gid int, groups []int) (*Shell, error) {
-	master, process, err := StartSocketpairProcess(shell, args, env, dir, uid, gid, groups)
+	master, stderr, process, err := StartSocketpairProcess(shell, args, env, dir, uid, gid, groups)
 	if err != nil {
 		return nil, err
 	}
 	return &Shell{
 		master: master,
+		stderr: stderr,
 		waiter: NewProcessWaiter(process),
 	}, nil
 }
 
 func (s *Shell) MasterFD() int {
 	return int(s.master.Fd())
+}
+
+func (s *Shell) Stderr() *os.File {
+	return s.stderr
 }
 
 func (s *Shell) IsPty() bool {
@@ -93,6 +99,9 @@ func (s *Shell) Close() error {
 				syscall.Kill(-pid, syscall.SIGKILL)
 			}
 		}()
+	}
+	if s.stderr != nil {
+		s.stderr.Close()
 	}
 	return s.master.Close()
 }

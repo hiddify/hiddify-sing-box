@@ -14,7 +14,7 @@ func (s *Server) lookupUser(username string) (*adapter.PlatformUser, error) {
 	if s.platformInterface != nil && s.platformInterface.UsePlatformShell() {
 		localUser, err = s.platformInterface.LookupUser(username)
 	} else {
-		localUser, err = resolveLocalUserNative(username)
+		localUser, err = resolveLocalUserNative(s.serverCtx, username)
 	}
 	if err != nil {
 		return nil, err
