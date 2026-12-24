@@ -46,6 +46,9 @@ do about it. Items marked **Required** break or misbehave until they are handled
   lowercase hex digits) and removing `tls.certificate`, as OpenVPN 2.6 pins a server with
   `peer-fingerprint` in place of `--ca`. "peer fingerprint mismatch" in the error means a pinned
   certificate changed.
+- **OpenVPN refused logins.** `auth_refused_grace` of `openvpn-client` (default 150 s, negative turns it off): a refusal
+  of credentials that had a session in this process less than that ago is retried instead of final, as the server may
+  still count that session. hiddify-core sets `explicit_exit_notify` to 1, so the server drops the old one at once.
 - **Build tags.** `with_masque` is now in the core Makefile and in hiddify-core's Makefile
   (hiddify-core commit `6bea470`). Four new features are behind tags that are **off** by default:
   `with_kcp` (mKCP), `with_sudoku` (Sudoku), `with_bond` (Bond) and `with_call` (call tunnel). A

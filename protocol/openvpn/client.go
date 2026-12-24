@@ -309,6 +309,7 @@ func (c *ClientEndpoint) buildClientOptions(options option.OpenVPNClientEndpoint
 			AuthRetry:           options.AuthRetry,
 			StaticChallenge:     options.StaticChallenge,
 			StaticChallengeEcho: options.StaticChallengeEcho,
+			RefusedGrace:        time.Duration(options.AuthRefusedGrace), //H
 		},
 		Pull: ovpn.ClientPullOptions{
 			Enabled:     true,

@@ -5983,6 +5983,9 @@
                 "interact"
               ]
             },
+            "auth_refused_grace": {
+              "$ref": "#/$defs/Duration"
+            },
             "static_challenge": {
               "type": "string"
             },

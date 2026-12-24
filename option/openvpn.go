@@ -30,6 +30,7 @@ type OpenVPNClientEndpointOptions struct {
 	Username             string                           `json:"username,omitempty"`
 	Password             string                           `json:"password,omitempty"`
 	AuthRetry            string                           `json:"auth_retry,omitempty" enum:"none,nointeract,interact"`
+	AuthRefusedGrace     badoption.Duration               `json:"auth_refused_grace,omitempty"` //H: how long after a session of the same credentials ended a refusal is retried; default 150s, negative never
 	StaticChallenge      string                           `json:"static_challenge,omitempty"`
 	StaticChallengeEcho  bool                             `json:"static_challenge_echo,omitempty"`
 	StaticKey            badoption.Listable[string]       `json:"static_key,omitempty"`
