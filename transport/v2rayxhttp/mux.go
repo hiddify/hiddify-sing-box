@@ -56,7 +56,8 @@ type XmuxManager struct {
 	newConnFunc func() XmuxConn
 	xmuxClients []*XmuxClient
 	mtx         sync.Mutex
-	trimTimer   *time.Timer //H: closes the clients that stay idle, see hTrim
+	trimTimer   *time.Timer   //H: closes the clients that stay idle, see hTrim
+	idle, keep  time.Duration //H: hXmuxIdle and hXmuxKeep
 }
 
 func NewXmuxManager(options option.V2RayXHTTPXmuxOptions, newConnFunc func() XmuxConn) *XmuxManager {
@@ -66,6 +67,8 @@ func NewXmuxManager(options option.V2RayXHTTPXmuxOptions, newConnFunc func() Xmu
 		connections: options.GetNormalizedMaxConnections().Rand(),
 		newConnFunc: newConnFunc,
 		xmuxClients: make([]*XmuxClient, 0),
+		idle:        hXmuxIdle, //H
+		keep:        hXmuxKeep, //H
 	}
 }
 
@@ -164,7 +167,7 @@ func (m *XmuxManager) hIdle() {
 	m.mtx.Lock()
 	defer m.mtx.Unlock()
 	if m.trimTimer == nil {
-		m.trimTimer = time.AfterFunc(hXmuxIdle, m.hTrim)
+		m.trimTimer = time.AfterFunc(m.idle, m.hTrim)
 	}
 }
 
@@ -193,9 +196,9 @@ func (m *XmuxManager) hTrim() {
 			kept = append(kept, xmuxClient)
 			continue
 		}
-		limit := hXmuxIdle
+		limit := m.idle
 		if xmuxClient == latest {
-			limit = hXmuxKeep
+			limit = m.keep
 		}
 		due := at + int64(limit)
 		if due <= now {

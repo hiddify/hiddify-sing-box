@@ -137,18 +137,29 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 	} //H
 	var closed atomic.Int32
 	reader, writer := io.Pipe()
+	var uploaded chan struct{} //H: set in packet-up, see h_close_drain.go
+	release := func() {        //H
+		if xmuxClient != nil {
+			xmuxClient.DoneRunning()
+		}
+		if xmuxClient2 != nil && xmuxClient2 != xmuxClient {
+			xmuxClient2.DoneRunning()
+		}
+	} //H
 	conn := splitConn{
 		writer: writer,
 		onClose: func() {
 			if closed.Add(1) > 1 {
 				return
 			}
-			if xmuxClient != nil {
-				xmuxClient.DoneRunning()
-			}
-			if xmuxClient2 != nil && xmuxClient2 != xmuxClient {
-				xmuxClient2.DoneRunning()
-			}
+			if uploaded == nil { //H
+				release() //H
+				return    //H
+			} //H
+			go func() { //H: the last uploads still need the client
+				hWaitFor(uploaded, hCloseLimit) //H
+				release()                       //H
+			}() //H
 		},
 	}
 	fail := func(err error) (net.Conn, error) { //H: a failed dial releases what it took
@@ -203,8 +214,17 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 		uploadPipeWriter,
 		maxUploadSize,
 	}
-	ctx = context.WithoutCancel(ctx) //H: the uploads belong to the conn, which outlives the dial context
+	ctx = context.WithoutCancel(ctx)                                 //H: the uploads belong to the conn, which outlives the dial context
+	uploaded = make(chan struct{})                                   //H
+	conn.reader = hNewDrainReader(conn.reader, httpClient, uploaded) //H
 	go func() {
+		var allPosts sync.WaitGroup //H
+		defer func() {              //H
+			go func() { //H
+				allPosts.Wait() //H
+				close(uploaded) //H
+			}() //H
+		}() //H
 		defer size.Close() //H
 		var seq int64
 		var lastWrite time.Time
@@ -257,8 +277,10 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 				posts = new(sync.WaitGroup) //H
 			}
 			posts.Add(1)                                              //H
+			allPosts.Add(1)                                           //H
 			go func(httpClient DialerClient, posts *sync.WaitGroup) { //H: posts
-				defer posts.Done() //H
+				defer allPosts.Done() //H
+				defer posts.Done()    //H
 				err := httpClient.PostPacket(
 					ctx,
 					url.String(),
