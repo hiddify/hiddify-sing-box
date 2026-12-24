@@ -85,7 +85,7 @@ func (o *WARPMASQUEOptions) IsEnabled() bool {
 // MASQUEConnectOptions are the settings of how the tunnel connects that the masque outbound and
 // the warp endpoint's masque block share. Every one of them off or empty keeps the old
 // behaviour, except refused_retries, whose default retries a server without MASQUE, and
-// stall_timeout, whose default leaves a connection that went silent. The
+// stall_timeout, whose default for WARP leaves a connection that went silent. The
 // handshake_detour and handoff_* settings are the handoff (Aether's --handshake-via). //H
 type MASQUEConnectOptions struct {
 	// RefusedRetries is how many times a connect is made again at once, on a new connection,
@@ -111,8 +111,9 @@ type MASQUEConnectOptions struct {
 	// DataCheck checks, after CONNECT-IP succeeds, that packets flow through the tunnel.
 	DataCheck *MASQUEDataCheckOptions `json:"data_check,omitempty"`
 	// StallTimeout drops a connection that carries packets out and none in for this long, though
-	// DNS queries were sent through it too, and moves to another endpoint; 6s when 0, never when
-	// negative.
+	// DNS queries were sent through it too, and moves to another endpoint. When 0 it is 6s for
+	// the warp endpoint, and off for the masque outbound: a server of the user's own may not reach the
+	// resolvers. Never when negative.
 	StallTimeout badoption.Duration `json:"stall_timeout,omitempty"`
 	// DisableConnectionID connects over HTTP/3 without a QUIC connection ID of this side, as before
 	// it was added. Cloudflare ends some connections without one with PROTOCOL_VIOLATION. A handoff

@@ -182,7 +182,8 @@ slow, not stalled. The time of the check is not counted in the endpoint's score.
 
 **Stalled connection.** A filter can let a connection work for a while and then drop what follows,
 with nothing closed. QUIC notices after 30 seconds or more, HTTP/2 much later, and the
-handshake of the same endpoint still works. With `stall_timeout` (6 s, on by default), a connection
+handshake of the same endpoint still works. With `stall_timeout` (6 s by default for the `warp` endpoint, off for a
+`masque` outbound, whose server may not reach the public resolvers), a connection
 that carries packets out and none in for that long is dropped, and the tunnel asks the scanner for
 another endpoint (without one, for the next of `server_names`; with neither, it connects to the same
 endpoint again). Silence alone is not enough, since a packet to a dead host has no answer either:
@@ -300,7 +301,7 @@ tunnel never connected through Shadowsocks, VLESS or Trojan.
 | `opener_wait` | duration | `600ms` | Longest wait for the answer to the QUIC v2 packet. A negative value does not wait. |
 | `opener_refresh` | duration | `15s` | The opener is sent again before a packet that follows this long without one sent. A negative value never sends it again. |
 | `data_check` | object | off | Check that packets flow on each connect. See below. |
-| `stall_timeout` | duration | `6s` | Drop a connection that carries packets out and none in for this long, and move to another endpoint. A negative value turns it off. See "Stalled connection". |
+| `stall_timeout` | duration | `6s` in a `warp` endpoint, off in a `masque` outbound | Drop a connection that carries packets out and none in for this long, and move to another endpoint. A negative value turns it off. See "Stalled connection". |
 | `disable_connection_id` | bool | `false` | Connect over HTTP/3 without a QUIC connection ID of the client. By default it sends one of 20 bytes, as Cloudflare's own client does, because Cloudflare ends some connections without one with `PROTOCOL_VIOLATION`. Set this only if a filter blocks connections that have one. With `handshake_detour` a short one of 4 bytes stays, since the move needs it. |
 | `handshake_detour` | string | empty (off) | Tag of an outbound that carries UDP, through which each HTTP/3 connection makes its handshake and CONNECT-IP before it moves to this line. Not with `vhttp` `h2`. See "Exit abroad (handoff)". |
 | `handshake_detour_timeout` | duration | `10s` | Most time the QUIC handshake and CONNECT-IP through the detour take. |

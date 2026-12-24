@@ -22,7 +22,7 @@ import (
 // timeout on, DNS queries go through the tunnel to several resolvers, and any packet that comes back
 // clears the connection. An idle tunnel sends nothing and is not watched.
 
-// DefaultStallTimeout is the stall timeout when the config sets none.
+// DefaultStallTimeout is the stall timeout of a tunnel to WARP when the config sets none.
 const DefaultStallTimeout = 6 * time.Second
 
 // stallWatch is the traffic of one connection, as the stall watch sees it.

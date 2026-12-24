@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/hiddify/warpscan"
+	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/transport/masque"
 	"github.com/sagernet/sing/common/json/badoption"
+	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 
 	"github.com/stretchr/testify/require"
@@ -42,7 +44,10 @@ func TestH_MASQUEConnectOptionsValidate(t *testing.T) {
 		Enabled: true, DownloadURLs: []string{"example.com/file"},
 	}}}), "download_urls")
 
-	require.Equal(t, 6*time.Second, stallTimeout(option.MASQUEOutboundOptions{}))
+	require.Zero(t, stallTimeout(option.MASQUEOutboundOptions{}), "a server of the user's own may reach no public resolver")
+	warp, err := NewWARPOutbound(context.Background(), log.NewNOPFactory().NewLogger("masque"), "warp", option.MASQUEOutboundOptions{}, &Config{}, M.Socksaddr{}, "")
+	require.NoError(t, err)
+	require.Equal(t, 6*time.Second, stallTimeout(warp.options))
 	require.Equal(t, time.Second, stallTimeout(option.MASQUEOutboundOptions{MASQUEConnectOptions: option.MASQUEConnectOptions{StallTimeout: badoption.Duration(time.Second)}}))
 	require.Zero(t, stallTimeout(option.MASQUEOutboundOptions{MASQUEConnectOptions: option.MASQUEConnectOptions{StallTimeout: -1}}))
 

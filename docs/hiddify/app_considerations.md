@@ -602,7 +602,7 @@ do about it. Items marked **Required** break or misbehave until they are handled
     searched like the noise presets; `*.domain` gets a random label), `tls.disable_sni`, `opener`
     (STUN and QUIC v2 packets ahead of HTTP/3), `data_check` (DNS queries and a 100 KB download
     through the tunnel before it counts as connected), `stall_timeout`, which is **on by default**
-    (6 s): a connection that sends and gets nothing back is left for another endpoint, and `refused_retries`, which is **on by default** (3): a
+    (6 s) in the warp endpoint only: a connection that sends and gets nothing back is left for another endpoint, and `refused_retries`, which is **on by default** (3): a
     server that answers CONNECT-IP with 400 is tried again at once on a new connection.
     HTTP/3 connections also carry a QUIC connection ID now; `disable_connection_id` turns it off.
   - warp endpoint: `nat64` (dial the WireGuard peer through a public NAT64 behind a detour, so

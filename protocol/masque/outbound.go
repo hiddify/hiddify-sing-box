@@ -20,6 +20,7 @@ import (
 	"github.com/sagernet/sing-box/transport/masque"
 	"github.com/sagernet/sing/common/bufio"
 	E "github.com/sagernet/sing/common/exceptions"
+	"github.com/sagernet/sing/common/json/badoption" //H
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -80,6 +81,9 @@ func NewWARPOutbound(ctx context.Context, logger log.ContextLogger, tag string, 
 	if config == nil {
 		return nil, E.New("missing WARP MASQUE config")
 	}
+	if options.StallTimeout == 0 { //H: Cloudflare's servers reach the public resolvers it asks, a user's own may not
+		options.StallTimeout = badoption.Duration(masque.DefaultStallTimeout) //H
+	} //H
 	outbound, err := newWARPOutbound(ctx, logger, tag, options, config, peer, profileKey) //H
 	if err == nil {                                                                       //H
 		outbound.ownerFollowsDetour = true // H: the warp endpoint moves the tunnel itself

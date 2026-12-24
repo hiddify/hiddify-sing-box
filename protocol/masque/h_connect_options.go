@@ -145,10 +145,8 @@ func dataCheckOptions(options option.MASQUEOutboundOptions) (masque.DataCheckOpt
 	return result, nil
 }
 
-// stallTimeout is the stall timeout of options' connections, 0 when off.
+// stallTimeout is the stall timeout of options' connections, 0 when off. A tunnel of the warp endpoint has
+// one by default, see NewWARPOutbound.
 func stallTimeout(options option.MASQUEOutboundOptions) time.Duration {
-	if options.StallTimeout == 0 {
-		return masque.DefaultStallTimeout
-	}
 	return max(options.StallTimeout.Build(), 0)
 }
