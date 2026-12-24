@@ -26,6 +26,8 @@
 - [آزمایش مسیر](features/route-probe.fa.md): مسیریاب بدون باز کردن اتصال می‌گوید اتصال به کدام قانون و خروجی می‌رسد، و ردگیری DNS می‌گوید کدام قانون‌ها و سرورهای DNS به کار رفتند.
 - [خواب، بیداری و قانون‌های وای‌فای](features/sleep-wake-wifi.fa.md): در لینوکس دسکتاپ شبکه دور خواب، با سیگنال logind، مثل ویندوز متوقف و بازنشانی می‌شود، و قانون وای‌فایی که بارگذاری مجدد داغ اضافه کند پایشگر وای‌فای را راه می‌اندازد.
 - [چرخش لاگ](features/log-rotation.fa.md): هر اجرا فایل لاگ خودش را می‌نویسد، آخرین‌ها به شکل zip نگه داشته می‌شوند و همه با هم زیر `output_max_size` می‌مانند.
+- [اتصال‌های نیمه‌بسته](features/half-closed-connections.fa.md): اتصالی که یک طرفش تمام شده و ۲ دقیقه داده‌ای نداشته بسته می‌شود.
+- [QUIC ردشده](features/refused-quic.fa.md): سایت QUIC که قانونی آن را رد کرده، با تکرار اتصال توسط مرورگر هم رد می‌ماند.
 
 ## پروتکل‌ها
 
@@ -38,6 +40,7 @@
 - [رمزگذاری VLESS](features/protocols/vless-encryption.fa.md): رمزگذاری پساکوانتومی VLESS از Xray، با Vision روی آن حتی بدون TLS.
 - [Sudoku](features/protocols/sudoku.fa.md): یک پراکسی رمزشدهٔ TCP که بایت‌هایش را به شکل سرنخ‌های سودوکو می‌فرستد تا ترافیک شبیه متن باشد یا تصادفی بودن کمی داشته باشد، با تونل‌های HTTP اختیاری (build tag `with_sudoku`).
 - [Mieru](features/protocols/mieru.fa.md): یک پراکسی کاملاً رمزشده و padding‌دار روی بازه‌های پورت TCP یا UDP، بدون هیچ الگوی ثابت.
+- [Tailscale](features/protocols/tailscale.fa.md): شروع ناموفق فقط endpoint مربوط به Tailscale را متوقف می‌کند، فایل وضعیت خراب کنار گذاشته می‌شود و اتصال کنترل از پورت 443 است.
 - [Juicity](features/protocols/juicity.fa.md): پراکسی QUIC پروژهٔ dae، با احراز هویت به سبک TUIC و UDP در streamهای مطمئن یا، با `underlay`، به شکل datagram کنار QUIC، به شکل خروجی و ورودی که با سرور و کلاینت مرجع کار می‌کنند.
 - [ShadowQUIC](features/protocols/shadowquic.fa.md): پراکسی QUIC که دست‌دادن JLS آن شبیه یک سایت واقعی است و با رمز احراز می‌کند، بدون گواهی؛ خروجی‌ای که لینک‌های `sq://` را می‌خواند، و ورودی‌ای که هر سایت HTTP/3 را تقلید می‌کند.
 - [TrustTunnel](features/protocols/trusttunnel.fa.md): ترافیک پراکسی به شکل جریان‌های HTTP CONNECT روی HTTP/2 یا HTTP/3.

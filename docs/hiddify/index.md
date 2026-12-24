@@ -24,6 +24,8 @@ an English and a Persian version.
 - [Route probe](features/route-probe.en.md): the router tells which rule and outbound a connection would get, and a DNS trace which DNS rules and servers were used, without opening it.
 - [Sleep, wake and Wi-Fi rules](features/sleep-wake-wifi.en.md): on desktop Linux the network is paused and reset around a sleep from logind's signal, as on Windows, and a Wi-Fi rule added by hot reload starts the Wi-Fi monitor.
 - [Log rotation](features/log-rotation.en.md): each run writes its own log file, the last ones are kept zipped, and all of them together stay under `output_max_size`.
+- [Half-closed connections](features/half-closed-connections.en.md): a connection with one side finished and no data for 2 minutes is closed.
+- [Refused QUIC](features/refused-quic.en.md): a QUIC site refused by a rule stays refused when the browser repeats the connection.
 
 ## Protocols
 
@@ -36,6 +38,7 @@ an English and a Persian version.
 - [VLESS encryption](features/protocols/vless-encryption.en.md): Xray's post-quantum VLESS encryption, with Vision over it even without TLS.
 - [Sudoku](features/protocols/sudoku.en.md): an encrypted TCP proxy that sends its bytes as sudoku clues, so traffic looks like text or has low randomness, with optional HTTP tunnels (build tag `with_sudoku`).
 - [Mieru](features/protocols/mieru.en.md): a fully encrypted, padded proxy over TCP or UDP port ranges with no fixed pattern.
+- [Tailscale](features/protocols/tailscale.en.md): a failed start stops only the Tailscale endpoint, a corrupt state file is set aside, and the control connection uses port 443.
 - [Juicity](features/protocols/juicity.en.md): the QUIC proxy of dae, with TUIC-style authentication and UDP in reliable streams or, with `underlay`, as datagrams beside QUIC, as an outbound and an inbound that work with the reference server and client.
 - [ShadowQUIC](features/protocols/shadowquic.en.md): a QUIC proxy whose JLS handshake passes for a real web site and authenticates by password, with no certificate; an outbound that reads `sq://` links, and an inbound that imitates any HTTP/3 site.
 - [TrustTunnel](features/protocols/trusttunnel.en.md): proxy traffic as HTTP CONNECT streams over HTTP/2 or HTTP/3.

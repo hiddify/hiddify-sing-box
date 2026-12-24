@@ -46,6 +46,7 @@ its changes small and close to upstream so it can follow every sing-box release.
 - [VLESS encryption](docs/hiddify/features/protocols/vless-encryption.en.md),
   [Sudoku](docs/hiddify/features/protocols/sudoku.en.md),
   [Mieru](docs/hiddify/features/protocols/mieru.en.md),
+  [Tailscale](docs/hiddify/features/protocols/tailscale.en.md),
   [Juicity](docs/hiddify/features/protocols/juicity.en.md),
   [ShadowQUIC](docs/hiddify/features/protocols/shadowquic.en.md),
   [TrustTunnel](docs/hiddify/features/protocols/trusttunnel.en.md),

@@ -801,6 +801,17 @@ changed the same code; Hiddify fixes were kept on top. For hiddify-core and the 
   addresses, as the core reads the list of networks only then. A VPN network must be reported as
   `InterfaceTypeOther`, or the core would use it as one of the networks.
 
+## Fork sync of December 2026
+
+- **Silent proxies.** An HTTP or SOCKS proxy that accepts and never answers fails after 15 s, so the app shows an error sooner.
+- **Failed Tailscale.** The core starts without it. `TailscaleEndpointStatus` has the backend state `Failed`, and its
+  `stateText` holds the reason: show it.
+- **Bad AmneziaWG sizes.** Such a proxy loads as an invalid outbound with its error; the rest of the profile works.
+- **Servers.** A MASQUE server ignores the routes its clients announce unless the user has `allowed_routes`. An XHTTP server
+  believes `X-Forwarded-For` only from private addresses or `trusted_proxies`: list the CDN's ranges there.
+- **New options.** `disable_connection_id` (WARP over MASQUE; `disable-connection-id` in hiddify-core's WARP hop) and
+  `tcp_fragment` (mieru), both off by default.
+
 ## Repositories
 
 All forks have GitHub repos under `github.com/hiddify/` (`sing-tun`, `gvisor`, `wireguard-go`,
