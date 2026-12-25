@@ -76,8 +76,8 @@ func (s *DataSegment) parse(conv uint16, cmd Command, opt SegmentOption, buf []b
 	if len(buf) < dataLen {
 		return false, nil
 	}
-	s.Data().Clear()
-	s.Data().Write(buf[:dataLen])
+	s.payload = newPayload(dataLen) //H
+	s.payload.Write(buf[:dataLen])
 	buf = buf[dataLen:]
 
 	return true, buf

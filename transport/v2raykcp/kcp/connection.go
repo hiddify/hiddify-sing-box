@@ -394,7 +394,7 @@ func (c *Connection) writeMultiBufferInternal(reader io.Reader) error {
 	}()
 
 	var b *buf.Buffer
-	defer b.Release()
+	defer func() { b.Release() }() //H: the b of the end, not of now, which is nil
 
 	for {
 		for {
@@ -403,7 +403,7 @@ func (c *Connection) writeMultiBufferInternal(reader io.Reader) error {
 			}
 
 			if b == nil {
-				b = buf.New()
+				b = newPayload(int(c.mss)) //H
 				_, err := b.ReadFrom(io.LimitReader(reader, int64(c.mss)))
 				if err != nil {
 					return nil
