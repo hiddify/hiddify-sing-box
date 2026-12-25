@@ -120,6 +120,8 @@ func (m *ReferenceManager) Start(stage adapter.StartStage, scope *adapter.Scope)
 	go func() { //H
 		m.update() //H
 		m.loop()   //H
+		// H: closed: it can stay in memory with its box, the outbounds not (box.hRelease)
+		m.keepIdle, m.unreferencedTransports = nil, nil //H
 	}() //H
 	if m.pauseManager != nil {
 		pauseCallback := m.pauseManager.RegisterCallback(func(event int) {

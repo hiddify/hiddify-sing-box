@@ -17,11 +17,13 @@ import (
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/service"
 
+	"github.com/miekg/dns"
 	"github.com/stretchr/testify/require"
 )
 
 const hReleaseConfig = `{
 	` + hQuiet + `,
+	"dns": {"servers": [{"type": "udp", "tag": "remote", "server": "127.0.0.1", "server_port": 1, "detour": "select"}]},
 	"outbounds": [
 		{"type": "selector", "tag": "select", "outbounds": ["p1", "p2"]},
 		{"type": "socks", "tag": "p1", "server": "127.0.0.1", "server_port": 1},
@@ -59,6 +61,18 @@ func TestH_ClosedBoxLetsGoOfItsProxies(t *testing.T) {
 	_, err = manager.Default().ListenPacket(context.Background(), M.ParseSocksaddr("127.0.0.1:1"))
 	require.ErrorIs(t, err, net.ErrClosed)
 
+	servers := service.FromContext[adapter.DNSTransportManager](ctx)
+	_, loaded = servers.Transport("remote")
+	require.False(t, loaded)
+	require.Empty(t, servers.Transports())
+	require.Nil(t, servers.FakeIP())
+	_, err = servers.Default().Exchange(context.Background(), new(dns.Msg))
+	require.ErrorIs(t, err, net.ErrClosed)
+	servers.Default().ExchangeAsync(context.Background(), new(dns.Msg), func(_ *dns.Msg, err error) {
+		require.ErrorIs(t, err, net.ErrClosed)
+	})
+	servers.Default().Reset()
+
 	monitor := monitoring.Get(ctx)
 	require.Nil(t, monitor.OutboundHistory("p1"))
 	monitor.TestCarrying("p1")
@@ -90,6 +104,7 @@ func TestH_CloseWhileInUse(t *testing.T) {
 		monitor := monitoring.Get(ctx)
 		changed := hParseOptions(t, ctx, `{
 			`+hQuiet+`,
+			"dns": {"servers": [{"type": "udp", "tag": "remote", "server": "127.0.0.1", "server_port": 2, "detour": "select"}]},
 			"outbounds": [
 				{"type": "selector", "tag": "select", "outbounds": ["p1", "p3"]},
 				{"type": "socks", "tag": "p1", "server": "127.0.0.1", "server_port": 2},
