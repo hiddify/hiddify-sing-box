@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"net"
 	"slices"
 	"sort"
 	"strings"
@@ -75,7 +76,10 @@ func (s *Box) HotReloadWithResult(ctx context.Context, options *option.Options) 
 		return HotReloadResult{}, E.New("missing options")
 	}
 	s.reloadAccess.Lock()
-	defer s.reloadAccess.Unlock()
+	defer s.hReloaded()
+	if s.released.Load() {
+		return HotReloadResult{}, net.ErrClosed
+	}
 	plan, err := planHotReload(s.ctx, s.runningOptions, *options)
 	if err != nil {
 		return HotReloadResult{}, err

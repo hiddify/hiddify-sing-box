@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"sync"
+	"sync/atomic" //H
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -66,6 +67,7 @@ type Box struct {
 	scope               *adapter.Scope
 	runningOptions      option.Options // H: base of a hot reload
 	reloadAccess        sync.Mutex     // H
+	released            atomic.Bool    // H: closed, see hRelease
 }
 
 type Options struct {
@@ -750,6 +752,7 @@ func (s *Box) start() error {
 }
 
 func (s *Box) Close() error {
+	defer s.hRelease() //H
 	return s.scope.Close()
 }
 

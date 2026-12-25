@@ -189,7 +189,7 @@ func TestH_StartFailureClosesWhatStarted(t *testing.T) {
 	changed := hParseOptions(t, ctx, config(""))
 	changed.Outbounds = changed.Outbounds[1:]
 	_, err = instance.HotReloadWithResult(context.Background(), &changed)
-	require.NoError(t, err, "a lazy outbound that goes after the box closed")
+	require.ErrorIs(t, err, net.ErrClosed, "a closed box has nothing to reload")
 }
 
 // A reload creates what is new in the order of the dependencies, also across DNS servers, and
