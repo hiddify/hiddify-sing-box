@@ -44,7 +44,7 @@ func (m policyMode) String() string {
 func resolvePolicyMode(ctx context.Context, options option.OOMKillerServiceOptions) (uint64, policyMode) {
 	platformInterface := service.FromContext[adapter.PlatformInterface](ctx)
 	if C.IsIos && platformInterface != nil && platformInterface.UnderNetworkExtension() {
-		return DefaultAppleNetworkExtensionMemoryLimit, policyModeNetworkExtension
+		return NetworkExtensionMemoryLimit(), policyModeNetworkExtension //H
 	}
 	if options.MemoryLimitOverride > 0 {
 		return options.MemoryLimitOverride, policyModeMemoryLimit

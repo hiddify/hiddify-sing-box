@@ -33,7 +33,7 @@ func SetMemoryLimit(enabled bool) {
 	}
 	limit := sOOMMemoryLimit
 	if limit == 0 && C.IsIos {
-		limit = oomkiller.DefaultAppleNetworkExtensionMemoryLimit
+		limit = int64(oomkiller.NetworkExtensionMemoryLimit()) //H
 	}
 	if limit > 0 && sOOMKillerEnabled { //H: the OOM killer's limit, as Setup set it: one source for it
 		oomkiller.SetRuntimeMemoryLimit(uint64(limit)) //H

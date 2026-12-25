@@ -103,7 +103,7 @@ func applyOOMOptions(enabled bool, disabled bool, limit int64) {
 	sOOMMemoryLimit = limit
 	if sOOMKillerEnabled {
 		if sOOMMemoryLimit == 0 && C.IsIos {
-			sOOMMemoryLimit = oomkiller.DefaultAppleNetworkExtensionMemoryLimit
+			sOOMMemoryLimit = int64(oomkiller.NetworkExtensionMemoryLimit()) //H
 			debug.SetGCPercent(oomkiller.DefaultAppleNetworkExtensionGCPercent)
 			runtime.MemProfileRate = 0 //H: its table alone is 1.4 MB of the 50, and a sample per 512 KB says little of a heap of 13
 		}
