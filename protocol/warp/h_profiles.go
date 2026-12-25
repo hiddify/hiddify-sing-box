@@ -78,19 +78,26 @@ type warpPool struct {
 
 var (
 	poolsAccess sync.Mutex
-	pools       = make(map[adapter.CacheFile]*warpPool) // nil: no cache file, the pool lives in memory
+	memoryPool  = newWARPPool(nil) // of every box without a cache file
 )
 
-func poolFor(cacheFile adapter.CacheFile) *warpPool {
-	if cacheFile != nil && !cacheFile.StoreWARPConfig() {
-		cacheFile = nil
-	}
+func newWARPPool(cacheFile adapter.CacheFile) *warpPool {
+	return &warpPool{cacheFile: cacheFile, migrated: make(map[string]bool), leases: make(map[*warpProfile]string)}
+}
+
+// poolFor is the pool of the cache file of ctx. It is kept next to that in the box's own services,
+// so it goes with the box: in a map of the process, each stopped box with WARP stayed in memory.
+func poolFor(ctx context.Context) *warpPool {
+	cacheFile := service.FromContext[adapter.CacheFile](ctx)
 	poolsAccess.Lock()
 	defer poolsAccess.Unlock()
-	pool := pools[cacheFile]
-	if pool == nil {
-		pool = &warpPool{cacheFile: cacheFile, migrated: make(map[string]bool), leases: make(map[*warpProfile]string)}
-		pools[cacheFile] = pool
+	if cacheFile == nil || !cacheFile.StoreWARPConfig() {
+		return memoryPool
+	}
+	pool := service.FromContext[*warpPool](ctx)
+	if pool == nil || pool.cacheFile != cacheFile {
+		pool = newWARPPool(cacheFile)
+		service.MustRegister[*warpPool](ctx, pool)
 	}
 	return pool
 }
@@ -189,7 +196,7 @@ func loadWARPProfiles(ctx context.Context, logger log.ContextLogger, owner strin
 
 func (s *warpProfiles) ensureLoaded() {
 	s.once.Do(func() {
-		s.pool = poolFor(service.FromContext[adapter.CacheFile](s.ctx))
+		s.pool = poolFor(s.ctx)
 	})
 	s.pool.access.Lock()
 	s.pool.loadLocked(s.ctx, s.logger, s.owner)

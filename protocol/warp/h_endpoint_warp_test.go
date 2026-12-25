@@ -410,7 +410,7 @@ func TestH_WARPIncompleteSavedDeviceIsRetired(t *testing.T) {
 	store.add(complete)
 	require.Same(t, complete, store.usable(kindWireGuard))
 
-	pools = map[adapter.CacheFile]*warpPool{} // a new box reads the pool again
+	// a new box reads the pool again
 	reloaded := loadWARPProfiles(service.ContextWith[adapter.CacheFile](hTestContext(t), cache), hLogger(), "warp-a")
 	require.True(t, reloaded.isRetired("empty"), "kept in the cache file")
 	require.Equal(t, "complete", reloaded.usable(kindWireGuard).ID)
@@ -770,7 +770,6 @@ func TestH_WARPDevicePool(t *testing.T) {
 	require.Same(t, deviceB, second.usable(kindWireGuard))
 
 	// a new box: the pool is read again, and each endpoint takes the device it had
-	pools = map[adapter.CacheFile]*warpPool{}
 	ctx = service.ContextWith[adapter.CacheFile](hTestContext(t), cache)
 	second = loadWARPProfiles(ctx, hLogger(), "warp-b")
 	first = loadWARPProfiles(ctx, hLogger(), "warp-a")
