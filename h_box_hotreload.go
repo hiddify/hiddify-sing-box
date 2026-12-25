@@ -3,6 +3,7 @@ package box
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"slices"
 	"sort"
 	"strings"
@@ -270,12 +271,12 @@ type hotReloadItem struct {
 	typ     string
 	options any
 	// what to create for an outbound or endpoint: typ and options, or the stand-in of a lazy one
-	// (lazyOutbound, lazyEndpoint)
-	createType    string
-	createOptions any
-	content       []byte
-	dependencies  []string
-	index         int
+	// (lazyOutbound, lazyEndpoint); nil for the other kinds. Asked only of what is created: finding it out
+	// reads the whole options
+	toCreate     func() (string, any)
+	content      [sha256.Size]byte // of its JSON: the text of a long profile is over 1 MB, twice
+	dependencies []string
+	index        int
 }
 
 type hotReloadItems map[string]*hotReloadItem
@@ -291,7 +292,7 @@ func (items hotReloadItems) add(ctx context.Context, item *hotReloadItem, value 
 	if err != nil {
 		return E.Cause(err, "marshal ", item.kind, " ", item.tag)
 	}
-	item.content = content
+	item.content = sha256.Sum256(content)
 	switch item.kind {
 	case hotReloadOutbound, hotReloadEndpoint:
 		item.dependencies = outboundDependencies(content)
@@ -307,7 +308,7 @@ func outboundItems(ctx context.Context, options option.Options) (hotReloadItems,
 	for i := range options.Outbounds {
 		outbound := &options.Outbounds[i]
 		item := &hotReloadItem{kind: hotReloadOutbound, tag: outbound.Tag, typ: outbound.Type, options: outbound.Options, index: i}
-		item.createType, item.createOptions = lazyOutbound(ctx, *outbound)
+		item.toCreate = func() (string, any) { return lazyOutbound(ctx, *outbound) }
 		if err := items.add(ctx, item, outbound); err != nil {
 			return nil, err
 		}
@@ -315,11 +316,11 @@ func outboundItems(ctx context.Context, options option.Options) (hotReloadItems,
 	for i := range options.Endpoints {
 		endpoint := &options.Endpoints[i]
 		item := &hotReloadItem{kind: hotReloadEndpoint, tag: endpoint.Tag, typ: endpoint.Type, options: endpoint.Options, index: i}
-		created := *endpoint
-		if created.Tag == "" {
-			created.Tag = F.ToString(i) // as New does
+		item.toCreate = func() (string, any) {
+			created := *endpoint
+			created.Tag = item.tag // also when it has none: add numbers it, as New does
+			return lazyEndpoint(ctx, created)
 		}
-		item.createType, item.createOptions = lazyEndpoint(ctx, created)
 		if err := items.add(ctx, item, endpoint); err != nil {
 			return nil, err
 		}
@@ -355,6 +356,9 @@ func inboundItems(ctx context.Context, options option.Options) (hotReloadItems, 
 // outboundDependencies returns the tags an outbound/endpoint uses: every "detour" (also nested,
 // e.g. a WARP profile's) and a group's "outbounds".
 func outboundDependencies(content []byte) []string {
+	if !bytes.Contains(content, []byte(`"detour"`)) && !bytes.Contains(content, []byte(`"outbounds"`)) {
+		return nil
+	}
 	var value any
 	if json.Unmarshal(content, &value) != nil {
 		return nil
@@ -412,7 +416,7 @@ func diffItems(oldItems, newItems hotReloadItems, changes *HotReloadChanges) (*h
 		switch {
 		case !existed:
 			changes.Created = append(changes.Created, tag)
-		case old.kind != item.kind || !bytes.Equal(old.content, item.content):
+		case old.kind != item.kind || old.content != item.content:
 			changes.Replaced = append(changes.Replaced, tag)
 		default:
 			continue
@@ -809,14 +813,14 @@ func (s *Box) hotReloadCreate(item *hotReloadItem) error {
 		}
 		return nil
 	}
-	ctx := adapter.WithContext(s.ctx, &adapter.InboundContext{Outbound: item.tag})
 	create := s.outbound.Create
 	if item.kind == hotReloadEndpoint {
 		create = s.endpoint.Create
 	}
-	createType, createOptions := item.typ, item.options
-	if item.createType != "" {
-		createType, createOptions = item.createType, item.createOptions
+	createType, createOptions := item.toCreate()
+	ctx := s.ctx
+	if item.kind != hotReloadOutbound || createType != C.TypeHLazy { // as in New: an outbound's stand-in adds it later
+		ctx = adapter.WithContext(ctx, &adapter.InboundContext{Outbound: item.tag})
 	}
 	err = create(ctx, s.router, logger, item.tag, createType, createOptions)
 	if err == nil {

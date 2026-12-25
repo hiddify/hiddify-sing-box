@@ -26,6 +26,10 @@ func (s *StartedService) HotReload(ctx context.Context, options *option.Options)
 func (s *StartedService) IsTunChanged(ctx context.Context, options *option.Options) (bool, error) {
 	s.lifecycleAccess.Lock()
 	defer s.lifecycleAccess.Unlock()
+	if options != nil {
+		// a copy of a long profile is several MB, and only the inbounds are looked at
+		options = &option.Options{Inbounds: options.Inbounds}
+	}
 	instance, newOptions, err := s.hotReloadOptions(options)
 	if err != nil {
 		return false, err
