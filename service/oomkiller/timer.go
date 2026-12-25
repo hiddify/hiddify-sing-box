@@ -127,6 +127,7 @@ type adaptiveTimer struct {
 	pressure        *atomic.Uint32
 	limitThresholds pressureThresholds
 	stalled         stalledConnections //H: nil unless they may be closed
+	goLimit         goLimit            //H
 	warnings        systemWarnings     //H
 
 	access          sync.Mutex
@@ -162,6 +163,7 @@ func (t *adaptiveTimer) start(carriedState *timerState) {
 	if t.timer != nil {
 		return
 	}
+	t.goLimit.start(t.memoryLimit) //H
 	if carriedState != nil {
 		t.timerState = *carriedState
 		t.timer = time.AfterFunc(t.minInterval, t.poll)
@@ -185,6 +187,7 @@ func (t *adaptiveTimer) stop() timerState {
 	if t.timer != nil {
 		t.timer.Stop()
 		t.timer = nil
+		t.goLimit.stop() //H
 	}
 	return t.timerState
 }
@@ -241,7 +244,8 @@ func (t *adaptiveTimer) poll() {
 	}
 	state := t.state
 	t.access.Unlock()
-	t.hSetPressure(state) //H
+	t.hSetPressure(state)    //H
+	t.hUpdateGoLimit(sample) //H
 	var connections int
 	if t.connections != nil {
 		connections = t.connections.Count()
