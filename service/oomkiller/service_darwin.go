@@ -34,6 +34,7 @@ import "C"
 
 import (
 	"sync"
+	"time" //H
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing/common/byteformats"
@@ -94,11 +95,15 @@ func goMemoryPressureCallback(status C.ulong) {
 	}
 	sample := readMemorySample(policyModeNetworkExtension)
 	for _, s := range services {
+		if !s.adaptiveTimer.warnings.due(time.Now(), sample.usage) { //H
+			continue //H
+		} //H
 		s.logger.Warn("memory pressure: critical, usage: ", byteformats.FormatMemoryBytes(sample.usage))
 		if s.recorder != nil {
 			s.recorder.recordPressure(sample)
 		}
 		s.adaptiveTimer.notifyPressure()
+		s.adaptiveTimer.warnings.cleaned(MemoryUsage()) //H
 		if s.recorder != nil {
 			s.recorder.snapshot(SnapshotReasonPressure, sample, false, false)
 		}

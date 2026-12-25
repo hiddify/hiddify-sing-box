@@ -127,6 +127,7 @@ type adaptiveTimer struct {
 	pressure        *atomic.Uint32
 	limitThresholds pressureThresholds
 	stalled         stalledConnections //H: nil unless they may be closed
+	warnings        systemWarnings     //H
 
 	access          sync.Mutex
 	timer           *time.Timer
