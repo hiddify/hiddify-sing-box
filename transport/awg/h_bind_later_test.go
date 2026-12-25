@@ -40,7 +40,7 @@ func TestH_BindOpenLater(t *testing.T) {
 	server, client := hStartPathPairWith(t, ctx, dialer, serverAddress, func(serverPort uint16) netip.AddrPort {
 		return netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), serverPort)
 	}, DeviceOpts{MTU: 1408})
-	listener, err := server.tun.(*networkTun).conn.ListenTCPAddrPort(netip.AddrPortFrom(serverAddress.Addr(), 8080))
+	listener, err := server.tun.(*networkTun).stack.ListenTCP(netip.AddrPortFrom(serverAddress.Addr(), 8080))
 	require.NoError(t, err)
 	defer listener.Close()
 	go func() {

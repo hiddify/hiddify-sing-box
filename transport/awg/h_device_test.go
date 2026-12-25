@@ -203,7 +203,7 @@ func hStartTunnelPairWithRelay(t *testing.T, ctx context.Context, obfuscation st
 	require.NoError(t, server.Start(adapter.StartStateStart))
 	require.NoError(t, client.Start(adapter.StartStateStart))
 
-	listener, err := server.tun.(*networkTun).conn.ListenTCPAddrPort(netip.AddrPortFrom(serverAddress.Addr(), 8080))
+	listener, err := server.tun.(*networkTun).stack.ListenTCP(netip.AddrPortFrom(serverAddress.Addr(), 8080))
 	require.NoError(t, err)
 	t.Cleanup(func() { listener.Close() })
 	go func() {
@@ -238,7 +238,7 @@ func TestH_DeviceLoopbackTunnel(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, payload, echo)
 
-	udpServer, err := server.tun.(*networkTun).conn.ListenUDPAddrPort(netip.AddrPortFrom(serverAddress.Addr(), 5353))
+	udpServer, err := server.tun.(*networkTun).stack.ListenUDP(netip.AddrPortFrom(serverAddress.Addr(), 5353))
 	require.NoError(t, err)
 	defer udpServer.Close()
 	go func() {

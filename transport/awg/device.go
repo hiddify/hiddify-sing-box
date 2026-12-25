@@ -12,6 +12,8 @@ import (
 	"github.com/amnezia-vpn/amneziawg-go/v3/device"
 
 	"github.com/sagernet/sing-box/adapter"
+	tun "github.com/sagernet/sing-tun"        //H
+	"github.com/sagernet/sing/common/control" //H
 	"github.com/sagernet/sing/common/exceptions"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
@@ -36,7 +38,16 @@ type DeviceOpts struct {
 	ListenPort uint16 //H
 	// PeerPending: the only peer is given by a domain, resolved after the start (SetPeerEndpoint). //H
 	PeerPending bool //H
+	// Server, set on a server, takes the connections of its peers. Without it none is accepted. //H
+	Server func() ServerOpts //H
 }
+
+// ServerOpts is what the user-space stack of a server needs. //H
+type ServerOpts struct { //H
+	Handler         tun.Handler               //H
+	InterfaceFinder control.InterfaceFinder   //H
+	MemoryPressure  func() tun.MemoryPressure //H
+} //H
 
 type Device struct {
 	awgDevice *device.Device
@@ -61,7 +72,11 @@ func NewDevice(ctx context.Context, logger logger.ContextLogger, dial network.Di
 			}
 			return tun, nil //H
 		}
-		return newNetworkTun(opts.Address, opts.MTU) //H
+		tun, err := newNetworkTun(ctx, logger, opts) //H
+		if err != nil {                              //H
+			return nil, exceptions.Cause(err, "create stack") //H
+		} //H
+		return tun, nil //H
 	} //H
 
 	awgLogger := &device.Logger{

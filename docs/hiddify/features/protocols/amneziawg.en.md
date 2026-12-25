@@ -42,7 +42,7 @@ blocked or throttled. The encryption is the same as in WireGuard.
 - Both sides must use the same `s1`, `s2` and `h1`–`h4`, or they cannot read each other's
   packets. `jc`, `jmin`, `jmax` and i1–i5 only affect what one side sends.
 - The endpoint can dial out (a client with one peer) and accept peers (set `listen_port`).
-  Connections from a peer are routed like any inbound connection.
+  Connections from a peer are routed like any inbound connection. An endpoint without `listen_port` accepts none.
 - When the endpoint has started, Hiddify runs a URL test on it right away.
 
 ## Configuration

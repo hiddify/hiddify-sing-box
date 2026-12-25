@@ -27,7 +27,7 @@ func hGenKey(t *testing.T) wgtypes.Key {
 
 // hServeEcho echoes TCP on port 8080 of the device's address.
 func hServeEcho(t *testing.T, device *Device, address netip.Prefix) {
-	listener, err := device.tun.(*networkTun).conn.ListenTCPAddrPort(netip.AddrPortFrom(address.Addr(), 8080))
+	listener, err := device.tun.(*networkTun).stack.ListenTCP(netip.AddrPortFrom(address.Addr(), 8080))
 	require.NoError(t, err)
 	t.Cleanup(func() { listener.Close() })
 	go func() {

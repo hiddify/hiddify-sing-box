@@ -116,6 +116,19 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 
 	logger.Debug("AWG IPC config:\n", ipc)
 
+	ep := &Endpoint{ //H: made before its device, which hands it the connections of a server's peers
+		Adapter: endpoint.NewAdapterWithDialerOptions("awg", tag, []string{N.NetworkTCP, N.NetworkUDP}, options.DialerOptions),
+		address: options.Address,
+		peerUsers: peeruser.New(common.Map(options.Peers, func(it option.AwgPeerOptions) peeruser.Peer {
+			return peeruser.Peer{User: it.Username, AllowedIPs: it.AllowedIPs}
+		})),
+		connects:  hasPeerAddress(options.Peers), //H
+		router:    router,
+		logger:    logger,
+		dnsRouter: service.FromContext[adapter.DNSRouter](ctx),
+		ctx:       ctx,
+		peers:     newDomainPeers(dial, domainPeers, len(options.Peers)), //H
+	}
 	dev, err := awg.NewDevice(ctx, logger, dial, ipc, awg.DeviceOpts{
 		UseIntegratedTun: options.UseIntegratedTun,
 		Address:          options.Address,
@@ -128,26 +141,14 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		Fallback:         fallback,                                             //H
 		ListenPort:       options.ListenPort,                                   //H
 		PeerPending:      len(options.Peers) == 1 && len(domainPeers) == 1,     //H: see h_domain_peer.go
+		Server:           ep.serverOptions(options.ListenPort),                 //H: see h_server.go
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	peerUsers := peeruser.New(common.Map(options.Peers, func(it option.AwgPeerOptions) peeruser.Peer {
-		return peeruser.Peer{User: it.Username, AllowedIPs: it.AllowedIPs}
-	}))
-	return &Endpoint{
-		Device:    dev,
-		Adapter:   endpoint.NewAdapterWithDialerOptions("awg", tag, []string{N.NetworkTCP, N.NetworkUDP}, options.DialerOptions),
-		address:   options.Address,
-		peerUsers: peerUsers,
-		connects:  hasPeerAddress(options.Peers), //H
-		router:    router,
-		logger:    logger,
-		dnsRouter: service.FromContext[adapter.DNSRouter](ctx),
-		ctx:       ctx,
-		peers:     newDomainPeers(dial, domainPeers, len(options.Peers)), //H
-	}, nil
+	ep.Device = dev //H
+	return ep, nil  //H
 }
 
 func genIpcConfig(opts option.AwgEndpointOptions, resolvePeer func(domain string) (netip.Addr, error)) (string, error) {

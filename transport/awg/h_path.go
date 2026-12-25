@@ -3,18 +3,15 @@ package awg
 import (
 	"context"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/hex"
 	"net"
 	"net/netip"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/amnezia-vpn/amneziawg-go/v3/device"
-	"github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
 	"github.com/sagernet/sing-box/common/interrupt"
 	"github.com/sagernet/sing-box/hiddify/mtusearch"
 	"github.com/sagernet/sing-box/hiddify/peerfallback"
@@ -27,9 +24,7 @@ import (
 //   - MTU discovery: when the device starts, and whenever its connection is made again, ICMP echo
 //     requests of every size up to the MTU go through the tunnel to 1.1.1.1 (2606:4700:4700::1111
 //     without an IPv4 address), and the stack's MTU becomes the largest size answered (package
-//     mtusearch). The requests go through the stack's own ping sockets, so the stack first goes
-//     back to the configured MTU: it would split a larger request into fragments that get through.
-//     When the MTU ends lower, the TCP connections made through the device are closed, so apps
+//     mtusearch, which also makes the requests, past the stack). When the MTU ends lower, the TCP connections made through the device are closed, so apps
 //     reconnect with packets that fit. It needs the user-space stack, not useIntegratedTun.
 //   - Fallback addresses: the only peer's other addresses, tried in turn when the one in use does
 //     not answer (package peerfallback). A move sets the peer's endpoint, makes the bind connect
@@ -55,18 +50,17 @@ type devicePath struct {
 	ctx       context.Context
 	logger    logger.ContextLogger
 	opts      DeviceOpts
-	stack     *netstack.Net // nil: no discovery
+	stack     *networkTun // nil: no discovery
 	tcp       *interrupt.Group
 	fallback  atomic.Pointer[peerfallback.Fallback] // replaced when a domain peer is resolved
 	device    *Device
 	bind      *bind_adapter         // nil: no fallback
 	publicKey device.NoisePublicKey // of the only peer
 
-	access   sync.Mutex
-	cancel   context.CancelFunc
-	running  bool
-	again    bool
-	sequence atomic.Uint32
+	access  sync.Mutex
+	cancel  context.CancelFunc
+	running bool
+	again   bool
 
 	handshakeAccess sync.Mutex // see h_handshake.go
 	handshakeOn     uint64     // the connection the session keys were last renewed on
@@ -81,7 +75,7 @@ func newDevicePath(ctx context.Context, logger logger.ContextLogger, opts Device
 // needs the user-space stack.
 func (p *devicePath) useTun(tun tunAdapter) {
 	if networkTun, isNetwork := tun.(*networkTun); isNetwork && p.opts.MTUDiscovery {
-		p.stack = networkTun.conn
+		p.stack = networkTun
 	}
 }
 
@@ -185,75 +179,37 @@ func (p *devicePath) startLocked(handshake bool) {
 
 func (p *devicePath) discover(ctx context.Context, handshake bool) {
 	configured := int(p.opts.MTU)
-	target, smallest, header := mtuProbeTargetIPv4, mtusearch.MinIPv4, 20
-	hasIPv4 := false
-	for _, prefix := range p.opts.Address {
-		hasIPv4 = hasIPv4 || prefix.Addr().Is4()
+	source, target, smallest := p.stack.inet4Address, mtuProbeTargetIPv4, mtusearch.MinIPv4
+	if !source.IsValid() {
+		source, target, smallest = p.stack.inet6Address, mtuProbeTargetIPv6, mtusearch.MinIPv6
 	}
-	if !hasIPv4 {
-		target, smallest, header = mtuProbeTargetIPv6, mtusearch.MinIPv6, 40
+	if !source.IsValid() {
+		return
 	}
-	p.stack.UpdateMTU(configured) // larger requests would go out as fragments
 	working := mtusearch.Search(ctx, smallest, configured, func(first bool) {
 		if handshake {
 			p.startHandshake(first)
 		}
 	}, func(ctx context.Context, sizes []int, timeout time.Duration) int {
-		return p.round(ctx, target, header, sizes, timeout)
+		return p.stack.probes.Round(ctx, source, target, sizes, timeout, p.stack.sendProbes)
 	})
 	if ctx.Err() != nil {
 		return
 	}
 	if working == 0 {
-		p.logger.Debug("MTU discovery: no answer from ", target, " through the tunnel; the MTU stays ", configured)
+		p.logger.Debug("MTU discovery: no answer from ", target, " through the tunnel; the MTU stays ", p.stack.memoryTun.MTU())
 		return
 	}
-	p.stack.UpdateMTU(working)
-	if working < configured {
+	lowered := working < p.stack.memoryTun.MTU()
+	p.stack.memoryTun.UpdateMTU(working)
+	if lowered {
 		p.tcp.Interrupt(true)
+	}
+	if working < configured {
 		p.logger.Info("MTU discovery: packets larger than ", working, " do not get through the tunnel; the MTU is ", working, " instead of ", configured)
 	} else {
 		p.logger.Debug("MTU discovery: the configured MTU ", configured, " gets through")
 	}
-}
-
-// round sends an echo request of each size at once through the stack, and returns the largest
-// size answered within timeout (0 for none).
-func (p *devicePath) round(ctx context.Context, target netip.Addr, header int, sizes []int, timeout time.Duration) int {
-	conn, err := p.stack.DialPingAddr(netip.Addr{}, target)
-	if err != nil {
-		return 0
-	}
-	defer conn.Close()
-	stop := context.AfterFunc(ctx, func() { conn.SetDeadline(time.Now()) })
-	defer stop()
-	conn.SetDeadline(time.Now().Add(timeout))
-	bySequence := make(map[uint16]int, len(sizes))
-	for _, size := range sizes {
-		sequence := uint16(p.sequence.Add(1))
-		bySequence[sequence] = size
-		request := make([]byte, size-header) // the ICMP message: the stack adds the IP header
-		request[0] = 8                       // echo request
-		if header == 40 {
-			request[0] = 128
-		}
-		binary.BigEndian.PutUint16(request[6:], sequence)
-		if _, err := conn.Write(request); err != nil {
-			return 0
-		}
-	}
-	best, largest := 0, slices.Max(sizes)
-	reply := make([]byte, largest)
-	for best < largest {
-		n, _, err := conn.ReadFrom(reply)
-		if err != nil {
-			break
-		}
-		if n >= 8 {
-			best = max(best, bySequence[binary.BigEndian.Uint16(reply[6:])])
-		}
-	}
-	return best
 }
 
 func (p *devicePath) status() (time.Time, uint64) {

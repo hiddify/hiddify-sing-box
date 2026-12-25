@@ -77,7 +77,7 @@ func TestH_PathFallback(t *testing.T) {
 	client.path.close()
 	client.path.start(client) // with the fallback, as NewDevice would set it
 
-	listener, err := server.tun.(*networkTun).conn.ListenTCPAddrPort(netip.AddrPortFrom(serverAddress.Addr(), 8080))
+	listener, err := server.tun.(*networkTun).stack.ListenTCP(netip.AddrPortFrom(serverAddress.Addr(), 8080))
 	require.NoError(t, err)
 	defer listener.Close()
 	go func() {
@@ -110,9 +110,9 @@ func TestH_PathMTUDiscovery(t *testing.T) {
 		relay = hStartSizeRelay(t, serverPort, 1000)
 		return netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), relay.port())
 	}, DeviceOpts{MTU: 1408, MTUDiscovery: true})
-	stack := client.tun.(*networkTun).conn
-	require.Eventually(t, func() bool { return stack.StackMTU() < 1408 }, 15*time.Second, 50*time.Millisecond)
-	require.Equal(t, 960, stack.StackMTU(), "1000 bytes less AmneziaWG's 32, in steps of 16")
+	stack := client.tun.(*networkTun).memoryTun
+	require.Eventually(t, func() bool { return stack.MTU() < 1408 }, 15*time.Second, 50*time.Millisecond)
+	require.Equal(t, 960, stack.MTU(), "1000 bytes less AmneziaWG's 32, in steps of 16")
 }
 
 type hSizeRelay struct{ conn net.PacketConn }

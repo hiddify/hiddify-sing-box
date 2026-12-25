@@ -52,7 +52,7 @@ func TestH_DeviceServerListensOnItsPort(t *testing.T) {
 	require.NoError(t, server.Start(adapter.StartStateStart))
 	require.NoError(t, client.Start(adapter.StartStateStart))
 
-	listener, err := server.tun.(*networkTun).conn.ListenTCPAddrPort(netip.AddrPortFrom(serverAddress.Addr(), 8080))
+	listener, err := server.tun.(*networkTun).stack.ListenTCP(netip.AddrPortFrom(serverAddress.Addr(), 8080))
 	require.NoError(t, err)
 	t.Cleanup(func() { listener.Close() })
 	go func() {
