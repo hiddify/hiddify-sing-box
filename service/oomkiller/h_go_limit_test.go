@@ -28,7 +28,7 @@ func TestH_GoLimitLeavesRoomForTheRest(t *testing.T) {
 	require.EqualValues(t, 25*mb, limit(80*mb, 20*mb), "and never too little to work with")
 }
 
-func TestH_GoLimitIsPutBack(t *testing.T) {
+func TestH_GoLimitBetweenRuns(t *testing.T) {
 	const mb = 1 << 20
 	defer debug.SetMemoryLimit(debug.SetMemoryLimit(40 * mb))
 	thresholds := computeLimitThresholds(50*mb, defaultSafetyMargin)
@@ -38,7 +38,12 @@ func TestH_GoLimitIsPutBack(t *testing.T) {
 	require.EqualValues(t, 28.5*mb, debug.SetMemoryLimit(-1))
 	require.False(t, limit.update(50*mb, thresholds, 38*mb+1000, hMemory{goHeld: 24 * mb, garbage: 6 * mb}), "not for a few KB")
 	limit.stop()
-	require.EqualValues(t, 40*mb, debug.SetMemoryLimit(-1))
+	between := debug.SetMemoryLimit(-1)
+	require.InEpsilon(t, goLimitFor(50*mb, thresholds, MemoryUsage(), hReadMemory(), 40*mb), between, 0.05, "between two runs the rest of the process still counts")
+	limit.start(50 * mb)
+	require.EqualValues(t, 40*mb, limit.initial, "the next run may go as high as the first")
+	require.EqualValues(t, between, limit.current)
+	limit.stop()
 
 	// turned off by the user, before or while it runs
 	limit.start(50 * mb)

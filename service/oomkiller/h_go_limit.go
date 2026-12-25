@@ -3,6 +3,7 @@ package oomkiller
 import (
 	"math"
 	"runtime/debug"
+	"sync"
 	"time"
 )
 
@@ -16,14 +17,46 @@ const (
 // binary's own data, the platform's libraries, the stacks of the threads. The memory limit counts
 // that too. On an iPhone it is 14 MB, so a runtime limit of 40 MB let the process reach 54 MB, and
 // iOS ended it at 50, mostly with garbage.
-type goLimit struct{ initial, current int64 }
+type goLimit struct {
+	memoryLimit      uint64
+	initial, current int64
+}
+
+// fitted is the limit SetRuntimeMemoryLimit or stop has set, and the most it may become.
+var fitted struct {
+	sync.Mutex
+	limit, initial int64
+}
+
+func setFitted(memoryLimit, initial uint64) {
+	fitted.Lock()
+	defer fitted.Unlock()
+	fitted.initial = int64(initial)
+	fitted.limit = goLimitFor(memoryLimit, computeLimitThresholds(memoryLimit, defaultSafetyMargin), MemoryUsage(), hReadMemory(), initial)
+	debug.SetMemoryLimit(fitted.limit)
+}
+
+// SetRuntimeMemoryLimit sets the limit of the Go runtime for a process with this memory limit, while
+// no timer keeps it in step: as the core starts, and between two runs. RuntimeMemoryLimit is the most
+// it can be; set at that, the start of a new profile right after another one filled it with garbage,
+// and iOS ended the VPN.
+func SetRuntimeMemoryLimit(memoryLimit uint64) {
+	setFitted(memoryLimit, RuntimeMemoryLimit(memoryLimit))
+}
 
 // start takes the limit that is set as the most the runtime may have. It does nothing when there is
 // none below the memory limit: then nobody asked for it, or the user turned it off.
 func (l *goLimit) start(memoryLimit uint64) {
 	*l = goLimit{}
-	if limit := debug.SetMemoryLimit(-1); memoryLimit > 0 && limit != math.MaxInt64 && uint64(limit) <= memoryLimit {
-		l.initial, l.current = limit, limit
+	limit := debug.SetMemoryLimit(-1)
+	if memoryLimit == 0 || limit == math.MaxInt64 || uint64(limit) > memoryLimit {
+		return
+	}
+	l.memoryLimit, l.initial, l.current = memoryLimit, limit, limit
+	fitted.Lock()
+	defer fitted.Unlock()
+	if limit == fitted.limit {
+		l.initial = fitted.initial
 	}
 }
 
@@ -43,7 +76,7 @@ func (l *goLimit) update(memoryLimit uint64, thresholds pressureThresholds, usag
 
 func (l *goLimit) stop() {
 	if l.initial != 0 && debug.SetMemoryLimit(-1) == l.current {
-		debug.SetMemoryLimit(l.initial)
+		setFitted(l.memoryLimit, uint64(l.initial))
 	}
 	*l = goLimit{}
 }

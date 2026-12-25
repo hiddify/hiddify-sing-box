@@ -107,7 +107,7 @@ func applyOOMOptions(enabled bool, disabled bool, limit int64) {
 			debug.SetGCPercent(oomkiller.DefaultAppleNetworkExtensionGCPercent)
 		}
 		if sOOMMemoryLimit > 0 {
-			debug.SetMemoryLimit(int64(oomkiller.RuntimeMemoryLimit(uint64(sOOMMemoryLimit))))
+			oomkiller.SetRuntimeMemoryLimit(uint64(sOOMMemoryLimit)) //H
 		} else {
 			debug.SetMemoryLimit(math.MaxInt64)
 		}
