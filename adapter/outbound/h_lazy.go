@@ -70,7 +70,7 @@ type Lazy struct {
 
 	loadAccess sync.Mutex // one load or unload at a time
 	access     sync.Mutex
-	parent     context.Context // of the scope the lazy outbound was started in; nil before
+	parent     *adapter.Scope // the lazy outbound was started in it; nil before
 	inner      adapter.Outbound
 	scope      *adapter.Scope // inner's
 	network    []string       // inner's, once it was created
@@ -101,7 +101,7 @@ func NewLazy(ctx context.Context, router adapter.Router, logger log.ContextLogge
 		logger: logger,
 		kind:   "outbound",
 		create: func(createOptions any) (adapter.Outbound, error) {
-			return registry.CreateOutbound(ctx, router, logger, tag, options.Type, createOptions)
+			return registry.CreateOutbound(lazyContext(ctx, tag), router, logger, tag, options.Type, createOptions)
 		},
 		heldOptions:  options.HeldOptions,
 		tag:          tag,
@@ -109,6 +109,16 @@ func NewLazy(ctx context.Context, router adapter.Router, logger log.ContextLogge
 		options:      options.Options,
 		dependencies: options.Dependencies,
 	}, nil
+}
+
+// lazyContext is the context of the real outbound, with its tag as the box gives it to an outbound
+// that is not lazy. That is close to 1 KB, so it is made when it is needed: a profile of 1,500
+// proxies at rest kept 1.3 MB of them.
+func lazyContext(ctx context.Context, tag string) context.Context {
+	if tag == "" {
+		return ctx
+	}
+	return adapter.WithContext(ctx, &adapter.InboundContext{Outbound: tag})
 }
 
 // NewLazyEndpoint is the stand-in of a lazy endpoint, created by the endpoint registry.
@@ -205,9 +215,9 @@ func (l *Lazy) StatusError() error {
 func (l *Lazy) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	l.access.Lock()
 	if stage == adapter.StartStateInitialize {
-		l.parent = scope.Context()
+		l.parent = scope
 		if l.pending {
-			l.scope = adapter.NewScope(l.parent, l.logger)
+			l.scope = adapter.NewScope(scope.Context(), l.logger)
 		}
 	}
 	inner, innerScope, pending := l.inner, l.scope, l.pending
@@ -452,7 +462,7 @@ func (l *Lazy) loadLocked() (adapter.Outbound, error) {
 		return nil, failure
 	}
 	name := l.kind + "/" + l.typ + "[" + l.tag + "]"
-	scope := adapter.NewScope(parent, l.logger)
+	scope := adapter.NewScope(parent.Context(), l.logger)
 	created, err := l.create(l.options)
 	if err == nil {
 		if lifecycle, isLifecycle := adapter.AsLifecycle(created); isLifecycle {

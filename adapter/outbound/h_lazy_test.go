@@ -238,3 +238,10 @@ func TestH_LazyClose(t *testing.T) {
 	require.Error(t, err)
 	require.EqualValues(t, 1, world.created.Load())
 }
+
+// The real outbound finds its tag in its context, as one that is not lazy does; the stand-in keeps none.
+func TestH_LazyContextNamesTheOutbound(t *testing.T) {
+	require.Nil(t, adapter.ContextFrom(context.Background()))
+	require.Equal(t, "proxy", adapter.ContextFrom(lazyContext(context.Background(), "proxy")).Outbound)
+	require.Nil(t, adapter.ContextFrom(lazyContext(context.Background(), "")))
+}

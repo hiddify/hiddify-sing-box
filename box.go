@@ -395,14 +395,14 @@ func New(options Options) (*Box, error) {
 			tag = F.ToString(i)
 		}
 		outboundCtx := ctx
-		if tag != "" {
+		createType, createOptions := lazyOutbound(ctx, outboundOptions) //H: a lazy outbound is created as its stand-in
+		if tag != "" && createType != C.TypeHLazy {                     //H: a stand-in adds it when it creates the real one
 			// TODO: remove this
 			outboundCtx = adapter.WithContext(outboundCtx, &adapter.InboundContext{
 				Outbound: tag,
 			})
 		}
 		outboundLogger := logFactory.NewLogger(F.ToString("outbound/", outboundOptions.Type, "[", tag, "]"))
-		createType, createOptions := lazyOutbound(ctx, outboundOptions) //H: a lazy outbound is created as its stand-in
 		err = outboundManager.Create(
 			outboundCtx,
 			router,

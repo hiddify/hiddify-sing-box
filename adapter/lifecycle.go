@@ -60,27 +60,30 @@ type LifecycleService interface {
 }
 
 type Scope struct {
-	ctx      context.Context
+	parent   context.Context //H
+	ctx      context.Context //H: nil until it is asked for
 	cancel   context.CancelFunc
 	logger   log.ContextLogger
 	access   sync.Mutex
 	cleanups []func() error
 	children map[Lifecycle]*Scope
+	closed   bool           //H
 	starts   sync.WaitGroup //H: start stages running in this scope; Close waits for them
 }
 
 func NewScope(ctx context.Context, logger log.ContextLogger) *Scope {
-	ctx, cancel := context.WithCancel(ctx)
+	//H: the context and the map are made when they are needed: most scopes, above all those of the
+	//H: lazy outbounds of a large profile, use neither
 	return &Scope{
-		ctx:      ctx,
-		cancel:   cancel,
-		logger:   logger,
-		children: make(map[Lifecycle]*Scope),
+		parent: ctx, //H
+		logger: logger,
 	}
 }
 
 func (s *Scope) Context() context.Context {
-	return s.ctx
+	s.access.Lock()          //H
+	defer s.access.Unlock()  //H
+	return s.contextLocked() //H
 }
 
 func (s *Scope) Add(cleanup func() error) {
@@ -91,14 +94,17 @@ func (s *Scope) Add(cleanup func() error) {
 
 func (s *Scope) Start(name string, component Lifecycle, stage StartStage) error {
 	s.access.Lock()
-	err := s.ctx.Err()
+	err := s.errLocked() //H
 	if err != nil {
 		s.access.Unlock()
 		return err
 	}
 	child, loaded := s.children[component]
 	if !loaded {
-		child = NewScope(s.ctx, s.logger)
+		if s.children == nil { //H
+			s.children = make(map[Lifecycle]*Scope) //H
+		} //H
+		child = NewScope(s.contextLocked(), s.logger) //H
 		s.children[component] = child
 		s.cleanups = append(s.cleanups, func() error {
 			done := LogElapsed(s.logger, "close ", name)
@@ -129,7 +135,10 @@ func (s *Scope) Start(name string, component Lifecycle, stage StartStage) error 
 
 func (s *Scope) Close() error {
 	s.access.Lock()
-	s.cancel()
+	s.closed = true      //H
+	if s.cancel != nil { //H
+		s.cancel()
+	} //H
 	s.access.Unlock() //H: a component started late (hot reload, WARP's inner endpoint) may be in
 	s.starts.Wait()   //H: a start stage now: close it once that stage returns, not under it
 	s.access.Lock()   //H
