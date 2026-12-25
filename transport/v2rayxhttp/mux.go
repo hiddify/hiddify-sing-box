@@ -166,7 +166,7 @@ func (m *XmuxManager) hIdle() {
 	}
 	m.mtx.Lock()
 	defer m.mtx.Unlock()
-	if m.trimTimer == nil {
+	if m.trimTimer == nil && len(m.xmuxClients) > 0 { // none: closed
 		m.trimTimer = time.AfterFunc(m.idle, m.hTrim)
 	}
 }
