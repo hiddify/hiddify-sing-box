@@ -351,10 +351,12 @@ replace github.com/metacubex/utls => github.com/hiddify/utls v0.0.0-202612240817
 
 replace github.com/sagernet/sing => ./replace/sing
 
-replace github.com/Psiphon-Labs/psiphon-tunnel-core => github.com/hiddify/psiphon-tunnel-core v0.0.0-20261224103623-aa969f728c1c
+replace github.com/Psiphon-Labs/psiphon-tunnel-core => github.com/hiddify/psiphon-tunnel-core v0.0.0-20261225021640-08f5dc1a8c67
 
 replace github.com/sagernet/sing-openvpn => ./replace/sing-openvpn
 
 replace github.com/sagernet/sing-sstp => ./replace/sing-sstp
 
 tool github.com/sagernet/sing-ffi/cmd/sing-ffi
+
+replace github.com/xtls/xray-core => github.com/hiddify/xray-core v0.0.0-20261225112841-03dfb66a3b4f

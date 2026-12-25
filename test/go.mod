@@ -18,7 +18,9 @@ replace github.com/sagernet/quic-go => ../replace/quic-go
 
 replace github.com/Psiphon-Labs/psiphon-tls => ../replace/psiphon-tls
 
-replace github.com/Psiphon-Labs/psiphon-tunnel-core => github.com/hiddify/psiphon-tunnel-core v0.0.0-20261224103623-aa969f728c1c
+replace github.com/Psiphon-Labs/psiphon-tunnel-core => github.com/hiddify/psiphon-tunnel-core v0.0.0-20261225021640-08f5dc1a8c67
+
+replace github.com/xtls/xray-core => github.com/hiddify/xray-core v0.0.0-20261225112841-03dfb66a3b4f
 
 replace github.com/net2share/vaydns => github.com/hiddify/vaydns v0.3.1-0.20261224075852-8126d24f98bd
 
