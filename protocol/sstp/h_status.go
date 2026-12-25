@@ -1,6 +1,7 @@
 package sstp
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
@@ -9,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/monitoring"
+	C "github.com/sagernet/sing-box/constant"
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
@@ -19,17 +22,38 @@ import (
 // place of the certificate authority. The same words as the OpenVPN client's
 // ("peer-fingerprint AB:CD:..."), which the app reads.
 //
-// An on-demand client stays ready: it is not connected while idle.
+// An on-demand client stays ready: it is not connected while idle. Any other one is connecting until
+// its tunnel is up, as the OpenVPN client: while it said ready, monitoring tested it at once, that
+// failed, and a working tunnel was shown as failed, and not used by the groups, up to the next test.
 
 var _ adapter.StatusErrorer = (*ClientEndpoint)(nil)
 
-// Status is failed while the client cannot connect for a reason the user can change, ready
-// otherwise (as before, a client that is connecting carries traffic once it is up).
+// Status is failed while the client cannot connect for a reason the user can change; else connecting,
+// then ready (reconnecting after a loss); always ready for an on-demand one.
 func (c *ClientEndpoint) Status() adapter.Status {
 	if c.StatusError() != nil {
 		return adapter.StatusFailed
 	}
-	return adapter.StatusReady
+	if c.onDemand {
+		return adapter.StatusReady
+	}
+	return c.tracker.Status(c.client.Ready())
+}
+
+// tunnelReady asks monitoring for a new test once the tunnel being configured is up: the ones made
+// while it was connecting failed. The client is ready only after the configuration it is called from.
+func (c *ClientEndpoint) tunnelReady() {
+	monitor := monitoring.Get(c.ctx)
+	if c.onDemand || monitor == nil || c.client.Ready() {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(c.ctx, C.TCPTimeout)
+		defer cancel()
+		if c.client.WaitReady(ctx) == nil {
+			monitor.TestNow(c.Tag())
+		}
+	}()
 }
 
 // StatusError is the error that stops the client until the user acts; nil while there is none.

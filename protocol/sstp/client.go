@@ -41,6 +41,7 @@ type ClientEndpoint struct {
 	onDemand      bool
 	deviceStarted bool
 	configuration common.TypedValue[tunnelConfiguration]
+	tracker       adapter.StatusTracker //H
 }
 
 type tunnelConfiguration struct {
@@ -181,6 +182,7 @@ func (c *ClientEndpoint) configureTunnel(configuration sstp.TunnelConfiguration)
 		searchDomains:  searchDomains,
 		routes:         *routeSet,
 	})
+	c.tunnelReady() //H
 	return nil
 }
 
