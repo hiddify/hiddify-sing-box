@@ -453,9 +453,9 @@ func (m *OutboundMonitoring) SignalChange(outboundTag string) error {
 	}
 	m.signalChange(outboundTag, make(map[string]bool))
 	m.flushSelectionEvents(outboundTag)
-	m.testParents(outboundTag, true)
-	m.testSelected(outboundTag) // H: the new selection itself, now
-	m.keepTopEvaluate()         // H: a selected lazy outbound comes out of rest
+	m.testDependents(outboundTag) //H
+	m.testSelected(outboundTag)   // H: the new selection itself, now
+	m.keepTopEvaluate()           // H: a selected lazy outbound comes out of rest
 	return nil
 }
 
@@ -501,8 +501,8 @@ func (m *OutboundMonitoring) signalChange(outboundTag string, visited map[string
 	}
 }
 func (m *OutboundMonitoring) TestNow(outboundTag string) error {
-	m.keepTopAsked() //H
-	m.testParents(outboundTag, true)
+	m.keepTopAsked()                                            //H
+	m.testDependents(outboundTag)                               //H
 	return m.testNow(outboundTag, true, "asked for by the app") //H
 }
 func (m *OutboundMonitoring) testNow(outboundTag string, priority bool, reason string) error { //H: reason
@@ -532,19 +532,6 @@ func (m *OutboundMonitoring) testNow(outboundTag string, priority bool, reason s
 		}
 	}
 	return nil
-}
-
-func (m *OutboundMonitoring) testParents(outboundTag string, first bool) {
-	state := m.getState(outboundTag)
-	if state == nil {
-		return
-	}
-	if _, ok := m.reg().groups[outboundTag]; !ok && !first {
-		m.testNow(outboundTag, true, "goes through what changed") //H
-	}
-	for _, dep := range state.dependenciesInverse {
-		m.testParents(dep, false)
-	}
 }
 
 // InvalidateTest marks the cached test result as invalid so it will be retested.
@@ -946,12 +933,8 @@ func (m *OutboundMonitoring) enqueueTask(task *testTask) bool {
 			return false
 		}
 		state.priorityQueued = true
-	} else {
-		if state.enqueuedCycle == task.cycleID {
-			return false
-		}
-		state.enqueuedCycle = task.cycleID
-		state.queued = true
+	} else if state.enqueuedCycle == task.cycleID { //H
+		return false
 	}
 	if task.priority {
 		// H: asked for, so run now, beside the cycle's tests, not behind them: the workers may all
@@ -960,9 +943,14 @@ func (m *OutboundMonitoring) enqueueTask(task *testTask) bool {
 		return true
 	}
 	select {
-	case m.normalQueue <- task:
+	case m.normalQueue <- task: // the worker that takes it waits for state.mu
+		state.enqueuedCycle = task.cycleID //H: only what is queued is marked: marked while the queue was full, it was in no later cycle
+		state.queued = true                //H
 		return true
 	default:
+		if task.waits > 0 { //H: a retry, still marked by its first turn
+			state.queued, state.enqueuedCycle = false, 0 //H
+		} //H
 		return false
 	}
 }
@@ -1106,24 +1094,11 @@ func (m *OutboundMonitoring) publishGroupEvent(groupTag string, since time.Time,
 	if !ok || grp.observer == nil {
 		return
 	}
-	tags := make([]string, 0, len(grp.outbounds))
-	for tag := range grp.outbounds {
-		state := m.reg().outbounds[tag]
-		if state == nil {
-			continue
-		}
-		state.mu.Lock()
-		if !state.history.Time.Before(since) {
-			tags = append(tags, tag)
-		}
-		state.mu.Unlock()
-	}
 	grp.observer.Publish(GroupEvent{
 		GroupTag: groupTag,
 		From:     since,
 		To:       time.Now(),
 		Priority: priority,
-		tags:     tags,
 	})
 }
 
@@ -1198,6 +1173,7 @@ func (m *OutboundMonitoring) retestDependents(tag string, visited map[string]boo
 		return
 	}
 	visited[tag] = true
+	inUse := m.selections() //H
 	for _, dependent := range state.dependenciesInverse {
 		if _, isGroup := m.reg().groups[dependent]; isGroup {
 			if m.groupUses(dependent, tag) { //H: what goes through the group was measured through tag only if it uses tag
@@ -1213,7 +1189,7 @@ func (m *OutboundMonitoring) retestDependents(tag string, visited map[string]boo
 		tested := !dependentState.from_cache && dependentState.history.Delay != 0
 		dependentState.mu.Unlock()
 		if tested {
-			m.testNow(dependent, true, "measured through "+tag+", which works again") //H
+			m.testDependent(dependent, inUse, "measured through "+tag+", which works again") //H
 		}
 	}
 }
@@ -1326,7 +1302,6 @@ type GroupEvent struct {
 	To       time.Time
 	// Priority is set for selection changes so OutboundsInfo can bypass its debounce.
 	Priority bool
-	tags     []string
 }
 
 type groupState struct {

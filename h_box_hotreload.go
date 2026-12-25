@@ -386,7 +386,8 @@ func outboundDependencies(content []byte) []string {
 		}
 	}
 	walk(value)
-	return append(dependencies, stringList(content, "outbounds")...)
+	fields, _ := value.(map[string]any)
+	return append(dependencies, stringsOf(fields["outbounds"])...)
 }
 
 // stringList returns a top-level string list field (a group's members).
@@ -395,7 +396,12 @@ func stringList(content []byte, key string) []string {
 	if json.Unmarshal(content, &fields) != nil {
 		return nil
 	}
-	values, _ := fields[key].([]any)
+	return stringsOf(fields[key])
+}
+
+// stringsOf returns the strings of a decoded JSON list.
+func stringsOf(field any) []string {
+	values, _ := field.([]any)
 	var list []string
 	for _, value := range values {
 		if tag, ok := value.(string); ok {
