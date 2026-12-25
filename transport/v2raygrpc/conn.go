@@ -110,7 +110,18 @@ type GRPCClientConn struct {
 	*GRPCConn
 	client    grpc.ClientStream
 	drainOnce sync.Once
+	hWatch    *hWatch //H: see h_silence.go
 }
+
+func (c *GRPCClientConn) Write(b []byte) (int, error) { //H
+	c.hWatch.asked()           //H
+	return c.GRPCConn.Write(b) //H
+} //H
+
+func (c *GRPCClientConn) Close() error { //H
+	c.hWatch.closed()         //H
+	return c.GRPCConn.Close() //H
+} //H
 
 func (c *GRPCClientConn) CloseWrite() error {
 	return c.client.CloseSend()

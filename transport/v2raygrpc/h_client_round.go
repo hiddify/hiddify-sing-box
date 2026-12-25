@@ -2,8 +2,8 @@ package v2raygrpc
 
 import (
 	"context"
-
-	"google.golang.org/grpc"
+	"maps"
+	"slices"
 )
 
 // clientRound is the life of the client's connection until the next Close.
@@ -34,16 +34,21 @@ func (c *Client) currentRound() *clientRound {
 	return c.round
 }
 
-// endRound cancels the current round and takes the connection away. It does not wait for a dial
+// endRound cancels the current round and takes the connections away. It does not wait for a dial
 // under way, which holds connAccess for as long as it dials: Close runs on every network change and
 // must not hang on a server that does not answer. The dial finds its round cancelled when it comes
 // to store its connection, and drops it.
-func (c *Client) endRound() *grpc.ClientConn {
+func (c *Client) endRound() []*hConn {
 	c.roundAccess.Lock()
 	defer c.roundAccess.Unlock()
 	if c.round != nil {
 		c.round.cancel()
 		c.round = nil
 	}
-	return c.conn.Swap(nil)
+	conns := slices.Collect(maps.Keys(c.hRetired))
+	c.hRetired = nil
+	if conn := c.conn.Swap(nil); conn != nil {
+		conns = append(conns, conn)
+	}
+	return conns
 }
