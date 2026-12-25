@@ -71,6 +71,7 @@ type keepTopState struct {
 	batch   []string             // the ones of loaded the stage tests
 	window  int                  // how many the stage may test: batch, and more while none answers (h_silent.go)
 	batchAt map[string]time.Time // when each of batch came into it
+	closed  bool                 // the monitoring is: no timer any more
 	timer   *time.Timer          // the deadline of a test of the batch, the end of the hold, or recheckAt
 	// After the pick, while fewer are kept than may be and others rest (h_keep_top_refill.go):
 	fill      bool      // the pick under way only fills the free places
@@ -504,10 +505,25 @@ func (m *OutboundMonitoring) keepTopStageOverLocked(now time.Time) bool {
 	return false
 }
 
+// keepTopClose stops the timer for good. The next look can be an hour away, and until then the timer
+// kept the whole closed box in memory: 6 to 8 MB for each reconnect.
+func (m *OutboundMonitoring) keepTopClose() {
+	k := &m.keepTop
+	k.access.Lock()
+	defer k.access.Unlock()
+	k.closed = true
+	if k.timer != nil {
+		k.timer.Stop()
+	}
+}
+
 // keepTopArmLocked sets the timer for what a stage waits for: the first deadline of the tests of
 // its batch, else the end of its hold.
 func (m *OutboundMonitoring) keepTopArmLocked() {
 	k := &m.keepTop
+	if k.closed {
+		return
+	}
 	resting := m.keepTopResting() // keepTopWoken goes on, not a timer
 	var at time.Time
 	if k.on && k.picking {

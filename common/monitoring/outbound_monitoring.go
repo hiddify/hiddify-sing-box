@@ -605,6 +605,7 @@ func (m *OutboundMonitoring) Close() error {
 			m.networkRetest = nil
 		}
 		m.access.Unlock()
+		m.keepTopClose() //H
 
 		// close(m.priorityQueue)
 		// close(m.normalQueue)
