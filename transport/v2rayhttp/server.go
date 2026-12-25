@@ -13,6 +13,7 @@ import (
 	"github.com/sagernet/sing-box/common/badhttp"
 	"github.com/sagernet/sing-box/common/tls"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/hiddify/h2window" //H
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common"
@@ -54,6 +55,7 @@ func NewServer(ctx context.Context, logger logger.ContextLogger, options option.
 		server.path = "/" + server.path
 	}
 	server.httpServer = &http.Server{
+		HTTP2:             h2window.ServerConfig(nil), //H
 		Handler:           server,
 		IdleTimeout:       time.Duration(options.IdleTimeout),
 		ReadHeaderTimeout: C.TCPTimeout,

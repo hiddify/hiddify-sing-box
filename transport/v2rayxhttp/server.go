@@ -20,6 +20,7 @@ import (
 	"github.com/sagernet/sing-box/common/tls"
 	"github.com/sagernet/sing-box/common/xray/signal/done"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/hiddify/h2window" //H
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	qtls "github.com/sagernet/sing-quic"
@@ -69,7 +70,7 @@ func NewServer(ctx context.Context, logger logger.ContextLogger, options option.
 			ReadHeaderTimeout: time.Second * 4,
 			MaxHeaderBytes:    8192,
 			Protocols:         protocols,
-			HTTP2:             options.H2Params.Build(), //H
+			HTTP2:             h2window.ServerConfig(options.H2Params.Build()), //H
 			BaseContext: func(net.Listener) context.Context {
 				return ctx
 			},

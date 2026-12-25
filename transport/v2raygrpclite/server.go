@@ -13,6 +13,7 @@ import (
 	"github.com/sagernet/sing-box/common/badhttp"
 	"github.com/sagernet/sing-box/common/grpcname" //H
 	"github.com/sagernet/sing-box/common/tls"
+	"github.com/sagernet/sing-box/hiddify/h2window" //H
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/transport/v2rayhttp"
@@ -42,6 +43,7 @@ func NewServer(ctx context.Context, logger logger.ContextLogger, options option.
 		path:      grpcname.UnescapedPath(options.ServiceName), //H: Xray's custom paths; compared with the decoded request path
 	}
 	server.httpServer = &http.Server{
+		HTTP2:       h2window.ServerConfig(nil), //H
 		Handler:     server,
 		IdleTimeout: time.Duration(options.IdleTimeout),
 		BaseContext: func(net.Listener) context.Context {
