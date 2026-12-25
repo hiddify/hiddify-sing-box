@@ -7,6 +7,9 @@ func (m *OutboundMonitoring) HRelease() {
 	m.reloadAccess.Lock()
 	m.registry.Store(newMonitoringRegistry())
 	m.reloadAccess.Unlock()
+	m.serverIPs.access.Lock()
+	m.serverIPs.byIP = nil
+	m.serverIPs.access.Unlock()
 	k := &m.keepTop
 	k.access.Lock()
 	defer k.access.Unlock()

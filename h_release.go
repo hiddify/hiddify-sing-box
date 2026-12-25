@@ -2,7 +2,9 @@ package box
 
 import (
 	"github.com/sagernet/sing-box/common/monitoring"
+	"github.com/sagernet/sing-box/common/urltest"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/service"
 )
 
 // hRelease lets a closed box go of its proxies and its options. The box itself can stay in memory for
@@ -23,6 +25,9 @@ func (s *Box) hRelease() {
 	s.dnsTransport.HRelease()
 	if monitor := monitoring.Get(s.ctx); monitor != nil {
 		monitor.HRelease()
+	}
+	if history := service.PtrFromContext[urltest.HistoryStorage](s.ctx); history != nil {
+		history.HRelease()
 	}
 	s.runningOptions = option.Options{}
 }

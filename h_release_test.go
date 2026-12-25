@@ -11,6 +11,7 @@ import (
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/monitoring"
+	"github.com/sagernet/sing-box/common/urltest"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/protocol/socks"
 	M "github.com/sagernet/sing/common/metadata"
@@ -75,6 +76,7 @@ func TestH_ClosedBoxLetsGoOfItsProxies(t *testing.T) {
 
 	monitor := monitoring.Get(ctx)
 	require.Nil(t, monitor.OutboundHistory("p1"))
+	require.Nil(t, service.PtrFromContext[urltest.HistoryStorage](ctx).LoadURLTestHistory("p1"))
 	monitor.TestCarrying("p1")
 	monitor.ObserveDial("p1", "example.com:443", net.ErrClosed)
 	monitor.ObserveIPv6("p1", true)
