@@ -117,3 +117,17 @@ func (t *adaptiveTimer) hSetPressure(state pressureState) {
 		h2window.SetMemoryPressure(h2window.PressureNone)
 	}
 }
+
+// idleReleaseInterval is for memory that is not known to have anything to give back.
+const idleReleaseInterval = 15 * time.Second
+
+// hReleaseInterval is the least time between two releases of idle memory. After connections closed
+// there is something to free. Otherwise a release only follows a collection of the runtime, and with
+// what an iPhone counts besides Go the memory is never low enough to stop that: every second
+// collection was a forced one, on an idle VPN too.
+func hReleaseInterval(shrank bool) time.Duration {
+	if shrank {
+		return defaultReleaseInterval
+	}
+	return idleReleaseInterval
+}

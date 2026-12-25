@@ -314,7 +314,7 @@ func (t *adaptiveTimer) releaseIdleMemory(sample memorySample, connections int) 
 	t.lastGoroutines = goroutines
 	t.lastConnections = connections
 	t.lastGCCycles = gcCycles
-	if t.belowResume(sample) || now.Sub(t.lastRelease) < defaultReleaseInterval || (!shrank && !idleGC) {
+	if t.belowResume(sample) || now.Sub(t.lastRelease) < hReleaseInterval(shrank) || (!shrank && !idleGC) { //H
 		t.access.Unlock()
 		return
 	}
