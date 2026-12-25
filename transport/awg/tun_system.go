@@ -48,8 +48,9 @@ func newSystemTun(ctx context.Context, address []netip.Prefix, allowedIps []neti
 
 	singtun, err := tun.New(tun.Options{
 		Name: name,
-		GSO:  true,
-		MTU:  uint32(mtu),
+		// H: no GSO: Read and Write pass one plain packet, and with it the device wants a virtio header
+		// before each; every write failed with "invalid argument"
+		MTU: uint32(mtu),
 		Inet4Address: common.Filter(address, func(it netip.Prefix) bool {
 			return it.Addr().Is4()
 		}),
