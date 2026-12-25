@@ -196,6 +196,7 @@ func parseConfig(ctx context.Context, configContent string) (option.Options, err
 	if err != nil {
 		return option.Options{}, E.Cause(err, "decode config")
 	}
+	options.RawMessage = nil //H: only the command line merges it; it would stay as long as the service
 	return options, nil
 }
 
