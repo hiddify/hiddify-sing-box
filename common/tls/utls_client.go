@@ -381,7 +381,7 @@ func init() {
 }
 
 func uTLSClientHelloID(name string) (utls.ClientHelloID, error) {
-	switch name {
+	switch strings.ToLower(name) { //H: in any case, as Xray
 	case "chrome_psk", "chrome_psk_shuffle", "chrome_padding_psk_shuffle", "chrome_pq", "chrome_pq_psk":
 		fallthrough
 	case "chrome", "":
