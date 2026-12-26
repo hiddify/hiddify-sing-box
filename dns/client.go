@@ -48,6 +48,7 @@ type Client struct {
 	initDNSCacheFunc  func() adapter.DNSCacheStore
 	networkManager    adapter.NetworkManager
 	dialObserver      adapter.DialObserver //H: see h_lookup_observer.go
+	bounded           boundedAnswers       //H: see h_answer_lifetime.go
 	logger            logger.ContextLogger
 	cache             *freelru.Cache[dnsCacheKey, *dns.Msg]
 	cacheLock         compatible.Map[dnsExchangeKey, chan struct{}]
@@ -354,7 +355,7 @@ func (c *Client) beginExchange(ctx context.Context, transport adapter.DNSTranspo
 		return nil, nil, exchangeDone, E.New("DNS query loopback in transport[", contextTransport, "]")
 	}
 	operation.ctx = adapter.ContextWithDNSTransportTag(interrupt.ContextWithIsExternalConnection(ctx, false), transport.Tag())
-	operation.ctx = contextWithAnswerLifetime(operation.ctx) //H
+	operation.ctx = c.contextWithAnswerLifetime(operation.ctx) //H
 	if !disableCache && responseChecker != nil && c.rdrc != nil {
 		rejected := c.rdrc.LoadRDRC(transport.Tag(), question.Name, question.Qtype)
 		if rejected {

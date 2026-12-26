@@ -76,7 +76,8 @@ In `sequential` mode:
 - The servers in `last_resort` are asked only after all the others, however often they answered, and
   have no score. It is for a server that may answer wrong, such as the resolver of a network that
   forges answers: better than no answer, never better than the others. What it answers is kept for
-  `last_resort_ttl`, whatever its TTL and also with `disable_expire`, so a wrong answer goes by itself.
+  `last_resort_ttl`, whatever its TTL and also with `disable_expire`, so a wrong answer goes by itself, and it is
+  forgotten when the network changes.
   The persistent DNS cache (`store_dns`) does not keep it at all under `disable_expire`.
 
 In `stable` and `fastest` mode:

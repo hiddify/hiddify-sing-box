@@ -17,12 +17,16 @@ type lifetimeTransport struct {
 	adapter.DNSTransport
 	lifetime time.Duration
 	queries  int
+	during   func()
 }
 
 func (t *lifetimeTransport) Tag() string { return "lifetime" }
 
 func (t *lifetimeTransport) Exchange(ctx context.Context, message *mDNS.Msg) (*mDNS.Msg, error) {
 	t.queries++
+	if t.during != nil {
+		t.during()
+	}
 	if t.lifetime > 0 {
 		KeepAnswerFor(ctx, t.lifetime)
 	}
@@ -57,3 +61,36 @@ func TestH_KeepAnswerFor(t *testing.T) {
 		})
 	}
 }
+
+// A bounded answer holds on the network it came from: the one a hotel's login page gave is not used on
+// the next network, nor kept when the network changed while it was asked for. Others stay.
+func TestH_KeepAnswerForNetworkChange(t *testing.T) {
+	for _, bounded := range []bool{false, true} {
+		client := NewClient(ClientOptions{Context: t.Context(), DisableExpire: true})
+		client.Start()
+		router := &Router{client: client, transport: noTransports{}}
+		transport := &lifetimeTransport{}
+		want := 1
+		if bounded {
+			transport.lifetime = 5 * time.Minute
+			want = 3
+		}
+		ask := func() {
+			_, err := client.Exchange(t.Context(), transport, dedupQuestion(1), adapter.DNSQueryOptions{}, nil)
+			require.NoError(t, err)
+		}
+		ask()
+		router.ResetNetwork()
+		transport.during = router.ResetNetwork
+		ask()
+		transport.during = nil
+		ask()
+		require.Equal(t, want, transport.queries, "bounded=%v", bounded)
+		ask()
+		require.Equal(t, want, transport.queries, "kept on this network")
+	}
+}
+
+type noTransports struct{ adapter.DNSTransportManager }
+
+func (noTransports) Transports() []adapter.DNSTransport { return nil }
