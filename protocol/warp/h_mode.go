@@ -591,11 +591,25 @@ func (w *WARPEndpoint) chooseMode(session *warpSession) string {
 // that lets none through, it would register, scan and connect without end.
 func (w *WARPEndpoint) waitRaceAgain(done <-chan struct{}) bool {
 	wait := raceAgainAfter << min(w.fruitless.Add(1)-1, 10)
+	select { // a network change before the wait is not one during it
+	case <-w.raceWake:
+	default:
+	}
 	select {
 	case <-done:
 		return false
 	case <-time.After(min(wait, raceAgainMost)):
 		return true
+	case <-w.raceWake: // another network: what failed on the last one says nothing about it
+		return true
+	}
+}
+
+// wakeRace ends a waitRaceAgain that runs.
+func (w *WARPEndpoint) wakeRace() {
+	select {
+	case w.raceWake <- struct{}{}:
+	default:
 	}
 }
 

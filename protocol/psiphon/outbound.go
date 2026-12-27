@@ -73,6 +73,7 @@ type Outbound struct {
 	establishTimeout time.Duration
 	options          option.PsiphonOutboundOptions // H: for the first hop by detour, see PreStart
 	lastWayPending   bool                          // H: the next attempt is the first of a search: it tries the last way (see h_last_way.go)
+	connectWith      func() error                  // H: tests: instead of connectOnce
 	modded           bool                          // H: its servers or their key are not Psiphon's own: shown as ModPsiphon (see h_mod.go)
 }
 
@@ -410,9 +411,9 @@ const (
 // run keeps a controller running: it starts one, waits until it stops, and starts another. Before,
 // a controller that gave up left the outbound dead until the box restarted.
 func (h *Outbound) run() {
-	backoff := restartMin
-	searchStart := time.Now() //H: see h_search.go
-	h.lastWayPending = true   //H
+	backoff, backoffMax := restartMin, restartMax //H
+	searchStart := time.Now()                     //H: see h_search.go
+	h.lastWayPending = true                       //H
 	for {
 		// H: no network (no Wi-Fi, no mobile data, or paused): wait for one instead of trying,
 		// and the wait does not count toward the search
@@ -422,14 +423,24 @@ func (h *Outbound) run() {
 		}
 		searchStart = searchStart.Add(waited)
 		h.limitSearch(searchStart) //H
-		err := h.connectOnce()
+		connect := h.connectOnce   //H
+		if h.connectWith != nil {  //H
+			connect = h.connectWith //H
+		} //H
+		err := connect() //H
 		if err == nil {
-			backoff = restartMin // it connected: a later stop starts over quickly
-			h.searchFound()      //H
-			h.psiphon.Wait()
-			err = E.New("the controller stopped")
-			searchStart = time.Now() //H: the tunnel was lost: a new search
-			h.lastWayPending = true  //H
+			backoff = restartMin        // it connected: a later stop starts over quickly
+			h.searchFound()             //H
+			err = h.waitTunnelEnd()     //H: see h_lost_tunnel.go
+			searchStart = time.Now()    //H: the tunnel was lost: a new search
+			backoffMax = lostRestartMax //H
+			if err == errTunnelLost {   //H: search at once, without the last way: the core just tried it
+				h.logger.Warn("psiphon: no tunnel for ", lostTunnelWait, " after it was lost, searching again") //H
+				h.psiphon.stop()                                                                                //H
+				h.psiphon.Wait()                                                                                //H: the next controller uses its config and data store
+				continue                                                                                        //H
+			} //H
+			h.lastWayPending = true //H
 		}
 		h.psiphon.stop()
 		if h.ctx.Err() != nil {
@@ -448,7 +459,7 @@ func (h *Outbound) run() {
 			searchStart, backoff = time.Now(), restartMin //H
 			continue                                      //H
 		}
-		backoff = min(backoff*2, restartMax)
+		backoff = min(backoff*2, backoffMax) //H
 	}
 }
 

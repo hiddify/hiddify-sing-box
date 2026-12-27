@@ -95,7 +95,7 @@ server it knows is blocked and it cannot fetch a new list.
   first on mobile data.
 - **Last way first** (first hop only): the outbound remembers the way through of the tunnel that
   came up last: its protocol, the CDN edge it fronted through when the protocol is a fronted one,
-  and the network. The first attempt of a search (at the start, and after a lost tunnel) starts
+  and the network. The first attempt of a search (at the start, and after the tunnel core stopped) starts
   the tunnel core at once with it: that protocol first, a dial override for that edge, the
   network's name, for at most 30 seconds, while the scanner names the network and scans the
   edges in the background. When the tunnel comes up, the outbound is ready, and the scan's scores
@@ -139,7 +139,10 @@ server it knows is blocked and it cannot fetch a new list.
 - When the network changes, the outbound tells the tunnel core to reconnect.
 - When the tunnel core stops (it gives up after `establish_tunnel_timeout`, or fails), it is
   started again after 5 seconds, then twice as long each time, up to every 5 minutes; a
-  connection resets the wait.
+  connection resets the wait. Once it was connected, the longest wait is 30 seconds.
+- **Lost tunnel:** the tunnel core first tries to replace it by itself. As the first hop, when it has not
+  within 30 seconds (time without a network does not count), it is stopped and a new search starts at
+  once with a new scan. Behind another proxy the tunnel core goes on by itself.
 - Several Psiphon outbounds can run at once, for example one per `egress_region`. Each keeps its
   downloads in `data_directory/<tag>`; what an earlier version kept in `data_directory` itself is
   moved there. The tunnel core reports its state without saying which outbound it is about, so

@@ -70,6 +70,7 @@ type Psiphon struct {
 	access          sync.Mutex
 	runDone         chan struct{}     // closed when the controller started last stops
 	onInfo          func(NoticeEvent) // H: the scanner's, for the edge the tunnel core connected over
+	lost            chan struct{}     // H: signaled when the tunnel is lost (see h_lost_tunnel.go)
 
 	serverEntriesFile string      //H: server_entries_file, imported at each start (see h_server_entries.go)
 	trail             noticeTrail //H: the warnings and errors of the attempt (see h_report.go)
@@ -193,6 +194,12 @@ func (p *Psiphon) setConnected(ok bool) {
 			m.TestNow(p.tag)
 		}
 	}
+	if !ok && was { //H
+		select { //H
+		case p.lost <- struct{}{}: //H
+		default: //H
+		} //H
+	} //H
 }
 
 func noticeCount(data map[string]interface{}) (float64, bool) {
@@ -298,6 +305,7 @@ func NewPsiphon(ctx context.Context, l logger.ContextLogger, config *psiphon.Con
 		config: config,
 		ctx:    ctx,
 		tag:    tag,
+		lost:   make(chan struct{}, 1), //H
 	}
 	return &p, nil
 }
@@ -403,8 +411,9 @@ func (p *Psiphon) Start() error {
 		// Run blocks until the controller stops: closed, or it gave up (an establish timeout
 		// stops it too, so its notice, which another instance may have sent, is not needed)
 		controller.Run(ctx)
-		p.controller.CompareAndSwap(controller, nil)
-		p.connected.Store(false)
+		if p.controller.CompareAndSwap(controller, nil) { //H: else stop took it back already, and the next one may be connected
+			p.connected.Store(false)
+		} //H
 		close(runDone)
 	}()
 	p.logger.Debug("Waiting for success or failure of tunnel connection...")

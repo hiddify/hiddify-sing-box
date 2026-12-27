@@ -81,6 +81,7 @@ type WARPEndpoint struct {
 	starting      atomic.Bool                     // H: a start is on its way to the tunnel, see Status
 	unconfirmed   atomic.Bool                     // H: no data came through the tunnel yet, see h_data_check.go
 	fruitless     atomic.Int32                    // H: how often auto mode started over in a row
+	raceWake      chan struct{}                   // H: ends waitRaceAgain, see wakeRace
 	cutUnnamed    atomic.Bool                     // H: the line was seen to cut before the network had its name
 	withoutData   withoutData                     // H: see h_data_check.go
 	roamer        atomic.Pointer[portroam.Roamer] // H: of the inner endpoint, nil when it stays on one port, see h_roam.go
@@ -137,6 +138,7 @@ func NewWARPEndpoint(ctx context.Context, router adapter.Router, logger log.Cont
 		options:  options,                                //H
 		done:     make(chan struct{}),                    //H
 		mode:     mode,                                   //H
+		raceWake: make(chan struct{}, 1),                 //H
 		profiles: newWARPProfiles(ctx, logger, uniqueId), //H: read at start, once the cache file is open
 	}
 	// Do not hold mtx across registration/scan/handshake: Final/dns may dial this

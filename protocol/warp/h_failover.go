@@ -550,6 +550,7 @@ func (w *WARPEndpoint) saveScores(failover *warpFailover) {
 func (w *WARPEndpoint) InterfaceUpdated(ctx context.Context) {
 	w.clearFailedModes()      //H: auto mode: on a new network every tunnel may connect again
 	w.fruitless.Store(0)      //H
+	w.wakeRace()              //H: a wait for the next race ends: it was for the last network
 	w.withoutData.clear()     //H
 	w.ratedNetwork.Store(nil) // the tunnel ratings wait for the new network's name
 	w.mtx.Lock()
