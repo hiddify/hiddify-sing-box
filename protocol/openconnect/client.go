@@ -207,6 +207,10 @@ func (e *Endpoint) buildClientOptions(options option.OpenConnectEndpointOptions,
 	if options.TLS.Insecure {
 		tlsConfig = &tls.Config{InsecureSkipVerify: true}
 	}
+	tlsConfig, err := pinnedTLSConfig(tlsConfig, options.TLS.PeerFingerprint) //H: in place of PeerFingerprints below
+	if err != nil {
+		return openconnect.ClientOptions{}, err
+	}
 	certificateAuthority, err := materialSource("tls.certificate_authority", options.TLS.CertificateAuthority, options.TLS.CertificateAuthorityPath)
 	if err != nil {
 		return openconnect.ClientOptions{}, err
@@ -334,7 +338,6 @@ func (e *Endpoint) buildClientOptions(options option.OpenConnectEndpointOptions,
 		TLSConfig: openconnect.ClientTLSOptions{
 			Config:               tlsConfig,
 			ServerName:           options.TLS.ServerName,
-			PeerFingerprints:     options.TLS.PeerFingerprint,
 			SystemTrustDisabled:  options.TLS.SystemTrustDisabled,
 			CertificateAuthority: certificateAuthority,
 			Certificate:          clientCertificate,

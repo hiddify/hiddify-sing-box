@@ -2,7 +2,11 @@ package openconnect
 
 import (
 	"context"
+	"crypto/sha1"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -100,7 +104,7 @@ func TestH_OpenConnectSaysWhyItDoesNotSignIn(t *testing.T) {
 			server := hServer(t, otp)
 			e := hStart(t, server, openconnect.ClientOptions{
 				Username: test.username, Password: test.password,
-				TLSConfig: openconnect.ClientTLSOptions{PeerFingerprints: []string{hPin(server)}},
+				TLSConfig: hPinned(t, hPin(server)),
 			})
 			text := hStatusError(t, e)
 			require.Contains(t, text, "authentication failed")
@@ -115,6 +119,52 @@ func hPin(server *httptest.Server) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
+func hPinned(t *testing.T, pins ...string) openconnect.ClientTLSOptions {
+	config, err := pinnedTLSConfig(nil, pins)
+	require.NoError(t, err)
+	return openconnect.ClientTLSOptions{Config: config}
+}
+
+// A server that changed its key: the error had no fingerprint, so the user was not asked again.
+func TestH_OpenConnectChangedCertificateOffersTheNewOne(t *testing.T) {
+	server := hServer(t, "")
+	text := hStatusError(t, hStart(t, server, openconnect.ClientOptions{
+		Username: "alice", Password: "wrong", TLSConfig: hPinned(t, "sha256:"+strings.Repeat("ab", 32)),
+	}))
+	require.Contains(t, text, "peer fingerprint mismatch")
+	_, offered, found := strings.Cut(text, "peer-fingerprint ")
+	require.True(t, found, text)
+	require.Equal(t, hPin(server), "sha256:"+strings.ToLower(strings.ReplaceAll(offered, ":", "")))
+}
+
+func TestH_OpenConnectPins(t *testing.T) {
+	certificate := hServer(t, "").Certificate()
+	whole, key, key256 := sha1.Sum(certificate.Raw), sha1.Sum(certificate.RawSubjectPublicKeyInfo), sha256.Sum256(certificate.RawSubjectPublicKeyInfo)
+	accepts := func(pins ...string) bool {
+		config, err := pinnedTLSConfig(&tls.Config{ServerName: "x"}, pins)
+		require.NoError(t, err)
+		require.Equal(t, "x", config.ServerName)
+		return config.VerifyConnection(tls.ConnectionState{PeerCertificates: []*x509.Certificate{certificate}}) == nil
+	}
+	base64Key := "pin-sha256:" + base64.StdEncoding.EncodeToString(key256[:])
+	for _, pin := range []string{
+		hex.EncodeToString(whole[:]), strings.ToUpper(hex.EncodeToString(whole[:])), "sha1:" + hex.EncodeToString(key[:]),
+		"sha256:" + hex.EncodeToString(key256[:]), "sha256:" + hex.EncodeToString(key256[:2]), base64Key,
+	} {
+		require.True(t, accepts(pin), pin)
+		require.True(t, accepts("sha256:"+strings.Repeat("ab", 32), pin), pin)
+	}
+	require.False(t, accepts("sha256:"+strings.Repeat("ab", 32)))
+	require.False(t, accepts("sha1:"+hex.EncodeToString(key256[:20])))
+	for _, pin := range []string{"", "sha256:", "sha256:abc", "sha256:" + strings.Repeat("a", 65), "md5:abcd", "zzzz", base64Key[:30]} {
+		_, err := pinnedTLSConfig(nil, []string{pin})
+		require.Error(t, err, pin)
+	}
+	config, err := pinnedTLSConfig(nil, nil)
+	require.NoError(t, err)
+	require.Nil(t, config)
+}
+
 // The fingerprint the error offers is the one peer_fingerprint accepts.
 func TestH_OpenConnectUntrustedCertificateCanBePinned(t *testing.T) {
 	server := hServer(t, "")
@@ -126,7 +176,7 @@ func TestH_OpenConnectUntrustedCertificateCanBePinned(t *testing.T) {
 	require.Equal(t, hPin(server), pin)
 
 	text = hStatusError(t, hStart(t, server, openconnect.ClientOptions{
-		Username: "alice", Password: "wrong", TLSConfig: openconnect.ClientTLSOptions{PeerFingerprints: []string{pin}},
+		Username: "alice", Password: "wrong", TLSConfig: hPinned(t, pin),
 	}))
 	require.Contains(t, text, "authentication failed", "past the certificate")
 }

@@ -79,13 +79,12 @@ openconnect://user:pass@host:port/path?flavor=anyconnect&group=Staff&sni=&insecu
 
 متن‌ها همان متن‌های کلاینت OpenVPN است. برای اعتماد به گواهی، `tls.peer_fingerprint` را `sha256:` و ۶۴ رقم بدون دونقطه
 بگذارید. بدون کاربر به چیزی اعتماد نمی‌شود.
+سروری که گواهی‌اش ثابت شده و کلید دیگری نشان می‌دهد هم با `peer fingerprint mismatch` و اثر انگشت تازه خطا می‌دهد.
 
 ## محدودیت‌ها
 
 - کد یک‌بارمصرفِ برنامه‌ها با `token` ‏(`totp`، `hotp`، `stoken`) کار می‌کند. کدی که سرور می‌فرستد و ورود با مرورگر پاسخی از راه
   API ‏VPN ‏(`CompleteAuthChallenge`) می‌خواهند که اپ هیدیفای هنوز از آن استفاده نمی‌کند.
-- سروری که گواهی ثابت‌شده‌اش کلید تازه گرفته با «TLS peer certificate does not match any configured fingerprint»
-  ناموفق می‌شود، بدون اثر انگشت تازه.
 - سمت سرور ندارد. L2TP پشتیبانی نمی‌شود.
 
 ## همچنین ببینید

@@ -68,14 +68,13 @@ The port is 443 when it is left out, and only the server is required. `insecure=
 | `server certificate not trusted: ...; to trust it: peer-fingerprint AB:CD:...` | the certificate is not trusted. The fingerprint is the SHA-256 of its **public key**, not of the certificate |
 
 The words are those of the OpenVPN client. To trust the certificate, set `tls.peer_fingerprint` to `sha256:` and
-the 64 digits without colons. Nothing is trusted without the user.
+the 64 digits without colons. Nothing is trusted without the user. A pinned server that shows another key fails the same
+way, with `peer fingerprint mismatch` and the new fingerprint.
 
 ## Limits
 
 - A one-time code from an app works with `token` (`totp`, `hotp`, `stoken`). A code sent by the server and a sign-in in a browser need an
   answer through the VPN API (`CompleteAuthChallenge`), which the Hiddify app does not use yet.
-- A server whose pinned certificate got a new key fails with "TLS peer certificate does not match any configured
-  fingerprint", without the new fingerprint.
 - There is no server side. L2TP is not supported.
 
 ## See also
