@@ -39,7 +39,7 @@ type Outbound struct {
 	proxy       *proxybridge.Bridge
 	startConf   *tor.StartConf
 	options     map[string]string
-	socksClient *socks.Client
+	clientState *torState //H
 }
 
 func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.TorOutboundOptions) (adapter.Outbound, error) {
@@ -91,6 +91,8 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		dialer:    outboundDialer,
 		startConf: &startConf,
 		options:   options.Options,
+
+		clientState: newTorState(), //H
 	}, nil
 }
 
@@ -126,7 +128,7 @@ func (t *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 			return err
 		}
 		scope.Add(proxy.Close)
-		return t.start(scope)
+		t.startInBackground(scope) //H
 	}
 	return nil
 }
@@ -136,30 +138,6 @@ var torLogEvents = []control.EventCode{
 	control.EventCodeLogInfo,
 	control.EventCodeLogNotice,
 	control.EventCodeLogWarn,
-}
-
-func (t *Outbound) start(scope *adapter.Scope) error {
-	torInstance, err := tor.Start(context.WithoutCancel(t.ctx), t.startConf)
-	if err != nil {
-		return E.New(strings.ToLower(err.Error()))
-	}
-	controlConn := torInstance.Control
-	events := make(chan control.Event, 8)
-	eventLoopDone := make(chan struct{})
-	go t.recvLoop(events)
-	scope.Add(func() error {
-		<-eventLoopDone
-		close(events)
-		return nil
-	})
-	scope.Add(torInstance.Close)
-	err = t.configure(controlConn, events)
-	go func() {
-		for controlConn.HandleNextEvent() == nil {
-		}
-		close(eventLoopDone)
-	}()
-	return err
 }
 
 func (t *Outbound) configure(controlConn *control.Conn, events chan<- control.Event) error {
@@ -209,7 +187,7 @@ func (t *Outbound) configure(controlConn *control.Conn, events chan<- control.Ev
 	}
 	t.logger.Trace("obtained tor socks5 address ", info[0].Val)
 	// TODO: set password for tor socks5 server if supported
-	t.socksClient = socks.NewClient(N.SystemDialer, M.ParseSocksaddr(info[0].Val), socks.Version5, "", "")
+	t.clientState.listening(socks.NewClient(N.SystemDialer, M.ParseSocksaddr(info[0].Val), socks.Version5, "", "")) //H
 	return nil
 }
 
@@ -238,7 +216,11 @@ func (t *Outbound) recvLoop(events <-chan control.Event) {
 
 func (t *Outbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
 	t.logger.InfoContext(ctx, "outbound connection to ", destination)
-	return t.socksClient.DialContext(ctx, network, destination)
+	socksClient, err := t.waitClient(ctx) //H
+	if err != nil {                       //H
+		return nil, err //H
+	} //H
+	return socksClient.DialContext(ctx, network, destination) //H
 }
 
 func (t *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {

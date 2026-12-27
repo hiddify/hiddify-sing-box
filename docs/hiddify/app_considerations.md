@@ -4,6 +4,10 @@ What hiddify-app and hiddify-core need to change or know because of the v5 work 
 hiddify-sing-box. Each item says what changed in the core, and what the app or hiddify-core should
 do about it. Items marked **Required** break or misbehave until they are handled.
 
+## Tor
+
+- **Tor starts in the background.** The service starts without waiting for the `tor` program, and Tor failing (no such program, an option it refuses) no longer fails the start: the outbound's status is `connecting` or `reconnecting` until Tor is connected to its network, with the reason of the last failure, then `ready`; `failed` only for an option Tor refuses. hiddify-core and the app should read it there. See the [fix](bugfix/v5.en.md).
+
 ## DNS
 
 - **`last_resort` of a DNS group.** hiddify-core puts the system resolver there, at the end of the direct group: it is asked after
