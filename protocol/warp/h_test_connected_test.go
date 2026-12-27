@@ -81,3 +81,60 @@ func TestH_WARPTestedWhenConnected(t *testing.T) {
 		require.Fail(t, "still following a failed endpoint")
 	}
 }
+
+// A tunnel that was lost and connects again, or that another one replaced, has what failed meanwhile
+// tested again (hiddify-app#3089).
+func TestH_WARPTestedWhenConnectedAgain(t *testing.T) {
+	poll, ready := connectedPoll, readyPoll
+	connectedPoll, readyPoll = 10*time.Millisecond, 10*time.Millisecond
+	t.Cleanup(func() { connectedPoll, readyPoll = poll, ready })
+
+	ep := hNewWARP(t, hTestContext(t), option.WARPEndpointOptions{Mode: modeMASQUE})
+	use := func(inner adapter.Outbound) {
+		ep.mtx.Lock()
+		ep.endpoint = inner
+		ep.mtx.Unlock()
+	}
+	inner := &hStatusOutbound{}
+	inner.ready.Store(true)
+	var first atomic.Int32
+	again := make(chan time.Time, 10)
+	ep.startHandler = func() { use(inner) }
+	ep.testNow = func() { first.Add(1) }
+	ep.testAgain = func(since time.Time) { again <- since }
+	require.NoError(t, htest.Start(ep, adapter.StartStatePostStart))
+	require.Eventually(t, func() bool { return first.Load() == 1 }, time.Second, 5*time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
+	require.Empty(t, again, "it stayed connected")
+
+	next := func(what string) time.Time {
+		t.Helper()
+		select {
+		case since := <-again:
+			return since
+		case <-time.After(time.Second):
+			require.Fail(t, what)
+			return time.Time{}
+		}
+	}
+	lost := time.Now()
+	inner.ready.Store(false)
+	time.Sleep(50 * time.Millisecond)
+	require.Empty(t, again, "not connected yet")
+	inner.ready.Store(true)
+	require.WithinDuration(t, lost, next("connected again"), 40*time.Millisecond)
+
+	replacement := &hStatusOutbound{}
+	replacement.ready.Store(true)
+	use(replacement) // ready at once: never seen as lost
+	next("replaced")
+	time.Sleep(50 * time.Millisecond)
+	require.Empty(t, again)
+	require.EqualValues(t, 1, first.Load())
+}
+
+func TestH_WARPLostSince(t *testing.T) {
+	now := time.Now()
+	require.Equal(t, now.Add(-staleHandshake), lostSince(now.Add(-time.Hour), now), "it may have been dead since its last handshake")
+	require.Equal(t, now, lostSince(now.Add(-time.Minute), now), "one that comes and goes")
+}
