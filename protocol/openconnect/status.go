@@ -119,7 +119,7 @@ func (e *Endpoint) notifyStatusUpdatedLocked() {
 
 func (e *Endpoint) setTerminalError(err error) {
 	e.statusAccess.Lock()
-	e.terminalError = err.Error()
+	e.terminalError = terminalErrorText(err) //H
 	e.notifyStatusUpdatedLocked()
 	e.statusAccess.Unlock()
 }

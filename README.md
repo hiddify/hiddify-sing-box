@@ -51,6 +51,7 @@ its changes small and close to upstream so it can follow every sing-box release.
   [ShadowQUIC](docs/hiddify/features/protocols/shadowquic.en.md),
   [TrustTunnel](docs/hiddify/features/protocols/trusttunnel.en.md),
   [SSH](docs/hiddify/features/protocols/ssh.en.md),
+  [OpenConnect (AnyConnect)](docs/hiddify/features/protocols/openconnect.en.md),
   [SSTP](docs/hiddify/features/protocols/sstp.en.md) with a custom path and behind an HTTPS proxy,
   [Psiphon](docs/hiddify/features/protocols/psiphon.en.md),
   [DNSTT](docs/hiddify/features/protocols/dnstt.en.md),

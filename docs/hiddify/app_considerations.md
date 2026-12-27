@@ -13,6 +13,14 @@ do about it. Items marked **Required** break or misbehave until they are handled
 
 - **The smart pool is on by default for DNSTT and MasterDNS too.** Links: `smart_pool=0` turns it off (ray2sing writes the block with the pool off), and a masterdns link takes `name_encoding=base32`, for lines that filter names with digits; the server has to be ours. See [MasterDNS](features/protocols/masterdns.en.md) and [DNSTT](features/protocols/dnstt.en.md).
 
+## OpenConnect
+
+- **It says why it cannot sign in (hiddify-app#3102).** `openconnect` reports `StatusError` in the words of the OpenVPN client, so the app's
+  prompt works for it: `authentication failed: ...` asks for the user name and password, `authentication failed: dynamic challenge
+  required: ...` is something they do not answer (show it). `peer-fingerprint AB:CD:...` is the SHA-256 of the **public key** here, unlike
+  OpenVPN and SSTP: the app must label it so, and pins it as `tls.peer_fingerprint: "sha256:<hex>"`. See
+  [OpenConnect](features/protocols/openconnect.en.md).
+
 ## Clock
 
 - **`ntp.background` (hiddify-app#3013).** The time server is asked after the start, and the correction is kept in the cache file. hiddify-core sets it with `ntp.fallback_servers`. A new correction needs no reload or restart: the outbounds are tested again. The app has nothing to do. See [Background clock](features/background-clock.en.md).

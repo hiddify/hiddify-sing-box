@@ -1,0 +1,83 @@
+# OpenConnect (AnyConnect)
+
+[فارسی](openconnect.fa.md) · [All Hiddify features](../../index.md)
+
+OpenConnect connects to the VPN servers of companies: Cisco AnyConnect and ocserv, GlobalProtect, Fortinet, F5,
+Pulse and Juniper Network Connect. The `openconnect` endpoint comes from upstream sing-box (the
+`sing-openconnect` library). Hiddify builds it in with the `with_openconnect` tag, makes it say why it cannot
+connect, and hiddify-core imports `openconnect://` links. This page covers only the Hiddify side.
+
+## Why use it
+
+- Your company, university or provider gives you an AnyConnect or ocserv server.
+- You need a VPN that signs in over HTTPS on port 443.
+
+## How it gets past filtering
+
+The sign-in and the tunnel run inside TLS on a normal HTTPS port, so a filter sees a TLS connection. AnyConnect then
+moves the packets to DTLS over UDP when it can; `no_udp` keeps them in TCP, where UDP is blocked or watched. A
+filter that blocks by IP, or that knows the TLS client or the requests of these VPNs, can still block it.
+
+## How it works
+
+- A client that is not `on_demand` is connecting until its tunnel is up, and is tested as soon as it is.
+- The library does not fail when the server refuses the password: it waits for an answer to the server's form. The
+  endpoint status is failed meanwhile, and its error is the proxy error (see below).
+
+## Configuration
+
+```json
+{
+  "type": "openconnect",
+  "tag": "office",
+  "server": "vpn.example.com:443",
+  "flavor": "anyconnect",
+  "username": "user",
+  "password": "password",
+  "auth_group": "Staff",
+  "tls": { "server_name": "vpn.example.com" }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `server` | the address, with a port when it is not 443, or a whole `https://` address when the server needs a path |
+| `flavor` | `anyconnect` (default, also ocserv), `gp`, `fortinet`, `f5`, `pulse` or `nc` |
+| `username`, `password` | the account |
+| `auth_group` | the group to sign in to, by its name or value, when the server lists several |
+| `no_udp` | keep the packets in TCP |
+| `tls` | always on; it has no `enabled` and no `utls`. `peer_fingerprint` pins the server's certificate |
+
+The other fields are upstream's.
+
+A link becomes this endpoint in hiddify-core (ray2sing):
+
+```
+openconnect://user:pass@host:port/path?flavor=anyconnect&group=Staff&sni=&insecure=1&pin=pin-sha256:...&no_udp=1#name
+```
+
+The port is 443 when it is left out, and only the server is required. `insecure=1` skips the certificate check;
+`pin` trusts these certificates alone.
+
+## When it cannot connect
+
+| Error of the proxy | What it means |
+|---|---|
+| `authentication failed: ...` | the server refused the user name and password, or asks for them and there are none |
+| `authentication failed: dynamic challenge required: ...` | it asks for something else: a one-time code, a group (its choices are listed), a browser, a client certificate |
+| `server certificate not trusted: ...; to trust it: peer-fingerprint AB:CD:...` | the certificate is not trusted. The fingerprint is the SHA-256 of its **public key**, not of the certificate |
+
+The words are those of the OpenVPN client. To trust the certificate, set `tls.peer_fingerprint` to `sha256:` and
+the 64 digits without colons. Nothing is trusted without the user.
+
+## Limits
+
+- A one-time code from an app works with `token` (`totp`, `hotp`, `stoken`). A code sent by the server and a sign-in in a browser need an
+  answer through the VPN API (`CompleteAuthChallenge`), which the Hiddify app does not use yet.
+- A server whose pinned certificate got a new key fails with "TLS peer certificate does not match any configured
+  fingerprint", without the new fingerprint.
+- There is no server side. L2TP is not supported.
+
+## See also
+
+- [SSTP](sstp.en.md)

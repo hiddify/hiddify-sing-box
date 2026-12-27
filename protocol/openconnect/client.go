@@ -67,6 +67,7 @@ type Endpoint struct {
 	statusUpdated      chan struct{}
 	terminalError      string
 	hotpCounter        atomic.Uint64
+	tracker            adapter.StatusTracker //H
 }
 
 type clientState struct {
@@ -406,6 +407,7 @@ func (e *Endpoint) handleTunnelConfiguration(event openconnect.TunnelConfigurati
 	if dnsTransport != nil {
 		dnsTransport.updateConfiguration(configuration)
 	}
+	e.tunnelReady(event.Reason) //H
 	return nil
 }
 
