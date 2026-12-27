@@ -4,6 +4,11 @@ What hiddify-app and hiddify-core need to change or know because of the v5 work 
 hiddify-sing-box. Each item says what changed in the core, and what the app or hiddify-core should
 do about it. Items marked **Required** break or misbehave until they are handled.
 
+## DNS
+
+- **`last_resort` of a DNS group.** hiddify-core puts the system resolver there, at the end of the direct group: it is asked after
+  every other server, and its answers are kept for 5 minutes. Nothing to do in the app. See [DNS group](features/dns/dns-group.en.md).
+
 ## DNS tunnels
 
 - **The smart pool is on by default for DNSTT and MasterDNS too.** Links: `smart_pool=0` turns it off (ray2sing writes the block with the pool off), and a masterdns link takes `name_encoding=base32`, for lines that filter names with digits; the server has to be ours. See [MasterDNS](features/protocols/masterdns.en.md) and [DNSTT](features/protocols/dnstt.en.md).

@@ -5,7 +5,8 @@
 A DNS group asks several DNS servers for one query and returns the best answer. It can drop
 answers that point into blocked ranges, so a poisoned reply from a filtered resolver does not
 win. It is a DNS server: `"type": "group"` in the `dns.servers` list. Upstream sing-box has the
-group type; Hiddify adds `mode`, `ignore_ranges`, `error_ttl`, `win_ttl` and `member_timeout`, and keeps the
+group type; Hiddify adds `mode`, `ignore_ranges`, `error_ttl`, `win_ttl`, `member_timeout`, `last_resort` and
+`last_resort_ttl`, and keeps the
 older `multi` type as an alias.
 
 ## Why use it
@@ -72,6 +73,12 @@ In `sequential` mode:
   TCP or TLS server behind a port that drops packets does, no longer spends the whole query
   on its own and leaves the servers behind it unasked.
 
+- The servers in `last_resort` are asked only after all the others, however often they answered, and
+  have no score. It is for a server that may answer wrong, such as the resolver of a network that
+  forges answers: better than no answer, never better than the others. What it answers is kept for
+  `last_resort_ttl`, whatever its TTL and also with `disable_expire`, so a wrong answer goes by itself.
+  The persistent DNS cache (`store_dns`) does not keep it at all under `disable_expire`.
+
 In `stable` and `fastest` mode:
 
 - The current server gets half of the time left for the query, so the others still have time
@@ -109,6 +116,8 @@ In `stable` and `fastest` mode:
 | `ignore_ranges` | list of IP prefixes | | A and AAAA records in these ranges are dropped from answers. |
 | `error_ttl` | duration | `1m` | `stable` and `fastest`: how long a failed server is skipped. `sequential` orders its servers by score and does not use it. |
 | `member_timeout` | duration | | `sequential`: the longest one server is waited for. Unset shares the query's time left among the servers still to ask, at least 2 s each. |
+| `last_resort` | list of strings | | `sequential`: the servers of the group that are asked only after all the others. |
+| `last_resort_ttl` | duration | `5m` | `sequential`: how long the answer of a `last_resort` server is kept in the cache. |
 | `win_ttl` | duration | `10m` | `fastest`: how long the fastest server stays current. |
 
 The deprecated `"type": "multi"` still loads: `"parallel": true` means `"mode": "parallel"`,

@@ -217,6 +217,11 @@ type GroupDNSServerOptions struct {
 	// MemberTimeout is, in sequential mode, the longest one server is waited for; 0 shares the
 	// query's remaining time among the servers still to ask, at least 2 s each. //H
 	MemberTimeout badoption.Duration `json:"member_timeout,omitempty"` //H
+	// LastResort are, in sequential mode, the Servers that are asked only after all the others, however
+	// often they answered, as they may answer wrong: the resolver of a network that forges answers. What
+	// one of them answers is kept for LastResortTTL (5 minutes when 0), also with disable_expire. //H
+	LastResort    []string           `json:"last_resort,omitempty" reference:"dns_server"` //H
+	LastResortTTL badoption.Duration `json:"last_resort_ttl,omitempty"`                    //H
 }
 
 type FakeIPDNSServerOptions struct {

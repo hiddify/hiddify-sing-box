@@ -70,6 +70,10 @@ func newGroup(ctx context.Context, logger log.ContextLogger, transportType strin
 	default:
 		return nil, E.New("unknown group mode: ", options.Mode)
 	}
+	err := checkLastResort(options) //H
+	if err != nil {                 //H
+		return nil, err //H
+	} //H
 	ignoreRanges := make([]netip.Prefix, 0, len(options.IgnoreRanges))
 	for _, prefix := range options.IgnoreRanges {
 		ignoreRanges = append(ignoreRanges, netip.Prefix(prefix))

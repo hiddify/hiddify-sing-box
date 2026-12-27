@@ -10,6 +10,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/dialer"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/dns"
 	"github.com/sagernet/sing-box/hiddify/rating"
 	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -32,8 +33,13 @@ const defaultSequentialMemberFloor = 2 * time.Second
 // bounded share of the query's time, so one that hangs cannot spend the whole of it: before, a
 // TCP server whose port was black-holed took the full DNS timeout and the query failed without
 // the servers behind it ever being asked.
+//
+// The servers in lastResort are left out of it: they come after all the others whatever happened, and
+// what they answer is not kept long (keepLastResort).
 type groupSequential struct {
 	memberTimeout time.Duration
+	lastResort    []string
+	lastResortTTL time.Duration
 	detourDials   sync.Map // server tag -> *dialer.DetourDials, of all queries
 
 	scores     rating.Table[string]
@@ -41,8 +47,46 @@ type groupSequential struct {
 }
 
 func newGroupSequential(options option.GroupDNSServerOptions) *groupSequential {
+	ttl := time.Duration(options.LastResortTTL)
+	if ttl <= 0 {
+		ttl = defaultLastResortTTL
+	}
 	return &groupSequential{
 		memberTimeout: time.Duration(options.MemberTimeout),
+		lastResort:    options.LastResort,
+		lastResortTTL: ttl,
+	}
+}
+
+// defaultLastResortTTL is how long an answer of a last resort server is kept: long enough that a network
+// where only that server works does not ask the silent ones for every connection, short enough that a
+// wrong answer (a login page's, a filter's) goes by itself.
+const defaultLastResortTTL = 5 * time.Minute
+
+func checkLastResort(options option.GroupDNSServerOptions) error {
+	if len(options.LastResort) == 0 {
+		return nil
+	}
+	if options.Mode != C.DNSGroupModeSequential {
+		return E.New("last_resort needs the group mode ", C.DNSGroupModeSequential)
+	}
+	for _, tag := range options.LastResort {
+		if !slices.Contains(options.Servers, tag) {
+			return E.New("last_resort server is not one of the group's servers: ", tag)
+		}
+	}
+	return nil
+}
+
+func (s *groupSequential) isLastResort(tag string) bool {
+	return slices.Contains(s.lastResort, tag)
+}
+
+// keepLastResort bounds how long the answer to the query of ctx is kept when it is one of a last resort
+// server, tag. An answer without an address too: that is a wrong one's other form.
+func (s *groupSequential) keepLastResort(ctx context.Context, tag string, outcome groupOutcome) {
+	if outcome != groupFailed && s.isLastResort(tag) {
+		dns.KeepAnswerFor(ctx, s.lastResortTTL)
 	}
 }
 
@@ -55,7 +99,19 @@ func (s *groupSequential) reset() {
 // listed, so every server is still asked when the ones before it fail. The order is not drawn at
 // random (rating.Order): each server asked in vain delays the answer.
 func (s *groupSequential) order(tags []string) []string {
-	return s.scores.Sort(tags)
+	sorted := s.scores.Sort(tags)
+	if len(s.lastResort) == 0 {
+		return sorted
+	}
+	order := make([]string, 0, len(sorted))
+	for _, last := range []bool{false, true} {
+		for _, tag := range sorted {
+			if s.isLastResort(tag) == last {
+				order = append(order, tag)
+			}
+		}
+	}
+	return order
 }
 
 // record scores a query: answered is the server whose answer was used, "" when none answered;
@@ -66,7 +122,7 @@ func (s *groupSequential) order(tags []string) []string {
 // user's own DNS server until the network changed). The failed servers still lose their point.
 // Servers that answered without an address do not move.
 func (s *groupSequential) record(answered string, failed []string, passedOver bool) {
-	if answered == "" {
+	if answered == "" || s.isLastResort(answered) {
 		return
 	}
 	if passedOver {
@@ -208,6 +264,7 @@ func (t *GroupTransport) exchangeSequential(ctx context.Context, transportManage
 			}
 			response, outcome := collector.classify(ctx, result.groupResult, false)
 			query.settle(result.index, outcome)
+			t.sequential.keepLastResort(ctx, result.tag, outcome)
 			if outcome == groupAccepted {
 				finish(func() { callback(response, nil) })
 				return

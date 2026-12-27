@@ -354,6 +354,7 @@ func (c *Client) beginExchange(ctx context.Context, transport adapter.DNSTranspo
 		return nil, nil, exchangeDone, E.New("DNS query loopback in transport[", contextTransport, "]")
 	}
 	operation.ctx = adapter.ContextWithDNSTransportTag(interrupt.ContextWithIsExternalConnection(ctx, false), transport.Tag())
+	operation.ctx = contextWithAnswerLifetime(operation.ctx) //H
 	if !disableCache && responseChecker != nil && c.rdrc != nil {
 		rejected := c.rdrc.LoadRDRC(transport.Tag(), question.Name, question.Qtype)
 		if rejected {
@@ -386,7 +387,7 @@ func (c *Client) finishExchange(transport adapter.DNSTransport, operation *excha
 	timeToLive := applyResponseOptions(question, response, operation.options)
 	if !disableCache {
 		cacheKey, storable := c.finishCacheKey(transport, operation.cacheKey)
-		if storable {
+		if storable && !c.storeBounded(ctx, cacheKey, response) { //H
 			c.storeCache(cacheKey, response, timeToLive)
 		}
 	}
