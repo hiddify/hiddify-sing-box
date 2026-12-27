@@ -175,7 +175,7 @@ func TestH_KeepTopPlanSelectedAndCountries(t *testing.T) {
 	// keep-top-countries: by the flag in the name before the test, by the IP after it
 	w = world{tags: []string{"🇩🇪 a", "🇺🇸 b", "c", "🇩🇪 d"}, delays: map[string]int32{"🇩🇪 a": 300, "🇺🇸 b": 10, "c": 20, "🇩🇪 d": 100}}
 	pings := map[string]*topPing{}
-	in := topPlanInput{pick: 1, count: 4, batch: 10, countries: []string{"DE"}, pings: pings}
+	in := topPlanInput{pick: 1, count: 4, batch: 10, places: topPlaces{countries: []string{"DE"}}, pings: pings}
 	in.tags, in.now = w.tags, time.Now()
 	plan := planKeepTop(in)
 	require.Equal(t, []string{"🇩🇪 a", "c", "🇩🇪 d"}, plan.batch, "the one of another country is not loaded at all")

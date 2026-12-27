@@ -31,10 +31,13 @@ func pingTimedOut(delay int32) bool { return delay >= maxPing }
 
 // topPing is what keep top knows of an outbound's ping.
 type topPing struct {
-	Delay   int32  // the last result: a ping, or timeoutPing; 0 for none
-	Time    int64  // when, in unix seconds
-	Good    int32  // the last ping that answered, if any did
-	Country string // where the proxy is (proxyCountry), when known
+	Delay   int32    // the last result: a ping, or timeoutPing; 0 for none
+	Time    int64    // when, in unix seconds
+	Good    int32    // the last ping that answered, if any did
+	Country string   // where the proxy is (proxyCountry), when known
+	Place   topPlace // whether its server is there too, when known
+	// placedAt is when a lookup last told Country or Place after the test; zero when none did
+	placedAt time.Time
 	// pick is the pick this result is of; 0 for one of a previous run, or of an outbound that
 	// was replaced since: such a result orders the tests and decides nothing.
 	pick uint64
@@ -109,18 +112,18 @@ func testOrder(tags []string, pings map[string]*topPing) []string {
 
 // topPlanInput is what a stage is decided from.
 type topPlanInput struct {
-	tags      []string            // the outbounds keep top manages, in the config's order
-	pings     map[string]*topPing // what is known of them
-	pick      uint64              // the pick under way: a ping of it needs no other test
-	count     int                 // how many to keep
-	batch     int                 // how many to test in a stage; 0 or less for all that are left
-	countries []string            // keep_top.countries
-	quick     bool                // keep_top.quick
-	pinned    []string            // the ones a selector has selected: always in use
-	loading   []string            // the batch of the stage before: what it still tests stays
-	fill      bool                // the pick ends once count answer (h_keep_top_refill.go)
-	retry     time.Duration       // a refresh pick: a result older than this, of one that answered, is tested again (topPing.hint)
-	now       time.Time
+	tags    []string            // the outbounds keep top manages, in the config's order
+	pings   map[string]*topPing // what is known of them
+	pick    uint64              // the pick under way: a ping of it needs no other test
+	count   int                 // how many to keep
+	batch   int                 // how many to test in a stage; 0 or less for all that are left
+	places  topPlaces           // keep_top.countries and keep_top.same_country
+	quick   bool                // keep_top.quick
+	pinned  []string            // the ones a selector has selected: always in use
+	loading []string            // the batch of the stage before: what it still tests stays
+	fill    bool                // the pick ends once count answer (h_keep_top_refill.go)
+	retry   time.Duration       // a refresh pick: a result older than this, of one that answered, is tested again (topPing.hint)
+	now     time.Time
 	// firstFound: the pick ends once firstFoundCount answer, at least count (keep_top.first_found)
 	firstFound bool
 	// firstFoundCount: keep_top.first_found_count; count when below it
@@ -158,20 +161,13 @@ func planKeepTop(in topPlanInput) topPlan {
 	left := make([]string, 0, len(in.tags))
 	for _, tag := range in.tags {
 		ping := in.pings[tag]
-		var country string
-		if len(in.countries) > 0 {
-			country = proxyCountry(tag, nil)
-			if ping != nil && ping.Country != "" {
-				country = ping.Country
-			}
-		}
 		if ping != nil && ping.pick == in.pick && in.pick != 0 {
-			if pingAlive(ping.Delay) && !outsideCountries(in.countries, country, true) {
+			if pingAlive(ping.Delay) && !in.places.leavesOut(tag, ping, true, in.now) {
 				best = append(best, tag)
 			}
 			continue
 		}
-		if outsideCountries(in.countries, country, false) {
+		if in.places.leavesOut(tag, ping, false, in.now) {
 			continue
 		}
 		left = append(left, tag)

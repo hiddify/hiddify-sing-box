@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -54,11 +53,11 @@ type keepTopState struct {
 	tags   []string
 	owners map[string]adapter.Outbound
 	pings  map[string]*topPing
-	// on: there is something to leave out. Then: the count and countries of the last step,
-	on        bool
-	count     int
-	countries []string
-	kept      map[string]struct{} // nil until the pick is over
+	// on: there is something to leave out. Then: the count and places of the last step,
+	on     bool
+	count  int
+	places topPlaces
+	kept   map[string]struct{} // nil until the pick is over
 	// guests are the kept ones that the pick did not choose: they are used because they are
 	// pinned, or selected, and only as long as they are
 	guests  map[string]struct{}
@@ -199,9 +198,7 @@ func (m *OutboundMonitoring) keepTopNoted(tag string) {
 		ping.Good = ping.Delay
 		ping.fails = 0
 	}
-	if country := proxyCountry(tag, &history); country != "" {
-		ping.Country = country
-	}
+	m.takePlace(tag, ping, &history)
 	m.keepTopEvaluateLocked()
 }
 
@@ -278,6 +275,22 @@ func (m *OutboundMonitoring) keepTopEvaluateLocked() {
 			step, order.restart, order.fill = true, true, true
 			k.had = alive
 			m.logger.Info("KEEP TOP ", deadOthers, " of the ", len(k.kept), " kept outbounds stopped answering, looking for others in their place")
+		}
+		if misplaced := k.misplacedLocked(pinned, now); !step && !resting && len(misplaced) > 0 {
+			step = true
+			m.logger.Info("KEEP TOP ", len(misplaced), " of the ", len(k.kept), " kept outbounds are not", k.places, ", they rest")
+			if k.options.Answering || k.options.Count <= 0 {
+				order.keep = make([]string, 0, len(k.kept))
+				for tag := range k.kept {
+					if !slices.Contains(misplaced, tag) {
+						order.keep = append(order.keep, tag)
+					}
+				}
+			} else {
+				// one of the fastest few: another takes its place
+				order.restart, order.fill = true, true
+				k.had = max(alive-len(misplaced), 0)
+			}
 		}
 		if !step && !resting && !k.recheckAt.IsZero() && !now.Before(k.recheckAt) {
 			if room, resting := m.keepTopRoomLocked(); room > 0 && len(resting) > 0 {
@@ -368,7 +381,8 @@ func (m *OutboundMonitoring) keepTopRefreshLocked(registry *monitoringRegistry) 
 		}
 		delete(k.pings, tag)
 		if history.Delay != 0 {
-			ping := &topPing{Delay: k.keepTopDelay(int32(history.Delay)), Time: history.Time.Unix(), Good: int32(history.LastGood), Country: proxyCountry(tag, &history)}
+			ping := &topPing{Delay: k.keepTopDelay(int32(history.Delay)), Time: history.Time.Unix(), Good: int32(history.LastGood)}
+			m.takePlace(tag, ping, &history)
 			if pingTimedOut(ping.Delay) {
 				ping.Delay = timeoutPing
 			} else {
@@ -493,11 +507,7 @@ func (m *OutboundMonitoring) keepTopStageOverLocked(now time.Time) bool {
 	}
 	for _, tag := range k.loaded {
 		if ping := tested(tag); ping != nil && pingAlive(ping.Delay) {
-			country := ping.Country
-			if country == "" {
-				country = proxyCountry(tag, nil)
-			}
-			if !outsideCountries(k.countries, country, true) {
+			if !k.places.leavesOut(tag, ping, true, now) {
 				return true
 			}
 		}
@@ -642,13 +652,13 @@ func (m *OutboundMonitoring) keepTopStepLocked(order topOrder) {
 	tags := k.tags
 	total := len(tags)
 	count := options.Count
-	countries := normalizeCountries(options.Countries)
-	// every outbound may be kept: the pick drops only the ones that do not answer, or of another
-	// country, or slower than max_delay
+	places := topPlaces{countries: normalizeCountries(options.Countries), sameCountry: options.SameCountry}
+	// every outbound may be kept: the pick drops only the ones that do not answer, or of a place
+	// that is left out, or slower than max_delay
 	if options.Answering || count <= 0 {
 		count = total
 	}
-	if total == 0 || (total <= count && !options.Answering && len(countries) == 0 && options.MaxDelay <= 0) {
+	if total == 0 || (total <= count && !options.Answering && places.any() && options.MaxDelay <= 0) {
 		// nothing to leave out
 		was := k.on
 		m.keepTopStopLocked()
@@ -663,17 +673,17 @@ func (m *OutboundMonitoring) keepTopStepLocked(order topOrder) {
 	warm := k.on && (k.picking || k.kept != nil)
 	pinned := m.keepTopPinnedLocked()
 	current := struct {
-		count     int
-		countries []string
-		kept      map[string]struct{}
-		picking   bool
-		pick      uint64
-		round     int
-		hold      time.Time
-		loaded    []string
-		batch     []string
-	}{k.count, k.countries, k.kept, k.picking, k.pick, k.round, k.hold, k.loaded, k.batch}
-	k.on, k.count, k.countries = true, count, countries
+		count   int
+		places  topPlaces
+		kept    map[string]struct{}
+		picking bool
+		pick    uint64
+		round   int
+		hold    time.Time
+		loaded  []string
+		batch   []string
+	}{k.count, k.places, k.kept, k.picking, k.pick, k.round, k.hold, k.loaded, k.batch}
+	k.on, k.count, k.places = true, count, places
 	k.kept, k.picking, k.round, k.hold, k.batch = nil, false, 0, time.Time{}, nil
 	fill := k.fill
 	k.fill = false
@@ -730,7 +740,7 @@ func (m *OutboundMonitoring) keepTopStepLocked(order topOrder) {
 			}
 		}
 	}
-	if warm && !order.restart && len(kept) > 0 && count <= current.count && slices.Equal(current.countries, countries) {
+	if warm && !order.restart && len(kept) > 0 && count <= current.count && current.places.equal(places) {
 		kept = cloneSet(kept)
 		guests := make(map[string]struct{})
 		for tag := range k.guests {
@@ -788,7 +798,7 @@ func (m *OutboundMonitoring) keepTopStepLocked(order topOrder) {
 	}
 
 	var loading []string
-	if warm && !order.restart && current.picking && current.count == count && slices.Equal(current.countries, countries) {
+	if warm && !order.restart && current.picking && current.count == count && current.places.equal(places) {
 		// the pick under way goes on
 		k.pick, k.round, k.hold, loading = current.pick, current.round, current.hold, current.batch
 		k.fill = fill
@@ -822,7 +832,7 @@ func (m *OutboundMonitoring) keepTopStepLocked(order topOrder) {
 		}
 	}
 	input := topPlanInput{
-		tags: tags, pings: k.pings, pick: k.pick, count: count, batch: options.Batch, countries: countries,
+		tags: tags, pings: k.pings, pick: k.pick, count: count, batch: options.Batch, places: places,
 		quick: options.Quick, pinned: pinned, loading: loading, now: now, fill: k.fill,
 		// not a refresh: it looks for ones faster than the kept, which answer already
 		firstFound: options.FirstFound && !k.refreshing, firstFoundCount: options.FirstFoundCount,
@@ -864,13 +874,10 @@ func (m *OutboundMonitoring) keepTopStepLocked(order topOrder) {
 		k.round, k.hold = 0, time.Time{}
 	}
 	k.batch = plan.batch
-	where := ""
-	if len(countries) > 0 {
-		where = " in " + strings.Join(countries, " ")
-	}
+	where := places.String()
 	switch {
 	case plan.exhausted:
-		// none may be kept: all of other countries. The groups need outbounds to use: the ones
+		// none may be kept: all of places that are left out. The groups need outbounds to use: the ones
 		// they have, else the first to test.
 		k.picking = true
 		var loaded []string

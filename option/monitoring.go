@@ -89,8 +89,8 @@ type TransferCheckOptions struct {
 
 // KeepTopOptions are the options of keep top (common/monitoring/h_keep_top.go). //H
 type KeepTopOptions struct {
-	// Count is how many lazy outbounds to keep in use: the fastest. 0, with answering or
-	// countries, is all that fit those.
+	// Count is how many lazy outbounds to keep in use: the fastest. 0, with answering,
+	// countries or same_country, is all that fit those.
 	Count int `json:"count,omitempty"`
 	// Answering keeps every lazy outbound that answers, and puts one that stops answering to
 	// rest; count is not used.
@@ -98,6 +98,10 @@ type KeepTopOptions struct {
 	// Countries keeps only the outbounds whose exit is in one of these countries (two-letter
 	// codes), by the IP lookup of their test, or the flag in their tag before it.
 	Countries badoption.Listable[string] `json:"countries,omitempty"`
+	// SameCountry keeps only the outbounds whose server is in the country of their exit, by the IP
+	// lookups of their test; with countries, both must hold. An outbound with no single server on
+	// the internet to compare is kept. A pinned or selected outbound is used wherever it is.
+	SameCountry bool `json:"same_country,omitempty"`
 	// MaxDelay, above 0, keeps only the outbounds whose ping is at most this: a slower one counts
 	// as one that does not answer, goes to rest, and another takes its place. With count 0 it
 	// keeps all that are fast enough. A pinned or selected outbound is used whatever its ping.

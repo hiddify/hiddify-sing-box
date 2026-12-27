@@ -162,7 +162,6 @@ func (m *OutboundMonitoring) recordExitIpInfo(tag string, out *outboundState, in
 	}
 	state.mu.Lock()
 	state.history.IpInfo = mergeIpInfo(state.history.IpInfo, info)
-	country := proxyCountry(tag, &state.history)
 	state.history.IpInfoFromCache = false
 	// under a staged test's early miss the delay is no result yet (applyInterim): the storage
 	// gets the IP with the result that ends it
@@ -171,11 +170,12 @@ func (m *OutboundMonitoring) recordExitIpInfo(tag string, out *outboundState, in
 		m.storeHistory(tag, state.history)
 	}
 	groupTags := state.groupTags
+	history := state.history
 	state.mu.Unlock()
 	m.cacheDirty.Store(true)
 	m.logger.Info("MONITORING IP of ", tag, ": ", info)
 	m.emitGroupEvent(groupTags)
-	m.keepTopCountryLearned(tag, out.outbound, country)
+	m.keepTopPlaceLearned(tag, out.outbound, history)
 }
 
 // saveLateIpInfo saves the history when the last running lookup ends outside a cycle: a cycle
@@ -187,28 +187,5 @@ func (m *OutboundMonitoring) saveLateIpInfo() {
 	}
 	if m.cacheDirty.Swap(false) {
 		m.saveHistory()
-	}
-}
-
-// keepTopCountryLearned gives keep top the country of a proxy whose exit was looked up after its
-// test was noted (keepTopNoted): keep_top.countries leaves out a tested proxy whose country is
-// not known, and the lookup no longer ends before the test does.
-func (m *OutboundMonitoring) keepTopCountryLearned(tag string, outbound adapter.Outbound, country string) {
-	if !m.parkLazy.Load() || country == "" {
-		return
-	}
-	k := &m.keepTop
-	k.access.Lock()
-	defer k.access.Unlock()
-	if owner, managed := k.owners[tag]; !managed || owner != outbound || !k.on {
-		return
-	}
-	ping := k.pings[tag]
-	if ping == nil || ping.Country == country {
-		return
-	}
-	ping.Country = country
-	if len(k.countries) > 0 {
-		m.keepTopEvaluateLocked()
 	}
 }

@@ -709,8 +709,10 @@ do about it. Items marked **Required** break or misbehave until they are handled
   app does not send `keep-top-batch` yet; the core's default is 10. `keep-top-first-found` (the
   user's switch) sets `keep_top.first_found`, and hiddify-core sets `first_found_count` to
   max(2 × count, min(20, 4 × count)) so the pick keeps the fastest of more than count working. `keep-top-max-ping` (milliseconds, the
-  user's ping limit) sets `keep_top.max_delay`: slower proxies rest like dead ones. Changing `keep-top`,
-  `keep-top-batch`, `keep-top-quick` or `keep-top-countries` while connected needs only the hot
+  user's ping limit) sets `keep_top.max_delay`: slower proxies rest like dead ones. `keep-top-same-country` (the user's switch) sets
+  `keep_top.same_country`: only proxies whose server is in the country of their exit are kept, and it
+  turns keep top on by itself, as `keep-top-countries` does. Changing `keep-top`,
+  `keep-top-batch`, `keep-top-quick`, `keep-top-countries` or `keep-top-same-country` while connected needs only the hot
   reload the app already asks for after a settings change: it changes no outbound, so the core
   is not restarted and no connection is cut. Fewer to keep takes effect at once, by the pings
   the core has; more starts a pick for the others while the kept ones stay in use. Turning keep

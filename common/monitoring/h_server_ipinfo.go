@@ -177,10 +177,12 @@ func (m *OutboundMonitoring) learnServerIpInfo(tag string, out *outboundState, e
 			m.storeHistory(tag, state.history)
 		}
 		groupTags := state.groupTags
+		history := state.history
 		state.mu.Unlock()
 		m.cacheDirty.Store(true)
 		m.logger.Info("MONITORING server of ", tag, ": IP ", info)
 		m.emitGroupEvent(groupTags)
+		m.keepTopPlaceLearned(tag, out.outbound, history)
 	}()
 }
 
