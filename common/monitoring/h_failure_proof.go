@@ -23,7 +23,7 @@ import (
 // (ObserveLookupFailure): through one that carries nothing, no name is resolved and the apps open no
 // connection at all.
 //
-// So such an outbound is not marked. It is tested, its URL test and then the sites (carriesSites),
+// So such an outbound is tested, its URL test and then the sites (carriesSites),
 // and it fails only if a site answers through another working outbound. If none does, or there is
 // no other to ask, nothing is said against it and its result stands.
 //
@@ -121,7 +121,7 @@ func (m *OutboundMonitoring) dropCheck(task *testTask, state *outboundState) {
 	m.withCurrent(state, func(current *outboundState) {
 		current.mu.Lock()
 		current.priorityQueued = false
-		if current.tentative { // the miss before its second test (missedOnce)
+		if current.tentative { // a notice is no result either
 			current.history = current.confirmed
 			current.history.IsFromCache = false
 			current.tentative = false

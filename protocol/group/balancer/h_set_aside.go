@@ -13,11 +13,15 @@ import (
 // small request now and then being less than what they ask of it. Each of them then waits
 // for the failover. So the times are counted that a member failed a connection and another member
 // carried it, up to the destination's answer. After that many with no connection answered through
-// the member itself in between, it is invalid for the group: set aside, taken for failed by the
-// strategy, so new connections go elsewhere at once.
+// the member itself in between, the member is tested in the background with the sites that failed
+// (monitoring's FailsSites, at least retest_gap after its last test), and stays in use meanwhile. Only when that test fails is it invalid for
+// the group: set aside, taken for failed by the strategy, so new connections go elsewhere at once.
+// When one of the sites answers through it, or none does where it was carried before, it is kept
+// and counted from the start: the count alone moved the group off a server that worked, again and
+// again, for a few slow or lost connections.
 //
-// What it is not: a verdict on the member. Its open connections stay, as a call may go on through it;
-// only a failed test closes them (update). It is tested at once, for that. It comes back when
+// A member set aside keeps its open connections, as a call may go on through it; only a failed URL
+// test closes them (update), and FailsSites asks for one, for that. It comes back when
 // a connection is answered through it, when the network changes, and after failover_rest. And it
 // is never set aside when no other member works: a doubtful server is better than none.
 
@@ -39,15 +43,17 @@ type memberResults struct {
 type setAside struct {
 	access  sync.Mutex
 	outdone map[string]*outdoneMember
-	until   map[string]time.Time // the members set aside
-	changed chan struct{}        // tells the worker, which owns the strategy's results
+	testing map[string]*outdoneMember // the members outdone too often, until their test ends
+	until   map[string]time.Time      // the members set aside
+	changed chan struct{}             // tells the worker, which owns the strategy's results
 }
 
 // outdoneMember is a member that failed where another one carried the connection.
 type outdoneMember struct {
-	count int
-	last  time.Time
-	sites map[string]bool // the sites passed over it that counted: once each
+	count  int
+	last   time.Time
+	sites  map[string]string // the sites that failed through it, and the member that carried each
+	passed map[string]bool   // those passed over it that counted: once each
 }
 
 func newSetAside() setAside {
@@ -68,12 +74,12 @@ func (s *Balancer) failoverRest() time.Duration {
 	return defaultFailoverRest
 }
 
-// outdone counts that a connection member failed was answered through carrier. site is set when
-// member was passed over for it, as the site had failed through it before: such a site counts once,
-// or one site blocked at the member's exit would set it aside alone.
-func (s *Balancer) outdone(member, carrier, site string) {
+// outdone counts that a connection member failed was answered through carrier. passedOver is
+// whether member was not even tried, as site had failed through it before: such a site counts once, or
+// one site blocked at the member's exit would have it tested alone.
+func (s *Balancer) outdone(member, carrier, site string, passedOver bool) {
 	limit := s.options.FailoverInvalidAfter
-	if limit <= 0 {
+	if limit <= 0 || s.monitor == nil {
 		return
 	}
 	now, rest := time.Now(), s.failoverRest()
@@ -83,20 +89,27 @@ func (s *Balancer) outdone(member, carrier, site string) {
 		a.access.Unlock()
 		return
 	}
+	if a.testing[member] != nil { // its test tells
+		a.access.Unlock()
+		return
+	}
 	entry := a.outdone[member]
 	if entry == nil || now.Sub(entry.last) > rest { // long ago: another matter
-		entry = &outdoneMember{sites: make(map[string]bool)}
+		entry = &outdoneMember{sites: make(map[string]string), passed: make(map[string]bool)}
 		if a.outdone == nil {
 			a.outdone = make(map[string]*outdoneMember)
 		}
 		a.outdone[member] = entry
 	}
-	if site != "" && entry.sites[site] || entry.count > 0 && now.Sub(entry.last) < outdoneGap {
+	if passedOver && entry.passed[site] || entry.count > 0 && now.Sub(entry.last) < outdoneGap {
 		a.access.Unlock()
 		return
 	}
 	if site != "" {
-		entry.sites[site] = true
+		entry.sites[site] = carrier
+	}
+	if passedOver {
+		entry.passed[site] = true
 	}
 	entry.count++
 	entry.last = now
@@ -105,14 +118,40 @@ func (s *Balancer) outdone(member, carrier, site string) {
 		return
 	}
 	delete(a.outdone, member)
-	if a.until == nil {
-		a.until = make(map[string]time.Time)
+	if a.testing == nil {
+		a.testing = make(map[string]*outdoneMember)
 	}
-	a.until[member] = now.Add(rest)
+	a.testing[member] = entry
 	a.access.Unlock()
-	s.logger.Warn("member ", member, " failed ", limit, " times where another one carried the connection, last: ", carrier, ": invalid for ", rest)
+	s.logger.Info("member ", member, " failed ", limit, " times where another one carried the connection, last: ", carrier, ": testing it with the sites that failed")
+	go s.testOutdone(member, entry)
+}
+
+// testOutdone tests a member outdone too often with the sites that failed through it, and sets it
+// aside if it fails; not when a connection was answered through it, or the network changed, since.
+func (s *Balancer) testOutdone(member string, entry *outdoneMember) {
+	err := s.monitor.FailsSites(member, entry.sites) // entry is no longer counted in: only read here
+	rest := s.failoverRest()
+	a := &s.aside
+	a.access.Lock()
+	if a.testing[member] != entry {
+		a.access.Unlock()
+		return
+	}
+	delete(a.testing, member)
+	if err != nil {
+		if a.until == nil {
+			a.until = make(map[string]time.Time)
+		}
+		a.until[member] = time.Now().Add(rest)
+	}
+	a.access.Unlock()
+	if err == nil {
+		s.logger.Info("member ", member, " is kept: the sites that failed answer through it, or nowhere")
+		return
+	}
+	s.logger.Warn("member ", member, " is invalid for ", rest, ": ", err)
 	a.notify()
-	s.dialFailed(context.Background(), member)
 }
 
 // answeredThrough forgets what counted against member: a connection was answered through it.
@@ -120,6 +159,7 @@ func (s *Balancer) answeredThrough(member string) {
 	a := &s.aside
 	a.access.Lock()
 	delete(a.outdone, member)
+	delete(a.testing, member)
 	_, wasAside := a.until[member]
 	delete(a.until, member)
 	a.access.Unlock()
@@ -134,7 +174,7 @@ func (s *Balancer) InterfaceUpdated(ctx context.Context) {
 	a := &s.aside
 	a.access.Lock()
 	wasAside := len(a.until) > 0
-	a.outdone, a.until = nil, nil
+	a.outdone, a.testing, a.until = nil, nil, nil
 	a.access.Unlock()
 	if wasAside {
 		a.notify()

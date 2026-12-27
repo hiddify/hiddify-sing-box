@@ -24,11 +24,13 @@ import (
 // connections to several different sites fail through an outbound within a short time, and none
 // was answered meanwhile, the outbound is suspect. Sites that answered before, through any outbound
 // in this run, say so by themselves. One that never did may be down, or blocked at its end,
-// whatever the outbound: when enough sites fail only with those counted, the outbound is tested
-// without a mark, and compared with others (h_failure_proof.go).
+// whatever the outbound: when enough sites fail only with those counted, the outbound is compared
+// with others (h_failure_proof.go).
 //
-// A suspect outbound is marked unavailable for now, tentative as a staged test's miss is (see
-// confirmed): the app shows it, its open connections stay, and it is tested at once. The test
+// A suspect outbound is tested in the background, at once or when retest_gap has passed since its
+// last test (h_retest_gap.go): until the test ends it keeps its last
+// result, for the app and the groups, so it stays in use. It was shown as unavailable meanwhile, and
+// a server that worked seemed lost and searched for again each time a few sites failed. The test
 // decides: the URL test, and then the sites that failed, each with a TLS handshake to its port 443
 // (carriesSites). It fails, and the outbound is marked failed with that reason (a balancer closes its
 // connections then), unless the URL test answers and one of the sites answers through it again. A
@@ -40,7 +42,7 @@ import (
 //
 // Only an outbound whose last result answered is suspected: one that already failed, or was never
 // tested, waits for its cycle, as its failures say nothing new. Nor is one suspected sooner than min
-// interval after its last test or mark.
+// interval after its last test or check.
 
 var _ adapter.DialObserver = (*OutboundMonitoring)(nil)
 
@@ -88,8 +90,8 @@ type dialFailures struct {
 // ObserveDial implements [adapter.DialObserver]. A connection that was answered forgets the
 // outbound's failures and notes its destination as one that works; a failed one counts its
 // destination. The failures of check.failures different destinations within check.window have the
-// outbound tested (testFailing): marked unavailable for now if that many answered before, through
-// any outbound; otherwise unmarked, and compared with others.
+// outbound tested (testFailing), and compared with others unless that many answered before, through
+// any outbound.
 func (m *OutboundMonitoring) ObserveDial(outboundTag string, destination string, err error) {
 	if err == nil {
 		if state := m.getState(outboundTag); state != nil && !state.answeredConn.Load() {
@@ -97,6 +99,11 @@ func (m *OutboundMonitoring) ObserveDial(outboundTag string, destination string,
 		}
 	}
 	m.siteFailures.observe(outboundTag, destination, err, time.Now())
+	if err == nil && !m.answersOnlyPing(destination) {
+		if state := m.getState(outboundTag); state != nil {
+			state.dropWaiting() // it works: no test for the failures before
+		}
+	}
 	check := m.failureCheck.Load()
 	if check == nil || outboundTag == "" {
 		return
@@ -172,17 +179,14 @@ func (m *OutboundMonitoring) countFailure(check *failureCheck, outboundTag strin
 	}
 }
 
-// testFailing tests outboundTag at once with sites, the hosts that failed through it
-// (carriesSites); the test's result is the outbound's. Without needProof it is first marked
-// unavailable for now, tentative, with reason as its error: the groups keep its last result until
-// the test ends, so its open connections stay; the catch-all group, which the app reads, shows it
-// unavailable for now. With needProof the sites may be the ones that are down: it is not marked,
-// and not tested when there is no other outbound to compare it with.
+// testFailing tests outboundTag, once retest_gap has passed since its last test, with sites, the hosts that failed through it
+// (carriesSites); the test's result is the outbound's, which keeps its last one until then: its open
+// connections stay, new ones go through it, and the app shows its ping. With needProof the sites may
+// be the ones that are down: it is not tested when there is no other outbound to compare it with.
 //
 // It does so if the outbound's last result answered, no test of it runs, and its last failure check
 // is at least check.minInterval ago. An outbound that answered its test more recently than that is
-// not marked either, but compared: a ping just answered says nothing of the sites, and one bad from
-// the start is found while the first pages fail to open.
+// compared too: a ping just answered says nothing of the sites.
 func (m *OutboundMonitoring) testFailing(outboundTag string, check *failureCheck, reason string, sites []string, needProof bool) {
 	m.access.Lock()
 	running := m.started && !m.closed
@@ -229,43 +233,27 @@ func (m *OutboundMonitoring) testFailing(outboundTag string, check *failureCheck
 		needProof = true
 	}
 	state.failureChecked = time.Now()
-	if needProof {
-		state.mu.Unlock()
-		m.logger.Info("MONITORING ", outboundTag, ": ", reason, ": testing it against others")
-		m.enqueueTask(&testTask{
-			outboundTag: outboundTag,
-			cycleID:     m.cycleSeq.Load(),
-			priority:    true,
-			reason:      "failure check: " + reason,
-			sites:       sites,
-			needProof:   true,
-		})
-		return
-	}
-	// unavailable for now, as a staged test's miss at its mark (applyInterim): the groups keep the
-	// confirmed result until the test ends
-	if !state.tentative {
-		state.confirmed = state.history
-		state.confirmed.IsFromCache = state.from_cache
-	}
-	state.history.Delay = TimeoutDelay
-	state.history.Time = time.Now()
-	state.history.Error = reason
-	state.from_cache = false
-	state.tentative = true
-	groupTags := state.groupTags
 	state.mu.Unlock()
-	m.logger.Warn("MONITORING ", outboundTag, ": ", reason, ": unavailable for now, testing it")
-	m.emitGroupEvent(groupTags)
+	against := ""
+	if needProof {
+		against = " against others"
+	}
+	m.logger.Info("MONITORING ", outboundTag, ": ", reason, ": testing it", against)
 	task := &testTask{
 		outboundTag: outboundTag,
 		cycleID:     m.cycleSeq.Load(),
 		priority:    true,
 		reason:      "failure check: " + reason,
 		sites:       sites,
+		needProof:   needProof,
 	}
-	if !m.enqueueTask(task) {
-		m.logger.Info("MONITORING ", outboundTag, ": a test of it is queued or running: its result tells")
+	asked := m.afterGap(state, true, func(due bool) { // see h_retest_gap.go
+		if due && !m.enqueueTask(task) {
+			m.logger.Info("MONITORING ", outboundTag, ": a test of it is queued or running: its result tells")
+		}
+	})
+	if !asked {
+		m.logger.Info("MONITORING ", outboundTag, ": a test of it waits already: its result tells")
 	}
 }
 

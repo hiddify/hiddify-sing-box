@@ -63,48 +63,46 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
   result yet, is skipped and tried again 3 seconds later. After 10 tries it is tested anyway.
 - When an outbound works after failing, the outbounds already tested through it are tested
   again.
-- Some events test at once: a connection that fails through a balancer member, a selector that
+- Connections that fail through a balancer member have it tested, each test at least `retest_gap` (30 s) after the
+  end of its last one: they fail many at a time, and each asked for a ping. One asked for sooner waits its
+  turn, one for all of them, and is dropped when a connection is answered through the outbound, or it is tested
+  or the network changes meanwhile. The outbound keeps its result until then.
+- Some events test at once: a selector that
   switches to another outbound (the new selection is tested, and so are the outbounds that
   depend on the selector), or an outbound that finished connecting, such as Psiphon, WARP or DNSTT.
   Such a test runs right away, beside the cycle's tests, not behind them: it does not wait for
   one of the `workers`, which a cycle of timeouts can hold for seconds. Its result reaches the
   groups' subscribers at once, past `debounce_window`.
 - A test asked for is one attempt, one ping, with marks `on_demand_timeouts` (2 s, 4 s and
-  10 s unless set). The last mark is its deadline; the others only tell the app how it goes with
-  no answer yet: the one before the deadline shows the outbound as unavailable for now, the
-  earlier ones as being tested (delay 0, unless it shows as untested already). Both come marked
+  10 s unless set). The last mark is its deadline; the others only tell the app that there is
+  no answer yet: they show the outbound as being tested (delay 0, unless it shows as untested already), never as
+  failed. This comes marked
   `Tentative`, which hiddify-core does not count as a failed proxy in its connection state. An
-  outbound that worked in this run starts at the second mark: it keeps its result until it shows
-  as unavailable for now. The answer shows at once, however late: an answer at 5 s replaces the
-  miss shown at 4 s. A failed attempt ends the test at once, failed for good;
+  outbound that worked in this run keeps its result until the test is over. The answer shows at once, however late. A failed attempt ends the test at once, failed for good;
   it is not tried again (a failed attempt used to be tried again at every mark, up to three
   pings per tap).
   A test asked for while a test of the same outbound runs (the cycle's, or an earlier tap) joins
   it and takes its result: one ping at a time per outbound. Two at once pinged the proxy twice,
   and the one that ended last wrote the result, so a late failure replaced a fresh answer. A
-  group's new selection is not tested again when it was measured in the last 15 s: under load,
+  group's new selection is not tested again when it was measured in the last `retest_gap`: under load,
   that second ping read 2549 ms for a 59 ms member and the group moved on.
 - With `failure_check`, the connections the router opens tell when an outbound goes down,
   long before its next cycle. When connections to `failures` different sites (hosts) fail through
   an outbound within `window` (they do not open, or the outbound closes them before any answer
-  while the app waits), with none answered through it meanwhile, it shows as unavailable for now
-  and is tested at once: the URL test, then the sites that failed. It is marked failed only when
-  that test fails; its open connections stay until then. Only an outbound whose last result in
+  while the app waits), with none answered through it meanwhile, it is tested
+  in the background (at once, or `retest_gap` after its last test): the URL test, then the sites that failed. It is marked failed only when
+  that test fails; until then it keeps its last result and stays in use. Only an outbound whose last result in
   this run answered is tested so; one that failed, was never tested, or has only a cached result waits for its cycle.
-  Nor is one marked sooner than `min_interval` after its last test. Many failed
+  Nor is one tested so sooner than `min_interval` after its last test. Many failed
   connections to one site count once: a site that is down, or blocked at the exit, does not make
   the proxy look dead. Sites that never answered may be down themselves: when they are needed to
   reach the number, the outbound is not marked but compared with other outbounds. Connections closed or canceled by the app do not
   count. See [failure check](#failure-check).
 - The log says why every test runs and what every lowest-delay group decides: lines prefixed
   `MONITORING` (test, result, cycle, the stages of a staged test) and `LOWEST` (the member kept
-  or taken, with the fastest one and the reason), at the info level.
-  The first mark is for an outbound nothing is known of yet: no result of this run, or only the
-  one cached from the previous run. An outbound that worked in this run keeps its result past
-  it, instead of showing as unavailable after one slow answer, and its stages start at the
-  second mark (3 s, then the 10 s deadline).
-  Groups never see the miss, only the last confirmed result, so a balancer does not take a slow
-  member for dead, move away from it and cut its connections, on a miss its next attempt answers.
+  or taken, with the fastest one and the reason), at the info level. An outbound that worked in this run keeps its
+  result until its test is over, for the app and the groups, so a balancer does not take a slow member for dead,
+  move away from it and cut its connections.
 - A test's delay is published, and the test ends, as soon as the URL test answers. The IP lookup
   that follows it, which can take as long again, runs apart from the test, so neither the test's
   worker nor the groups wait for it, and brings the IP information when it is done. At most 4
@@ -116,7 +114,7 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
 - When a cycle's test of an outbound that worked fails while a [balancer](balancer.en.md) has open
   connections through it, it is made a second time, 1 second later, before it counts: the
   balancer closes those connections when the test fails, and one lost ping is no reason to. The
-  outbound shows as unavailable for now meanwhile. One without open connections is not tested twice.
+  outbound keeps its result meanwhile. One without open connections is not tested twice.
 - A test that has not returned after five times `url_test_timeout` plus 4 seconds (an outbound
   whose dial ignores its deadline, as one into a native library may) counts as failed, and its
   worker goes on. Otherwise a few such outbounds would hold every worker, and the cycle, for
@@ -232,7 +230,8 @@ through the outbound itself. The answer is `URLTestHistory.ServerIpInfo`, beside
 | `workers` | int | `10` | Tests that run at once. |
 | `url_test_timeout` | duration | `5s` | Longest time for one test of the cycle, and for one IP information request. |
 | `keep_top` | object | | Use only the fastest few of the lazy outbounds; see [lazy outbounds and keep top](keep-top.en.md). |
-| `on_demand_timeouts` | list of durations | `["2s", "4s", "10s"]` | The marks of a test asked for, one attempt: being tested at the first ones with no answer, unavailable for now at the one before the last, which is the deadline; both tentative. The first mark is skipped for an outbound that worked in this run. |
+| `on_demand_timeouts` | list of durations | `["2s", "4s", "10s"]` | The marks of a test asked for, one attempt: with no answer by one before the last, the outbound shows as being tested (tentative), unless it worked in this run; the last is the deadline. |
+| `retest_gap` | duration | `30s` | The least time between the end of an outbound's last test and one that failed connections through it ask for, or its selection by a group. |
 | `idle_timeout` | duration | `10m` | Stop testing after this long with no connections. |
 | `debounce_window` | duration | `500ms` | How long to collect results before groups get an update. |
 
@@ -310,9 +309,8 @@ connection at once, before their server has seen the request, so a server that t
 connection and closes it unanswered opens all of them. Five sites that answered before in this
 run, through any outbound, and fail now say the outbound is down. When `failures` such hosts fail within `window` of the first, and no connection through the outbound was answered meanwhile, the
 outbound is suspect, if its last result in this run answered and is at least `min_interval` old (else see below).
-It is marked unavailable for now, with the reason as its error, tentative as a staged test's miss
-is: the app shows it, while the groups keep its last result, so a balancer does not close its
-connections. It is tested at once: its URL test, and then up to three of the sites that failed,
+It is tested in the background, at once or `retest_gap` after its last test: until the test ends it keeps its last result, for the app and
+the groups, so it stays in use and a balancer does not close its connections. The test is its URL test, and then up to three of the sites that failed,
 each with a TLS handshake to its port 443 through the outbound, where any byte back is an answer.
 It works if the URL test and one of the sites answer; otherwise it is marked failed with why, and
 the groups leave it (a balancer closes its connections) as after any failed test. A ping alone
@@ -322,7 +320,7 @@ whenever a few sites failed at once, until its next test an `interval` later.
 
 Sites that never answered may be down, or blocked at their end, themselves; or the outbound was bad
 from the start, answers its ping, and no site ever answered through it. When `failures` hosts fail
-only with such sites counted, the outbound is tested without a mark, and compared: if none of the
+only with such sites counted, the outbound is compared: if none of the
 three sites answers through it, they are tried through up to three other working outbounds (those
 that carried a connection first, then the fastest; no group, no `direct`). A site that answers there
 is not down, so the outbound is marked failed. If none answers there either, its result stands.
@@ -335,8 +333,7 @@ through a server that carries nothing no name is resolved, and the apps open no 
 could fail. It is the outbound the DNS server is reached through (its `detour`; for a group of
 servers, the one they share), or the member a group uses now. "No such name" is an answer.
 
-An outbound whose URL test answered less than `min_interval` ago is only compared, never marked: one
-bad from the start is found while the first pages fail to open. Failure checks of one outbound are
+An outbound whose URL test answered less than `min_interval` ago is only compared, `retest_gap` after that test. Failure checks of one outbound are
 at least `min_interval` apart.
 
 An outbound that failed for its sites keeps them: its later tests ask for them too, with the same
@@ -361,11 +358,11 @@ through it, when any other connection through it does, or when they answer nowhe
 |---|---|---|---|
 | `failures` | int | `5` | How many different hosts must fail through an outbound. |
 | `window` | duration | `30s` | How long the failures are counted for, from the first. |
-| `min_interval` | duration | `30s` | How long after its last test an outbound may be marked for its failures, and the least time between two failure checks of it. |
+| `min_interval` | duration | `30s` | How long after its last test an outbound may be tested for its failures without a comparison, and the least time between two failure checks of it. |
 
 What the app ends itself (a browser's losing Happy Eyeballs leg, a page left) does not count,
 nor does a connection the app said nothing on (a preconnect the destination dropped). The log
-says `MONITORING <tag>: N sites failed through it in Ns, last: <error>: unavailable for now, testing it`, and then the test's result; for sites not known to work, `…: testing it against others`.
+says `MONITORING <tag>: N sites failed through it in Ns, last: <error>: testing it`, and then the test's result; for sites not known to work, `…: testing it against others`.
 
 A hot reload changes `interval`, `idle_timeout`, `measure_jitter`, `transfer_check` and
 `failure_check` on the running monitoring, with `keep_top`; the other fields need a restart. The transfer check, turned

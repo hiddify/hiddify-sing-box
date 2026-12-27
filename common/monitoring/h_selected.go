@@ -25,11 +25,12 @@ func (m *OutboundMonitoring) selectedOf(tag string) string {
 
 // recentResult is how long a result of this run spares the selection a test: a group that moved
 // to a member on the cycle's result tested it again seconds later, and under load that second
-// ping read 2549 ms for a 59 ms member, and the group moved on.
+// ping read 2549 ms for a 59 ms member, and the group moved on. Keep top uses it; the selection's own
+// test has retest_gap.
 const recentResult = 15 * time.Second
 
 // testSelected tests, before everything else queued, the outbound a group's selection leads to:
-// its ping is the one the user is looking at. Not when it was measured in the last recentResult.
+// its ping is the one the user is looking at. Not when it was measured in the last retest_gap.
 func (m *OutboundMonitoring) testSelected(groupTag string) {
 	tag := m.selectedOf(groupTag)
 	if tag == "" {
@@ -37,10 +38,10 @@ func (m *OutboundMonitoring) testSelected(groupTag string) {
 	}
 	if state := m.getState(tag); state != nil {
 		state.mu.Lock()
-		recent := state.workedLocked() && time.Since(state.history.Time) < recentResult
+		recent := state.workedLocked() && time.Since(state.history.Time) < m.retestGap
 		state.mu.Unlock()
 		if recent {
-			m.logger.Info("MONITORING ", tag, ": not tested again (the selection of ", groupTag, "): measured in the last ", recentResult)
+			m.logger.Info("MONITORING ", tag, ": not tested again (the selection of ", groupTag, "): measured in the last ", m.retestGap)
 			return
 		}
 	}

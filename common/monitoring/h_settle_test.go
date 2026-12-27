@@ -126,10 +126,10 @@ func TestH_MonitoringPublishesTheDelayBeforeTheIPLookup(t *testing.T) {
 	require.Less(t, time.Since(start), time.Second)
 }
 
-// A test asked for runs in stages: "testing" at the first mark, unavailable for now at the second,
-// both tentative; the answer of the one attempt wins, however late; and the groups never see the
-// miss, only the last confirmed result, so none takes the member for dead on it.
-func TestH_MonitoringStagedTestShowsTheMissThenTheAnswer(t *testing.T) {
+// A test asked for shows "testing" at its marks, tentative, and never as failed before it is over;
+// the answer of the one attempt wins, however late. An outbound that worked keeps its result, for the
+// app and the groups, until then.
+func TestH_MonitoringStagedTestShowsNoFailureBeforeItsEnd(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -178,22 +178,17 @@ func TestH_MonitoringStagedTestShowsTheMissThenTheAnswer(t *testing.T) {
 	require.Equal(t, int64(1), dials.Load(), "a slow proxy is pinged once")
 
 	// only the previous run's result: the app shows it as untested already, so "testing" changes
-	// nothing and its cached delay keeps ordering the list; a miss shows at the second mark,
-	// tentative for the app too (hiddify-app #2685)
+	// nothing and its cached delay keeps ordering the list, until the answer
 	dialDelay.Store(int64(900 * time.Millisecond))
 	setHistory(m, "slow", 70, true, nil)
-	start = time.Now()
 	require.NoError(t, m.TestNow("slow"))
-	require.Never(t, func() bool { return appSees() != 70 }, 500*time.Millisecond, 5*time.Millisecond, "the cached delay stays through the first mark")
-	require.Eventually(t, func() bool { return appSees() == TimeoutDelay }, time.Second, 5*time.Millisecond, "unavailable for now at the second mark")
-	require.Greater(t, time.Since(start), 700*time.Millisecond)
-	require.True(t, m.OutboundsHistory("")["slow"].Tentative, "the miss is tentative for the app too (hiddify-app #2685)")
-	require.Eventually(t, func() bool { d := appSees(); return d > 0 && d < TimeoutDelay }, time.Second, 5*time.Millisecond, "the late answer shows at once")
+	require.Never(t, func() bool { return appSees() != 70 }, 850*time.Millisecond, 5*time.Millisecond, "the cached delay stays through both marks")
+	require.Eventually(t, func() bool { d := appSees(); return d != 70 && d > 0 && d < TimeoutDelay }, time.Second, 5*time.Millisecond, "the late answer shows at once")
 	require.Equal(t, int64(2), dials.Load(), "one ping per test")
 	dialDelay.Store(int64(450 * time.Millisecond))
 
-	// the outbound worked in this run: the first mark does not apply, its result stays through
-	// the slow answer, and the answer replaces it; a miss would come at the second mark
+	// the outbound worked in this run: its result stays through the slow answer, and the
+	// answer replaces it
 	setHistory(m, "slow", 70, false, nil)
 	start = time.Now()
 	require.NoError(t, m.TestNow("slow"))
@@ -202,16 +197,13 @@ func TestH_MonitoringStagedTestShowsTheMissThenTheAnswer(t *testing.T) {
 	require.Greater(t, time.Since(start), 400*time.Millisecond, "the answer came from the first attempt")
 	require.Equal(t, appSees(), groupSees())
 
-	// the outbound worked in this run and answers only after the second mark: the miss shows
-	// there, not at the first, and the group keeps the last confirmed result through it
+	// the outbound worked in this run and answers only after the second mark: its result
+	// stays, for the app and the group
 	dialDelay.Store(int64(900 * time.Millisecond))
 	setHistory(m, "slow", 70, false, nil)
-	start = time.Now()
 	require.NoError(t, m.TestNow("slow"))
-	require.Eventually(t, func() bool { return appSees() == TimeoutDelay }, 2*time.Second, 5*time.Millisecond, "a miss at the second mark shows as unavailable")
-	require.Greater(t, time.Since(start), 700*time.Millisecond, "not at the first mark")
-	require.Equal(t, uint16(70), groupSees(), "the group keeps the last confirmed result through the miss")
-	require.Eventually(t, func() bool { d := appSees(); return d > 0 && d < TimeoutDelay }, 2*time.Second, 5*time.Millisecond, "the late answer shows at once")
+	require.Never(t, func() bool { return appSees() != 70 || groupSees() != 70 }, 850*time.Millisecond, 5*time.Millisecond, "in use, with its result, until the test is over")
+	require.Eventually(t, func() bool { d := appSees(); return d != 70 && d > 0 && d < TimeoutDelay }, 2*time.Second, 5*time.Millisecond, "the late answer shows at once")
 	require.Equal(t, appSees(), groupSees(), "the answer is confirmed for the group too")
 	require.Equal(t, int64(4), dials.Load(), "one ping per test")
 
@@ -235,11 +227,9 @@ func TestH_MonitoringStagedTestShowsTheMissThenTheAnswer(t *testing.T) {
 	require.Less(t, time.Since(start), 1500*time.Millisecond, "not waiting for the deadline")
 }
 
-// A member whose only result is the one cached from the previous run has nothing to keep through
-// a miss: the groups see the miss, so lowest-delay leaves a cached pick that does not answer for
-// one that does. They used to keep the cached result, marked as fresh, and stayed on a member the
-// app showed as not responding while others worked.
-func TestH_MonitoringMissOfACachedMemberIsSeenByTheGroups(t *testing.T) {
+// A member whose only result is the one cached from the previous run keeps it, as cached, until its
+// test is over: any real ping takes the selection from a cached one meanwhile.
+func TestH_MonitoringCachedMemberFailsWhenItsTestDoes(t *testing.T) {
 	never := &fakeOutbound{tag: "cached", dial: func(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -257,10 +247,7 @@ func TestH_MonitoringMissOfACachedMemberIsSeenByTheGroups(t *testing.T) {
 
 	require.NoError(t, m.TestNow("cached"))
 	groupSees := func() uint16 { return m.OutboundsHistory("grp")["cached"].Delay }
-	require.Eventually(t, func() bool { return m.OutboundsHistory("")["cached"].Delay == TimeoutDelay }, 2*time.Second, 5*time.Millisecond)
-	require.Equal(t, TimeoutDelay, groupSees(), "nothing of this run to keep: the group sees the miss")
-	require.True(t, m.OutboundsHistory("grp")["cached"].Tentative, "marked tentative, so the group does not close its connections on it (hiddify-app #2637)")
-	require.True(t, m.OutboundsHistory("")["cached"].Tentative, "the app's view is marked too, so hiddify-core does not count it as failed (hiddify-app #2685)")
+	require.Never(t, func() bool { return groupSees() != 70 || !m.OutboundsHistory("grp")["cached"].IsFromCache }, time.Second, 5*time.Millisecond)
 	require.Eventually(t, func() bool {
 		his := m.OutboundsHistory("grp")["cached"]
 		return his.Delay == TimeoutDelay && !his.Tentative

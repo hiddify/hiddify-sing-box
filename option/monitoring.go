@@ -11,9 +11,12 @@ type MonitoringOptions struct {
 	URLTestTimeout badoption.Duration `json:"url_test_timeout,omitempty"`
 	IdleTimeout    badoption.Duration `json:"idle_timeout,omitempty"`
 	// H: a test asked for (a tap, a selection) is one attempt: with no answer by the first of
-	// these it shows as unavailable for now (tentative); the last is its deadline. The answer
+	// these it shows as being tested, unless it worked before; the last is its deadline. The answer
 	// shows at once. Empty is 2s, 4s, 10s.
 	OnDemandTimeouts badoption.Listable[badoption.Duration] `json:"on_demand_timeouts,omitempty"` //H
+	// H: the least time between the end of an outbound's last test and one that failed connections
+	// through it ask for, or its selection by a group. Empty is 30s.
+	RetestGap badoption.Duration `json:"retest_gap,omitempty"` //H
 	// H: retired, no effect. The monitoring no longer probes an IPv6 address through the
 	// outbounds: it learns their IPv6 from the connections the router carries, see the route
 	// option ipv6_fallback. Kept so a config that set it still loads.

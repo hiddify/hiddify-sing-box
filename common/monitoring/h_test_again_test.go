@@ -64,8 +64,9 @@ func TestH_MissedTestIsAskedAgainBeforeConnectionsClose(t *testing.T) {
 					running = false
 				case <-time.After(5 * time.Millisecond):
 				}
-				if his := m.OutboundsHistory("group")["proxy"]; !c.fails {
-					require.Less(t, his.Delay, TimeoutDelay, "the group saw the miss as a failure")
+				if !c.fails {
+					require.Less(t, m.OutboundsHistory("group")["proxy"].Delay, TimeoutDelay, "the group saw the miss as a failure")
+					require.Less(t, m.OutboundsHistory("")["proxy"].Delay, TimeoutDelay, "the app saw it")
 				}
 			}
 			require.Equal(t, c.tests, dials.Load())

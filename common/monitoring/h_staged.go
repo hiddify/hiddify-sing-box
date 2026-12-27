@@ -10,7 +10,7 @@ import (
 	"github.com/sagernet/sing/common/json/badoption"
 )
 
-// defaultOnDemandTimeouts: testing at 2 s, unavailable for now at 4 s, failed at 10 s; see
+// defaultOnDemandTimeouts: testing at 2 s and 4 s, failed at 10 s; see
 // stagedURLTest.
 var defaultOnDemandTimeouts = []time.Duration{2 * time.Second, 4 * time.Second, 10 * time.Second}
 
@@ -30,26 +30,21 @@ func onDemandTimeouts(options badoption.Listable[badoption.Duration]) []time.Dur
 
 // stagedURLTest is the URL test of a test asked for: a tap on a proxy, a selection. It is one
 // attempt, a single ping, with the last mark as its deadline. The marks before the last only tell
-// the app how it goes while there is no answer: the one just before the deadline shows the
-// outbound as unavailable for now, and the earlier ones as being tested (both tentative, see
-// applyInterim and confirmed). By default that is "testing" at 2 s, unavailable for now at 4 s
-// and failed at 10 s. The answer wins at once, however late; a failure ends the test at once,
+// the app that there is no answer yet: they show the outbound as being tested (tentative, see
+// applyInterim and confirmed), never as unavailable, which only the end of the test says. The answer wins at once, however late; a failure ends the test at once,
 // failed for good. A failed attempt used to be tried again at each mark, a second and third ping
 // that cost more than it found.
 //
-// An outbound that worked in this run (worked) starts at the second mark: it keeps its result,
-// with no "testing" in between, until it shows as unavailable for now.
+// An outbound that worked in this run (worked) keeps its result, with no "testing" in between, until
+// the test is over.
 func (m *OutboundMonitoring) stagedURLTest(parent context.Context, link string, out adapter.Outbound, interim func(adapter.URLTestHistory, bool), worked bool) (uint16, error) {
 	marks := m.onDemand
-	if worked && len(marks) > 1 {
-		marks = marks[1:]
-	}
 	if factor := m.timeoutFactor(out); factor != 1 {
 		marks = scaleMarks(marks, factor)
 	}
 	deadline := marks[len(marks)-1]
-	notices := marks[:len(marks)-1] // the last of them: unavailable for now; the others: testing
-	if interim == nil {
+	notices := marks[:len(marks)-1]
+	if interim == nil || worked {
 		notices = nil
 	}
 	ctx, cancel := context.WithTimeout(parent, deadline)
@@ -90,13 +85,8 @@ func (m *OutboundMonitoring) stagedURLTest(parent context.Context, link string, 
 		case <-due:
 			timer = nil
 			notices = notices[1:]
-			if len(notices) > 0 {
-				m.logger.Info("MONITORING ", out.Tag(), ": no answer after ", time.Since(start).Round(time.Millisecond), ": testing")
-				interim(adapter.URLTestHistory{Time: time.Now()}, true)
-			} else {
-				m.logger.Info("MONITORING ", out.Tag(), ": no answer after ", time.Since(start).Round(time.Millisecond), ": unavailable for now")
-				interim(adapter.URLTestHistory{Time: time.Now(), Delay: TimeoutDelay}, true)
-			}
+			m.logger.Info("MONITORING ", out.Tag(), ": no answer after ", time.Since(start).Round(time.Millisecond), ": testing")
+			interim(adapter.URLTestHistory{Time: time.Now()}, true)
 		}
 	}
 }

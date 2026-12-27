@@ -14,6 +14,7 @@ func (state *outboundState) takeLocked(old *outboundState) {
 	state.tentative = old.tentative
 	state.confirmed = old.confirmed
 	state.failureChecked = old.failureChecked
+	state.testedAt = old.testedAt
 	state.answeredConn.Store(old.answeredConn.Load())
 	state.failedSites.Store(old.failedSites.Load())
 }

@@ -26,6 +26,27 @@ func refuses(text string) dialFunc {
 	return func(context.Context, string, M.Socksaddr) (net.Conn, error) { return nil, errors.New(text) }
 }
 
+// carries answers a site's TLS handshake, not as TLS: an answer all the same (monitoring's siteAnswers).
+func carries(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	near, far := net.Pipe()
+	go func() {
+		defer far.Close()
+		if _, err := far.Read(make([]byte, 16<<10)); err == nil {
+			_, _ = far.Write([]byte("HTTP/1.1 400 Bad Request"))
+		}
+	}()
+	return near, nil
+}
+
+// tested waits for the tests of the members outdone too often.
+func (s *Balancer) tested(t *testing.T) {
+	require.Eventually(t, func() bool {
+		s.aside.access.Lock()
+		defer s.aside.access.Unlock()
+		return len(s.aside.testing) == 0
+	}, 5*time.Second, time.Millisecond)
+}
+
 // passed lets the gap between two counted failures of every member pass.
 func (s *Balancer) passed(by time.Duration) {
 	s.aside.access.Lock()
@@ -115,6 +136,7 @@ func TestH_BalancerSetAside(t *testing.T) {
 	for _, strategy := range []string{StrategyLowestDelay, StrategyPool, StrategyRoundRobin, StrategyConsistentHashing, StrategyStickySessions} {
 		t.Run(strategy, func(t *testing.T) {
 			a, b := newFake("a"), newFake("b")
+			a.dial, b.dial = refuses("broken"), carries
 			options := asideOptions()
 			options.Strategy = strategy
 			options.InterruptExistConnections = true
@@ -137,9 +159,10 @@ func TestH_BalancerSetAside(t *testing.T) {
 			}
 			fail := func(times int) {
 				for range times {
-					lb.outdone("a", "b", "")
+					lb.outdone("a", "b", "site.example", false)
 					lb.passed(2 * outdoneGap)
 				}
+				lb.tested(t)
 			}
 			open, peer := net.Pipe()
 			defer peer.Close()
@@ -174,11 +197,13 @@ func TestH_BalancerSetAside(t *testing.T) {
 // The only member that works is used, set aside or not.
 func TestH_BalancerSetAsideLast(t *testing.T) {
 	a, b := newFake("a"), newFake("b")
+	a.dial, b.dial = refuses("broken"), carries
 	lb, _, _ := newMonitoredBalancer(t, asideOptions(), a, b)
 	for range 5 {
-		lb.outdone("a", "b", "")
+		lb.outdone("a", "b", "site.example", false)
 		lb.passed(2 * outdoneGap)
 	}
+	lb.tested(t)
 	lb.update(map[string]*adapter.URLTestHistory{"a": his(50), "b": his(60)})
 	require.Equal(t, "b", lb.Now())
 	require.Equal(t, "a", lb.failoverMember([]adapter.Outbound{b}, N.NetworkTCP).Tag(), "better than none")
@@ -189,28 +214,31 @@ func TestH_BalancerSetAsideLast(t *testing.T) {
 // Failures of one moment count once, and so does one site.
 func TestH_BalancerOutdoneCounts(t *testing.T) {
 	a, b := newFake("a"), newFake("b")
+	a.dial, b.dial = refuses("broken"), carries
 	lb, _, _ := newMonitoredBalancer(t, asideOptions(), a, b)
 	aside := func() bool { members, _ := lb.membersAside(); return members["a"] }
 	for range 50 {
-		lb.outdone("a", "b", "")
+		lb.outdone("a", "b", "site.example", false)
 	}
 	require.False(t, aside(), "a burst")
 	lb.answeredThrough("a")
 	for range 50 {
-		lb.outdone("a", "b", "blocked.example")
+		lb.outdone("a", "b", "blocked.example", true)
 		lb.passed(2 * outdoneGap)
 	}
 	require.False(t, aside(), "one site")
 	for _, site := range []string{"1.example", "2.example", "3.example", "4.example"} {
+		lb.tested(t)
 		require.False(t, aside())
-		lb.outdone("a", "b", site)
+		lb.outdone("a", "b", site, true)
 		lb.passed(2 * outdoneGap)
 	}
+	lb.tested(t)
 	require.True(t, aside())
 	lb.options.FailoverInvalidAfter = 0
 	lb.InterfaceUpdated(context.Background())
 	for range 9 {
-		lb.outdone("a", "b", "")
+		lb.outdone("a", "b", "site.example", false)
 		lb.passed(2 * outdoneGap)
 	}
 	require.False(t, aside(), "off")
@@ -220,7 +248,13 @@ func TestH_BalancerOutdoneCounts(t *testing.T) {
 // connections fail through a, whose tests answer, and are carried by b. After five, a is not asked.
 func TestH_BalancerSetAsideRouted(t *testing.T) {
 	a, b := newFake("a"), newFake("b")
-	a.dial, b.dial = refuses("broken"), echo("ok", 0)
+	a.dial = refuses("broken")
+	b.dial = func(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+		if destination.Fqdn == "site.example" { // the test of a, with the site that failed
+			return carries(ctx, network, destination)
+		}
+		return echo("ok", 0)(ctx, network, destination)
+	}
 	lb, monitor, ctx := newMonitoredBalancer(t, asideOptions(), a, b)
 	service.MustRegister[adapter.DialObserver](ctx, monitor)
 	manager := route.NewConnectionManager(ctx, log.NewNOPFactory().NewLogger("connection"))
@@ -246,10 +280,11 @@ func TestH_BalancerSetAsideRouted(t *testing.T) {
 			lb.aside.access.Lock()
 			defer lb.aside.access.Unlock()
 			entry := lb.aside.outdone["a"]
-			return len(lb.aside.until) > 0 || entry != nil && entry.count == i+1
+			return len(lb.aside.until) > 0 || len(lb.aside.testing) > 0 || entry != nil && entry.count == i+1
 		}, 2*time.Second, time.Millisecond)
 		lb.passed(2 * outdoneGap)
 	}
+	lb.tested(t)
 	aside, back := lb.membersAside()
 	require.True(t, aside["a"])
 	require.Greater(t, back, time.Duration(0))
@@ -270,12 +305,12 @@ func TestH_BalancerSetAsideWorker(t *testing.T) {
 	options.FailoverRest = badoption.Duration(300 * time.Millisecond)
 	options.FailoverInvalidAfter = 1
 	a, b := newFake("a"), newFake("b")
-	a.dial, b.dial = refuses("a"), refuses("b")
+	a.dial, b.dial = refuses("a"), carries
 	lb, monitor, _ := newMonitoredBalancer(t, options, a, b)
 	_ = monitor
 	require.NoError(t, lb.PostStart())
 	defer lb.Close()
-	lb.outdone("a", "b", "")
+	lb.outdone("a", "b", "site.example", false)
 	require.Eventually(t, func() bool { members, _ := lb.membersAside(); return members["a"] && len(lb.aside.changed) == 0 }, 2*time.Second, time.Millisecond)
 	require.Eventually(t, func() bool { members, _ := lb.membersAside(); return len(members) == 0 }, 2*time.Second, time.Millisecond)
 }
@@ -302,4 +337,77 @@ func TestH_BalancerFailoverSiteDown(t *testing.T) {
 	require.Greater(t, a.dialed.Load(), first)
 	require.Equal(t, 1, lb.newFailoverOutbound(a, a, metadata).limit())
 	require.Equal(t, 3, lb.newFailoverOutbound(a, a, &adapter.InboundContext{Domain: "up.example"}).limit())
+}
+
+// Five failures that another member made good have the member tested, and the test decides, not
+// the count: one that carries a site again, or whose sites answer nowhere now, stays in use.
+func TestH_BalancerOutdoneTestDecides(t *testing.T) {
+	outdone := func(lb *Balancer) {
+		for _, site := range []string{"1.example", "2.example", "3.example", "4.example", "5.example"} {
+			lb.outdone("a", "b", site, false)
+			lb.passed(2 * outdoneGap)
+		}
+	}
+	history := map[string]*adapter.URLTestHistory{"a": his(50), "b": his(200)}
+	for _, c := range []struct {
+		name string
+		a, b dialFunc
+		kept bool
+	}{
+		{"one site answers through it", func(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+			if destination.Fqdn == "5.example" {
+				return carries(ctx, network, destination)
+			}
+			return nil, errors.New("blocked")
+		}, carries, true},
+		{"the sites answer nowhere", refuses("a"), refuses("b"), true},
+		{"it carries none of them", refuses("a"), carries, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, b := newFake("a"), newFake("b")
+			a.dial, b.dial = c.a, c.b
+			lb, _, _ := newMonitoredBalancer(t, asideOptions(), a, b)
+			lb.update(history)
+			outdone(lb)
+			lb.tested(t)
+			lb.update(history)
+			if c.kept {
+				require.Equal(t, "a", lb.Now())
+			} else {
+				require.Equal(t, "b", lb.Now())
+			}
+		})
+	}
+
+	// the member stays in use while the test runs, and a connection answered through it meanwhile, or
+	// another network, makes the test's result old news
+	for name, event := range map[string]func(lb *Balancer){
+		"answered": func(lb *Balancer) { lb.answeredThrough("a") },
+		"network":  func(lb *Balancer) { lb.InterfaceUpdated(context.Background()) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			release, ended := make(chan struct{}), make(chan struct{}, 16)
+			a, b := newFake("a"), newFake("b")
+			a.dial = func(context.Context, string, M.Socksaddr) (net.Conn, error) {
+				<-release
+				return nil, errors.New("a")
+			}
+			b.dial = func(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+				ended <- struct{}{}
+				return carries(ctx, network, destination)
+			}
+			lb, _, _ := newMonitoredBalancer(t, asideOptions(), a, b)
+			outdone(lb)
+			lb.update(history)
+			require.Equal(t, "a", lb.Now(), "in use while it is tested")
+			event(lb)
+			close(release)
+			select {
+			case <-ended:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the sites were not tried again")
+			}
+			require.Never(t, func() bool { members, _ := lb.membersAside(); return members["a"] }, 200*time.Millisecond, 5*time.Millisecond)
+		})
+	}
 }

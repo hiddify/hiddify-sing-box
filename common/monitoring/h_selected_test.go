@@ -123,10 +123,10 @@ func TestH_MonitoringSelectionMeasuredJustNowIsNotTestedAgain(t *testing.T) {
 	require.Eventually(t, func() bool { return dials.Load() == 2 }, 2*time.Second, 5*time.Millisecond, "cached: tested")
 }
 
-// ageResult makes tag's result older than recentResult, so a selection test of it runs.
+// ageResult makes tag's result older than retest_gap, so a selection test of it runs.
 func ageResult(m *OutboundMonitoring, tag string) {
 	state := m.reg().outbounds[tag]
 	state.mu.Lock()
-	state.history.Time = time.Now().Add(-recentResult - time.Second)
+	state.history.Time = time.Now().Add(-m.retestGap - time.Second)
 	state.mu.Unlock()
 }

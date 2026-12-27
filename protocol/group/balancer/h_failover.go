@@ -386,10 +386,10 @@ func (o *failoverOutbound) ObserveAnswer() {
 	o.balancer.answeredThrough(carrier.Tag())
 	for _, member := range failed {
 		if member != carrier {
-			o.balancer.outdone(member.Tag(), carrier.Tag(), "")
+			o.balancer.outdone(member.Tag(), carrier.Tag(), o.site, false)
 		}
 	}
 	if o.passedOver != nil && o.passedOver != carrier {
-		o.balancer.outdone(o.passedOver.Tag(), carrier.Tag(), o.site)
+		o.balancer.outdone(o.passedOver.Tag(), carrier.Tag(), o.site, true)
 	}
 }

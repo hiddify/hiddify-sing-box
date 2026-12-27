@@ -183,17 +183,21 @@ func TestH_FailureCheckSaysNothingOffline(t *testing.T) {
 	require.False(t, tests.Load(), "not again within min_interval")
 }
 
-// A ping that answered a moment ago says nothing of the sites: an outbound bad from the start is
-// found while the first pages fail to open, not half a minute later.
-func TestH_FailureCheckDoesNotWaitAfterAPing(t *testing.T) {
+// A ping that answered a moment ago says nothing of the sites: the outbound is tested with them all
+// the same, once retest_gap has passed, and keeps its result until then.
+func TestH_FailureCheckWaitsAfterAPing(t *testing.T) {
 	m, _, _, other, tests := proofMonitor(t, false)
 	other.Store(true)
 	state := m.reg().outbounds["proxy"]
 	state.mu.Lock()
 	state.history.Time = time.Now()
+	state.testedAt = time.Now()
+	m.retestGap = 300 * time.Millisecond
 	state.mu.Unlock()
 	failSites(m, defaultFailureCheckFailures, errRefused)
-	require.False(t, isTentative(m), "compared, not marked")
+	time.Sleep(100 * time.Millisecond)
+	require.False(t, tests.Load(), "not yet")
+	require.Equal(t, uint16(120), lastResult(m).Delay)
 	testedAgain(t, m, tests)
 	require.Equal(t, TimeoutDelay, lastResult(m).Delay)
 }

@@ -124,8 +124,8 @@ func (m *OutboundMonitoring) settleLate(task *testTask, state *outboundState) {
 
 // applyInterim records what a test knows before it is done: the delay the URL test measured,
 // before the IP lookup that follows it (the ping shows at once, the IP comes when the lookup is
-// done), or a staged test's notice at a mark, tentative: "testing" (delay 0) or unavailable for
-// now (TimeoutDelay), while the groups keep its last confirmed result (see confirmed). The
+// done), or a staged test's notice at a mark, tentative: "testing" (delay 0), while the groups keep its
+// last confirmed result (see confirmed). Nothing shows it as failed before its test did. The
 // result is stored and the groups told, at once for a test that was asked for; the queue marks
 // stay for settle.
 func (m *OutboundMonitoring) applyInterim(task *testTask, state *outboundState, history adapter.URLTestHistory, tentative bool) {
@@ -164,20 +164,14 @@ func (m *OutboundMonitoring) applyInterim(task *testTask, state *outboundState, 
 	}
 }
 
-// confirmed is what a group reads of a member: a staged test's tentative miss is swapped for
+// confirmed is what a group reads of a member: a staged test's tentative notice (no answer yet) is swapped for
 // the member's last confirmed result, so no group takes it for dead, or moves away from it and
-// cuts its connections, on a miss that its attempt may still answer. The catch-all group, which
-// the app reads, sees the miss as it is, marked Tentative: the proxy shows as unavailable for
-// now, but hiddify-core does not count it as failed in its connection state (hiddify-app #2685:
-// a working proxy that took more than the first mark to answer turned the state to "no
-// available proxies", and back a moment later). A member with no result of this run (none, or
-// only the one cached from the previous run) has nothing to keep: the miss is all this run knows
-// of it, and the groups see it, so lowest-delay leaves a cached pick that does not answer for one
-// that does. It used to keep the cached result, marked as fresh, and stay on a member the app showed
-// as not responding while others worked. That miss comes marked Tentative: the group may send new
-// connections elsewhere, but the member is not dead until its test ends failed, so its open
-// connections stay (hiddify-app #2637: a working proxy's connections were cut a second after
-// start, and it answered in 313 ms right after).
+// cuts its connections, while its attempt may still answer. The catch-all group, which the app
+// reads, sees the notice as it is, marked Tentative: the proxy shows as being tested, and
+// hiddify-core does not count it as failed in its connection state (hiddify-app #2685). A member
+// whose last result in this run failed has nothing to keep, and the groups see the notice too. No
+// member is dead until its test ends failed, so its open connections stay (hiddify-app #2637: a
+// working proxy's connections were cut a second after start, and it answered in 313 ms right after).
 func (m *OutboundMonitoring) confirmed(groupTag, outboundTag string, his *adapter.URLTestHistory) *adapter.URLTestHistory {
 	if his == nil {
 		return his

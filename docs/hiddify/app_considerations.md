@@ -230,7 +230,7 @@ do about it. Items marked **Required** break or misbehave until they are handled
 - **Balancer `failover_delay`.** A connection its member did not open within it, or failed to, is
   opened through the best other member too. Off when unset; hiddify-core sends 4 s, for up to 3
   members (`failover_members`), and a member that failed 5 connections in a row that others carried
-  (`failover_invalid_after`) is left for 10 minutes; its ping still shows as measured. In the automatic modes
+  (`failover_invalid_after`) is tested in the background with the sites that failed, and left for 10 minutes only if that test fails; its ping still shows as measured. In the automatic modes
   hiddify-core keeps at least 3 proxies in use, also with a `keep-top` of 1 or 2. With
   `site_failures` (hiddify-core: 2), a site that keeps failing through its member goes through another one
   for `site_retry_after`. Nothing to change in the app.
@@ -245,12 +245,12 @@ do about it. Items marked **Required** break or misbehave until they are handled
   tested before the first cycle and again when the selection moves; a test asked for runs at
   once beside the cycle, one attempt with marks (`experimental.monitoring.on_demand_timeouts`,
   2 s, 4 s, 10 s by default): with no answer, the app sees the proxy as being tested at 2 s
-  (`url_test_delay` 0, the untested look) and as unavailable for now at 4 s, then the answer,
+  (`url_test_delay` 0, the untested look) and again at 4 s, then the answer,
   however late; 10 s is the deadline. Both notices come marked `Tentative` in
   `OutboundsHistory("")`: the test still runs, so hiddify-core's connection state treats them as
   pending (WAITING), not as a failed proxy. A proxy is pinged
   once, a failed attempt is not tried again. A tap while the proxy is being tested joins that test instead of a second
-  ping, and a selection measured in the last 15 s is not tested again. A ping cached from the
+  ping, and a selection measured in the last 30 s (`retest_gap`) is not tested again. A ping cached from the
   previous run decides nothing and is not shown: it orders the members until the real pings
   arrive, and the app's proxy list sorts by `sort_delay`, which carries it, while
   `url_test_delay` stays 0 for it. hiddify-core sets the
@@ -329,8 +329,8 @@ do about it. Items marked **Required** break or misbehave until they are handled
   report how every connection through an outbound went to the monitoring (`adapter.DialObserver`):
   answered at the destination's first byte, failed when it did not open or was closed before any
   answer while the app waited. An outbound whose last test answered and whose connections to that
-  many different hosts, each answered before through some outbound, fail within the window shows
-  as unavailable for now (`Tentative`, its connections stay) and is tested at once: the URL test,
+  many different hosts, each answered before through some outbound, fail within the window is
+  tested in the background, at least `retest_gap` (30 s) after its last test (it keeps its last result and its connections): the URL test,
   then a TLS handshake to a few of the sites that failed (a ping alone passes a server that closes
   every connection unanswered, hiddify-app #2991). It is marked failed only when that test fails,
   so the groups leave a dead server in seconds. The proxy list shows the reason as its error.

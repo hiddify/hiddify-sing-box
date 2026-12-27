@@ -243,6 +243,7 @@ func TestH_BalancerFailoverTestsMember(t *testing.T) {
 	monitor, err := monitoring.NewOutboundMonitoring(ctx, logger, option.MonitoringOptions{
 		URLs:           []string{server.URL},
 		Workers:        2,
+		RetestGap:      badoption.Duration(time.Millisecond),
 		DebounceWindow: badoption.Duration(20 * time.Millisecond),
 	})
 	require.NoError(t, err)

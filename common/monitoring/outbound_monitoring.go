@@ -128,10 +128,11 @@ type OutboundMonitoring struct {
 	cycleRunning atomic.Bool
 	networkSeq   atomic.Uint64 //H: counts network resets, see executeTask
 
-	networkRetest *time.Timer  // H: the pending retest after a network change, guarded by access
-	cycleAgain    atomic.Bool  // H: a cycle that ran during a network change runs once more
-	periodicCycle atomic.Bool  // H: the running cycle is a regular one of the schedule, see h_cycle.go
-	cycleStarted  atomic.Value // H: time.Time, see CycleStartedAt
+	retestGap     time.Duration // H: see h_retest_gap.go
+	networkRetest *time.Timer   // H: the pending retest after a network change, guarded by access
+	cycleAgain    atomic.Bool   // H: a cycle that ran during a network change runs once more
+	periodicCycle atomic.Bool   // H: the running cycle is a regular one of the schedule, see h_cycle.go
+	cycleStarted  atomic.Value  // H: time.Time, see CycleStartedAt
 
 	workerWG    sync.WaitGroup
 	schedulerWG sync.WaitGroup
@@ -175,6 +176,7 @@ func (m *OutboundMonitoring) retestAll() {
 		state.mu.Lock()
 		state.invalid = true
 		state.mu.Unlock()
+		state.dropWaiting() //H: every outbound is tested now
 	}
 	m.Touch()
 	m.periodicCycle.Store(false) //H: the results are of the old network; the groups take the new ones at once
@@ -321,6 +323,10 @@ func NewOutboundMonitoring(ctx context.Context, logger log.ContextLogger, option
 		options.DebounceWindow = badoption.Duration(defaultDebounceWindow)
 	}
 	onDemand := onDemandTimeouts(options.OnDemandTimeouts) //H
+	retestGap := options.RetestGap.Build()                 //H
+	if retestGap <= 0 {                                    //H
+		retestGap = defaultRetestGap //H
+	} //H
 
 	var history adapter.URLTestHistoryStorage
 	if historyFromCtx := service.PtrFromContext[urltest.HistoryStorage](ctx); historyFromCtx != nil {
@@ -350,7 +356,8 @@ func NewOutboundMonitoring(ctx context.Context, logger log.ContextLogger, option
 		workersCount:   options.Workers,
 		urlTestTimeout: options.URLTestTimeout.Build(),
 		debounceWindow: options.DebounceWindow.Build(),
-		onDemand:       onDemand, //H
+		onDemand:       onDemand,  //H
+		retestGap:      retestGap, //H
 
 		normalQueue: make(chan *testTask, 10000),
 		silentTests: make(chan struct{}, (silentFactor-1)*options.Workers), //H
@@ -544,12 +551,17 @@ func (m *OutboundMonitoring) InvalidateTest(outboundTag string) error {
 	state.invalid = true
 	state.mu.Unlock()
 
-	m.enqueueTask(&testTask{
-		outboundTag: outboundTag,
-		cycleID:     m.cycleSeq.Load(),
-		priority:    true,
-		reason:      "a connection through it failed", //H
-	})
+	m.afterGap(state, false, func(due bool) { //H: not one ping after the other, see h_retest_gap.go
+		if !due { //H
+			return //H
+		} //H
+		m.enqueueTask(&testTask{
+			outboundTag: outboundTag,
+			cycleID:     m.cycleSeq.Load(),
+			priority:    true,
+			reason:      "a connection through it failed", //H
+		})
+	}) //H
 
 	return nil
 }
@@ -592,7 +604,10 @@ func (m *OutboundMonitoring) Close() error {
 			m.networkRetest = nil
 		}
 		m.access.Unlock()
-		m.keepTopClose() //H
+		m.keepTopClose()                          //H
+		for _, state := range m.reg().outbounds { //H
+			state.dropWaiting() //H
+		} //H
 
 		// close(m.priorityQueue)
 		// close(m.normalQueue)
@@ -726,8 +741,8 @@ func (m *OutboundMonitoring) executeTask(task *testTask) {
 			delay, err = m.tester(m.ctx, task.outboundTag, interim, task.staged, worked)
 		}
 		if err != nil && !testedAgain && m.asksAgain(task, state, worked) { //H: one miss does not close its connections
-			testedAgain = true                     //H
-			if !m.missedOnce(task, err, interim) { //H: closed meanwhile
+			testedAgain = true            //H
+			if !m.missedOnce(task, err) { //H: closed meanwhile
 				return //H
 			} //H
 			goto again //H
@@ -748,6 +763,7 @@ func (m *OutboundMonitoring) executeTask(task *testTask) {
 	case <-time.After(m.testHardLimit(task)): //H: the outbound ignored its deadline; see settleLate
 		m.settleLate(task, state)
 	}
+	state.testEnded() //H
 
 }
 
@@ -1292,6 +1308,8 @@ type outboundState struct {
 	// H: history is a staged test's early miss, not a result; confirmed is the last result
 	tentative bool
 	confirmed adapter.URLTestHistory
+	testedAt  time.Time    // H: when its last test ended, see h_retest_gap.go
+	waiting   *waitingTest // H: the test failed connections asked for, until its turn
 
 	history adapter.URLTestHistory
 }

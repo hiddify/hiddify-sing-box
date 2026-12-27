@@ -34,8 +34,8 @@ balancer uses the delay from the last test:
 
 For UDP connections, the group uses only the members that support UDP, when there are any.
 
-When a connection through a member fails to open, that member is tested again at once; not when
-the app canceled the connection.
+When a connection through a member fails to open, that member is tested again, at once or `retest_gap` (30 s) after its last
+[test](monitoring.en.md); not when the app canceled the connection.
 
 ### When a member does not open a connection
 
@@ -49,7 +49,7 @@ carries the connection and counts as its member; the others are given up. TCP an
   that shares the server of a member already tried. Without any, one that answered in the previous run, and then one that
   is invalid (below).
 - A member that was only slow keeps its chance to open first.
-- One connection does not move the group's selection. The member that failed is tested at once, and the result decides.
+- One connection does not move the group's selection. The member that failed is tested (at most every `retest_gap`), and the result decides.
 - With no other member to try, the connection waits for its own, as without the option.
 - With `consistent-hashing`, `sticky-sessions` and `pool`, a site whose member is silent is
   reached from another member's address meanwhile.
@@ -57,8 +57,10 @@ carries the connection and counts as its member; the others are given up. TCP an
   [failure check](monitoring.en.md) and the tests: what the app has sent is never sent twice.
 
 A member may answer its tests and still fail the apps' connections. With `failover_invalid_after`, a member that failed
-that many connections in a row which another member then carried, up to the destination's first answer, is invalid
-for `failover_rest`: the strategy takes it for failed, so new connections go elsewhere at once.
+that many connections in a row which another member then carried, up to the destination's first answer, is tested
+in the background with the sites that failed, and stays in use meanwhile. Only when none of them answers through it, while one still
+does through the member that carried it, is it invalid for `failover_rest`: the strategy takes it for failed, so new connections go
+elsewhere at once. Otherwise it is kept, and counted from the start.
 
 - One connection answered through the member itself starts the count again. Failures within one second count as one, and
   one site that was moved off the member (`site_failures`) counts once.
@@ -232,7 +234,7 @@ until it fails (its first-alive goal).
 | `transfer_weight` | number | `0` | For `lowest-delay`: rank a member by its delay plus this many times the time its transfer check took, in ms; needs the monitoring's `transfer_check`. `0` ranks by delay alone. |
 | `failover_delay` | duration | `0` (off) | A connection its member did not open within this, or failed to, is opened through the next best member as well; the first to open carries it. |
 | `failover_members` | int | `3` | For `failover_delay`: how many members a connection may be opened through, its own included. |
-| `failover_invalid_after` | int | `0` (off) | For `failover_delay`: a member that failed this many connections in a row that another one carried is invalid. |
+| `failover_invalid_after` | int | `0` (off) | For `failover_delay`: a member that failed this many connections in a row that another one carried is tested with the sites that failed, and is invalid if that test fails. |
 | `failover_rest` | duration | `10m` | For `failover_invalid_after`: how long it is invalid. |
 | `site_failures` | int | `0` (off) | After this many failed connections in a row to one site through its member, the site goes through the best other member. |
 | `site_retry_after` | duration | `10m` | For `site_failures`: how long after the last failure the site goes to its own member again. |

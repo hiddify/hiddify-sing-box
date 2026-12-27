@@ -90,6 +90,13 @@ func isTentative(m *OutboundMonitoring) bool {
 	return state.tentative
 }
 
+func isTesting(m *OutboundMonitoring) bool {
+	state := m.reg().outbounds["proxy"]
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	return state.testing || state.priorityQueued
+}
+
 // closingServer takes every connection and closes it unanswered, as the server of hiddify-app
 // #2991 did with every site.
 func closingServer(t *testing.T) func(ctx context.Context) (net.Conn, error) {
@@ -114,17 +121,17 @@ func closingServer(t *testing.T) func(ctx context.Context) (net.Conn, error) {
 	}
 }
 
-// An outbound whose last test answered is marked unavailable for now as soon as its connections
-// to enough different sites fail, and tested at once: when its URL test answers but the sites
+// An outbound whose last test answered is tested at once, in the background, when its connections
+// to enough different sites fail: when its URL test answers but the sites
 // that failed do not answer through it, it is marked failed. A ping alone would keep it
 // (hiddify-app #2991: a server that took every connection and closed it unanswered answered every
-// test in 150 ms). Until the test ends the groups keep its last result, so its open connections
-// stay.
+// test in 150 ms). Until the test ends it keeps its last result, for the app and the groups: it was
+// shown as unavailable, and searched for again, each time a few sites failed.
 func TestH_FailureCheckMarksAnOutboundWhoseConnectionsFail(t *testing.T) {
 	release := make(chan struct{})
 	closing := closingServer(t)
 	m, dials := failureCheckMonitorWithSites(t, &option.FailureCheckOptions{}, 120, time.Minute, func(ctx context.Context) (net.Conn, error) {
-		<-release // the test of the sites waits, so the mark before it can be seen
+		<-release // the test of the sites waits, so what shows before it can be seen
 		return closing(ctx)
 	})
 	before := lastResult(m)
@@ -133,23 +140,17 @@ func TestH_FailureCheckMarksAnOutboundWhoseConnectionsFail(t *testing.T) {
 	require.Equal(t, before, lastResult(m), "fewer sites than failures: not marked")
 
 	failSite(m, "one-more.example", errRefused)
-	marked := lastResult(m)
-	require.Equal(t, TimeoutDelay, marked.Delay)
-	require.Contains(t, marked.Error, "5 sites failed through it")
-	require.True(t, isTentative(m), "unavailable for now, until its test ends")
-	his := m.OutboundsHistory("")["proxy"]
-	require.NotNil(t, his)
-	require.Equal(t, TimeoutDelay, his.Delay, "the app sees it unavailable")
-	require.True(t, his.Tentative, "for now")
-	require.Equal(t, uint16(120), m.confirmed("group", "proxy", his).Delay, "the groups keep it until the test ends: its connections stay")
+	require.Equal(t, before, lastResult(m), "in use, with its last result, until its test ends")
+	require.False(t, isTentative(m))
 	require.Eventually(t, func() bool { return dials.Load() > 0 }, 5*time.Second, 5*time.Millisecond, "tested at once")
+	require.Equal(t, before, lastResult(m), "its URL test answered, the sites are waited for")
 
 	close(release)
-	require.Eventually(t, func() bool { return !isTentative(m) }, 5*time.Second, 5*time.Millisecond, "the test ends")
+	require.Eventually(t, func() bool { return lastResult(m).Delay == TimeoutDelay }, 5*time.Second, 5*time.Millisecond, "the test ends")
 	failed := lastResult(m)
 	require.Equal(t, TimeoutDelay, failed.Delay, "the URL test answered, the sites did not: failed")
 	require.Contains(t, failed.Error, "sites that failed through it")
-	his = m.OutboundsHistory("")["proxy"]
+	his := m.OutboundsHistory("")["proxy"]
 	require.False(t, his.Tentative)
 	require.Equal(t, TimeoutDelay, m.confirmed("group", "proxy", his).Delay, "the groups see it failed")
 
@@ -169,7 +170,7 @@ func TestH_FailureCheckKeepsAnOutboundWhoseSitesAnswer(t *testing.T) {
 		return dialer.DialContext(ctx, "tcp", addr.String())
 	})
 	failSites(m, defaultFailureCheckFailures, errRefused)
-	require.Eventually(t, func() bool { return dials.Load() > 0 && !isTentative(m) }, 5*time.Second, 5*time.Millisecond, "tested at once")
+	require.Eventually(t, func() bool { return dials.Load() > 0 && !isTesting(m) }, 5*time.Second, 5*time.Millisecond, "tested at once")
 	result := lastResult(m)
 	require.Less(t, result.Delay, TimeoutDelay, "it answered: it works")
 	require.Empty(t, result.Error)
@@ -244,7 +245,6 @@ func TestH_FailureCheckFollowsTheSchedule(t *testing.T) {
 
 	m.SetSchedule(option.MonitoringOptions{Interval: badoption.Duration(time.Hour), FailureCheck: &option.FailureCheckOptions{Failures: 2}})
 	failSites(m, 2, errRefused)
-	require.Equal(t, TimeoutDelay, lastResult(m).Delay)
-	require.Eventually(t, func() bool { return dials.Load() > 0 && !isTentative(m) }, 5*time.Second, 5*time.Millisecond, "tested at once")
+	require.Eventually(t, func() bool { return dials.Load() > 0 && !isTesting(m) }, 5*time.Second, 5*time.Millisecond, "tested at once")
 	require.Equal(t, TimeoutDelay, lastResult(m).Delay, "its sites do not answer through it")
 }

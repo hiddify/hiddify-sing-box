@@ -14,6 +14,7 @@ import (
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/route"
+	"github.com/sagernet/sing/common/json/badoption"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/service"
@@ -27,7 +28,7 @@ func newMonitoredBalancer(t *testing.T, options option.BalancerOutboundOptions, 
 	t.Helper()
 	ctx, manager := newBalancerCtx(t, outs(members...)...)
 	logger := log.NewNOPFactory().NewLogger("test")
-	monitor, err := monitoring.NewOutboundMonitoring(ctx, logger, option.MonitoringOptions{})
+	monitor, err := monitoring.NewOutboundMonitoring(ctx, logger, option.MonitoringOptions{RetestGap: badoption.Duration(time.Millisecond)})
 	require.NoError(t, err)
 	service.MustRegisterPtr(ctx, monitor)
 	t.Cleanup(func() { monitor.Close() })

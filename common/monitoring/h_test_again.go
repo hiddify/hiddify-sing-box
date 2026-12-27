@@ -1,10 +1,6 @@
 package monitoring
 
-import (
-	"time"
-
-	"github.com/sagernet/sing-box/adapter"
-)
+import "time"
 
 // testAgainWait is the pause before the second test: a server that refused, or a network that lost
 // a few packets, may answer a moment later.
@@ -25,12 +21,10 @@ func (m *OutboundMonitoring) asksAgain(task *testTask, state *outboundState, wor
 	return m.carriesConnections(task.outboundTag)
 }
 
-// missedOnce shows the outbound as unavailable for now, as a staged test's early miss: the groups
-// keep its last result, so its connections stay (see confirmed). It then waits testAgainWait; false
-// when the monitoring closed meanwhile.
-func (m *OutboundMonitoring) missedOnce(task *testTask, missed error, interim func(adapter.URLTestHistory, bool)) bool {
-	m.logger.Info("MONITORING ", task.outboundTag, ": missed a test (", missed, ") and carries connections: unavailable for now, testing it again")
-	interim(adapter.URLTestHistory{Time: time.Now(), Delay: TimeoutDelay}, true)
+// missedOnce waits testAgainWait before the second test; false when the monitoring closed meanwhile.
+// The outbound keeps its last result, for the app and the groups: it has not failed yet.
+func (m *OutboundMonitoring) missedOnce(task *testTask, missed error) bool {
+	m.logger.Info("MONITORING ", task.outboundTag, ": missed a test (", missed, ") and carries connections: testing it again")
 	select {
 	case <-m.ctx.Done():
 		return false
