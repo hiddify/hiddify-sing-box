@@ -323,6 +323,7 @@ func buildConfig(options option.PsiphonOutboundOptions, timeout time.Duration, t
 	if err != nil {
 		return nil, E.Cause(err, "parse psiphon config")
 	}
+	withoutOldFiles(config) //H: see h_old_files.go
 
 	pick := func(explicit, fromConfig, fallback string) string {
 		if explicit != "" {
