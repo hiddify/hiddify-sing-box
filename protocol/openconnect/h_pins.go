@@ -40,8 +40,10 @@ func pinnedTLSConfig(config *tls.Config, pins []string) (*tls.Config, error) {
 		}
 		var valid bool
 		if kind == "pin-sha256" {
-			digest, err := base64.StdEncoding.Strict().DecodeString(value)
-			valid = err == nil && len(digest) == sha256.Size
+			// written without its padding, or its first characters, too
+			digits := strings.TrimRight(value, "=")
+			valid = len(value) >= 4 && len(value) <= base64.StdEncoding.EncodedLen(sha256.Size) && len(value)-len(digits) <= 1 &&
+				strings.Trim(digits, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/") == ""
 		} else if size, known := map[string]int{"": sha1.Size, "sha1": sha1.Size, "sha256": sha256.Size}[kind]; known {
 			// openconnect takes the first digits of a hash too, four at least
 			valid = len(value) >= 4 && len(value) <= 2*size && strings.Trim(value, "0123456789abcdefABCDEF") == ""

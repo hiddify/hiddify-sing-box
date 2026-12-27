@@ -150,13 +150,14 @@ func TestH_OpenConnectPins(t *testing.T) {
 	for _, pin := range []string{
 		hex.EncodeToString(whole[:]), strings.ToUpper(hex.EncodeToString(whole[:])), "sha1:" + hex.EncodeToString(key[:]),
 		"sha256:" + hex.EncodeToString(key256[:]), "sha256:" + hex.EncodeToString(key256[:2]), base64Key,
+		strings.TrimSuffix(base64Key, "="), base64Key[:30],
 	} {
 		require.True(t, accepts(pin), pin)
 		require.True(t, accepts("sha256:"+strings.Repeat("ab", 32), pin), pin)
 	}
 	require.False(t, accepts("sha256:"+strings.Repeat("ab", 32)))
 	require.False(t, accepts("sha1:"+hex.EncodeToString(key256[:20])))
-	for _, pin := range []string{"", "sha256:", "sha256:abc", "sha256:" + strings.Repeat("a", 65), "md5:abcd", "zzzz", base64Key[:30]} {
+	for _, pin := range []string{"", "sha256:", "sha256:abc", "sha256:" + strings.Repeat("a", 65), "md5:abcd", "zzzz", "pin-sha256:ab", "pin-sha256:ab==", "pin-sha256:ab%cd", base64Key + "A"} {
 		_, err := pinnedTLSConfig(nil, []string{pin})
 		require.Error(t, err, pin)
 	}
