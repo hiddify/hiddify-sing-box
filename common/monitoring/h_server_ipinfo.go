@@ -106,7 +106,7 @@ func (m *OutboundMonitoring) serverIpInfoOf(ctx context.Context, tag string, det
 	return m.serverIPs.lookup(ctx, ip, func() *ipinfo.IpInfo {
 		info, err := ipinfo.LookupIP(m.logger, ctx, detour, ip)
 		if err != nil {
-			m.logger.Warn("MONITORING server IP info of ", tag, ": ", err)
+			m.logger.Info("MONITORING server IP info of ", tag, ": ", err)
 			return nil
 		}
 		return info
@@ -155,8 +155,8 @@ func (m *OutboundMonitoring) learnServerIpInfo(tag string, out *outboundState, e
 	release := adapter.AcquireOutbound(out.outbound)
 	go func() {
 		defer release()
-		// as long as the exit's lookup may take, a few providers over
-		ctx, cancel := context.WithTimeout(m.ctx, 3*m.timeoutFactor(out.outbound)*m.urlTestTimeout)
+		// as long as the exit's lookup may take: time for a few services that do not answer
+		ctx, cancel := context.WithTimeout(m.ctx, ipinfo.LookupTries*m.timeoutFactor(out.outbound)*m.urlTestTimeout)
 		defer cancel()
 		info := m.serverIpInfoOf(ctx, tag, out.outbound, exit, known, knownFromCache)
 		if info == nil {

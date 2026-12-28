@@ -179,3 +179,30 @@ func TestH_MonitoringWaitingIpLookupsHoldNothing(t *testing.T) {
 	require.EqualValues(t, proxies, lookups.Load(), "one lookup each")
 	require.Eventually(t, func() bool { return len(m.ipLookups) == 0 }, time.Second, 5*time.Millisecond, "a slot was not freed")
 }
+
+// TestH_MonitoringSilentIpServiceDoesNotEndTheLookup: an IP service that never answers takes the
+// time of one URL test, not of the whole lookup; the next service tells the exit (hiddify-app
+// #3115).
+func TestH_MonitoringSilentIpServiceDoesNotEndTheLookup(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ip" {
+			<-r.Context().Done()
+			return
+		}
+		w.Write([]byte(`{"ip":"203.0.113.7","query":"203.0.113.7","country_code":"DE","countryCode":"DE"}`))
+	}))
+	t.Cleanup(server.Close)
+	var dialer net.Dialer
+	out := &fakeOutbound{tag: "node", dial: func(ctx context.Context, network string, to M.Socksaddr) (net.Conn, error) {
+		if to.Port == 443 {
+			return nil, net.ErrClosed // TLS services: refused at once
+		}
+		return dialer.DialContext(ctx, network, server.Listener.Addr().String())
+	}}
+	options := exitOptions(server)
+	options.URLTestTimeout = badoption.Duration(300 * time.Millisecond)
+	m := newTestMonitor(t, nil, options, out)
+	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
+	info := m.lookUpExit("node", m.reg().outbounds["node"])
+	require.NotNil(t, info, "the silent service ended the lookup")
+}

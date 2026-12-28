@@ -104,7 +104,7 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
   result until its test is over, for the app and the groups, so a balancer does not take a slow member for dead,
   move away from it and cut its connections.
 - A test's delay is published, and the test ends, as soon as the URL test answers. The IP lookup
-  that follows it, which can take as long again, runs apart from the test, so neither the test's
+  that follows it, which can take three times as long, runs apart from the test, so neither the test's
   worker nor the groups wait for it, and brings the IP information when it is done. At most 4
   lookups run at once, and one per outbound: a test that answers while its lookup runs starts no
   other. A lookup that waits for its turn does not keep a lazy outbound loaded. A failed lookup
@@ -159,7 +159,8 @@ Groups that subscribe to monitoring get one update for a burst of results, after
 
 If `ipinfo_url` is set, it is tried first. It must return JSON like ipapi.co's, with fields such
 as `ip`, `country_code`, `region`, `city`, `asn` and `org`. If it fails, these services are
-tried in turn, starting from a random one:
+tried in turn, starting from a random one. Each request may take `url_test_timeout` and the whole
+lookup three times that, so a service that does not answer leaves time for the others:
 
 - ipapi.co
 - ip-api.com
@@ -173,7 +174,8 @@ tried in turn, starting from a random one:
 When every one of them fails, as they do on a busy network where they rate-limit or time out,
 Cloudflare's own `cloudflare.com/cdn-cgi/trace` is asked, along with api.country.is and
 api.my-ip.io: it answers the address and the country only, with no rate limit.
-
+The last third of the lookup's time is kept for them. A service that fails is logged at `debug`, a
+lookup that found nothing at `info`.
 
 ### Where the server is
 

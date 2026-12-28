@@ -179,60 +179,63 @@ func (p *BaseProvider) fetchBody(ctx context.Context, detour N.Dialer) ([]byte, 
 	return body, t, nil
 }
 
-// GetIpInfo iterates over the providers to fetch and parse IP information.
+// GetIpInfo asks the providers one after another where the exit of detour is, until one answers.
 // When customURL is non-empty (subscription `ipinfo-url`), that endpoint is
 // tried first with the custom ipapi-compatible parser.
+//
+// ctx is the time of the whole lookup: each provider gets a share of it (tryTimeout), and the last
+// share is kept for the fallback providers.
 func GetIpInfo(logger log.Logger, ctx context.Context, detour N.Dialer, customURL ...string) (*IpInfo, uint16, error) {
 	var lastErr error
+	timeout := tryTimeout(ctx)
+	ask := func(ctx context.Context, provider Provider) (*IpInfo, uint16, error) {
+		tryCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		return provider.GetIPInfo(tryCtx, detour)
+	}
+	providersCtx := ctx
+	if deadline, limited := ctx.Deadline(); limited {
+		var cancel context.CancelFunc
+		providersCtx, cancel = context.WithDeadline(ctx, deadline.Add(-timeout))
+		defer cancel()
+	}
 	if len(customURL) > 0 {
 		if u := strings.TrimSpace(customURL[0]); u != "" {
 			p := NewCustomIpApiProvider(u)
-			testCtx, cancel := context.WithTimeout(ctx, C.TCPTimeout)
-			ipInfo, t, err := p.GetIPInfo(testCtx, detour)
-			cancel()
+			ipInfo, t, err := ask(providersCtx, p)
 			if err == nil {
 				return ipInfo, t, nil
 			}
-			logger.Warn("custom ipinfo-url failed, falling back: ", p.GetName(), " ", err)
+			logger.Info("custom ipinfo-url failed, falling back: ", p.GetName(), " ", err)
 			lastErr = err
 		}
 	}
 	startIndex := rand.Intn(len(providers))
-	for i := 0; i < len(providers); i++ {
-		select {
-		case <-ctx.Done():
-			return nil, 65535, ctx.Err()
-		default:
-		}
+	for i := 0; i < len(providers) && providersCtx.Err() == nil; i++ {
 		provider := providers[(i+startIndex)%len(providers)]
-		testCtx, cancel := context.WithTimeout(ctx, C.TCPTimeout)
-		ipInfo, t, err := provider.GetIPInfo(testCtx, detour)
-		cancel()
+		ipInfo, t, err := ask(providersCtx, provider)
 		if err != nil {
-			logger.Warn("Failed try ", i, " to get IP info: ", provider.GetName(), " ", err)
+			logger.Debug("Failed try ", i, " to get IP info: ", provider.GetName(), " ", err)
 			lastErr = err
 			continue
 		}
 		return ipInfo, t, nil
 	}
 	startIndex = rand.Intn(len(fallbackProviders))
-	for i := 0; i < len(fallbackProviders); i++ {
-		select {
-		case <-ctx.Done():
-			return nil, 65535, ctx.Err()
-		default:
-		}
+	for i := 0; i < len(fallbackProviders) && ctx.Err() == nil; i++ {
 		provider := fallbackProviders[(i+startIndex)%len(fallbackProviders)]
-		testCtx, cancel := context.WithTimeout(ctx, C.TCPTimeout)
-		ipInfo, t, err := provider.GetIPInfo(testCtx, detour)
-		cancel()
+		ipInfo, t, err := ask(ctx, provider)
 		if err != nil {
-			logger.Warn("Failed try ", i, " to get IP info: ", provider.GetName(), " ", err)
+			logger.Debug("Failed fallback try ", i, " to get IP info: ", provider.GetName(), " ", err)
+			lastErr = err
 			continue
 		}
 		return ipInfo, t, nil
 	}
-	return nil, 65535, fmt.Errorf("unable to retrieve IP info: %v", lastErr)
+	if lastErr == nil {
+		lastErr = ctx.Err() // over before the first try
+	}
+	return nil, 65535, fmt.Errorf("unable to retrieve IP info: %w", lastErr)
 }
 
 // func init() {

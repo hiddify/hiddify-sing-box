@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"net/netip"
 	"strings"
+	"time"
 
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
@@ -34,22 +35,41 @@ var lookupProviders = []func(ip string) Provider{
 	},
 }
 
+// LookupTries is how many providers that do not answer a lookup has time for.
+const LookupTries = 3
+
+// tryTimeout is how long one provider may take in a lookup that has until the deadline of ctx: a
+// share of it, so a provider that does not answer leaves time to ask others. Providers that refuse
+// at once (429) take next to nothing of it, and more of them are asked.
+func tryTimeout(ctx context.Context) time.Duration {
+	deadline, limited := ctx.Deadline()
+	if !limited {
+		return C.TCPTimeout
+	}
+	return min(time.Until(deadline)/LookupTries, C.TCPTimeout)
+}
+
 // LookupIP asks the providers, through detour, where ip is: the IP info of an address other than
 // the one detour exits from, such as the server a proxy connects to. Asked through the proxy,
 // neither the network the device is on nor the provider learns which servers the device uses.
 // An answer counts only when it has a country and is about ip: a provider that ignores the
-// address in its URL answers for the exit instead.
+// address in its URL answers for the exit instead. ctx is the time of the whole
+// lookup, see tryTimeout.
 func LookupIP(logger log.Logger, ctx context.Context, detour N.Dialer, ip netip.Addr) (*IpInfo, error) {
 	ip = ip.Unmap()
 	address := ip.String()
 	var lastErr error
+	timeout := tryTimeout(ctx)
 	start := rand.Intn(len(lookupProviders))
 	for i := range lookupProviders {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			if lastErr == nil {
+				lastErr = err // over before the first try
+			}
+			break
 		}
 		provider := lookupProviders[(start+i)%len(lookupProviders)](address)
-		tryCtx, cancel := context.WithTimeout(ctx, C.TCPTimeout)
+		tryCtx, cancel := context.WithTimeout(ctx, timeout)
 		info, _, err := provider.GetIPInfo(tryCtx, detour)
 		cancel()
 		if err == nil {

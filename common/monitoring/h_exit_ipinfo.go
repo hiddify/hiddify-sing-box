@@ -134,9 +134,10 @@ func (m *OutboundMonitoring) registeredNow(tag string, out *outboundState) bool 
 }
 
 // lookUpExit asks, through the outbound, where its exit is; nil when the lookup failed or the
-// monitoring was closed.
+// monitoring was closed. Each service may take as long as a URL test: with that as the time of the
+// whole lookup, the first one that did not answer ended it, and no other was asked.
 func (m *OutboundMonitoring) lookUpExit(tag string, out *outboundState) *ipinfo.IpInfo {
-	ctx, cancel := context.WithTimeout(m.ctx, m.timeoutFactor(out.outbound)*m.urlTestTimeout)
+	ctx, cancel := context.WithTimeout(m.ctx, ipinfo.LookupTries*m.timeoutFactor(out.outbound)*m.urlTestTimeout)
 	defer cancel()
 	info, _, err := ipinfo.GetIpInfo(m.logger, ctx, out.outbound, m.ipInfoURL)
 	if err != nil {
