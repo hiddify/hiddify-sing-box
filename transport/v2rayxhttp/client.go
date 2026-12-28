@@ -118,6 +118,7 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 }
 
 func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
+	ctx = hWithoutTrace(ctx) //H: a trace of the request that dials through us is not for ours
 	options := c.options
 	mode := c.options.Mode
 	sessionId := ""
@@ -370,6 +371,7 @@ func createHTTPClient(dest M.Socksaddr, dialer N.Dialer, options *option.V2RayXH
 	var trackConn func(net.Conn) net.Conn //H: set below, once the client exists
 	var silence *hSilence                 //H: the same
 	dialContext := func(ctxInner context.Context) (net.Conn, error) {
+		ctxInner = hWithoutTrace(ctxInner)                                                         //H: a dial may make other requests, see h_trace.go
 		conn, err := dialer.DialContext(adapter.ContextForMultiplexSession(ctxInner), "tcp", dest) //H: a selector in the detour ends it
 		if err != nil {
 			return nil, err
@@ -408,6 +410,7 @@ func createHTTPClient(dest M.Socksaddr, dialer N.Dialer, options *option.V2RayXH
 		transport = &http3.Transport{
 			QUICConfig: quicConfig,
 			Dial: func(ctx context.Context, addr string, tlsCfg *gotls.Config, cfg *quic.Config) (*quic.Conn, error) {
+				ctx = hWithoutTrace(ctx)                                                                         //H
 				udpConn, dErr := dialer.DialContext(adapter.ContextForMultiplexSession(ctx), N.NetworkUDP, dest) //H
 				if dErr != nil {
 					return nil, dErr
