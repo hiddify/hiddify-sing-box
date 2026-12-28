@@ -24,7 +24,7 @@ func TestH_SendBudget(t *testing.T) {
 		var workers []*SendingWorker
 		var total int64
 		for range connections {
-			worker := NewSendingWorker(&Connection{Config: config})
+			worker := NewSendingWorker(&Connection{Config: config, roundTrip: &RoundTripInfo{}})
 			for worker.Push(newPayload(1332)) {
 			}
 			workers = append(workers, worker)
@@ -33,7 +33,7 @@ func TestH_SendBudget(t *testing.T) {
 			if length < sendWindowLeast {
 				t.Fatal(name, ": a window has only ", length)
 			}
-			if test.budget == nil && length < config.GetSendingBufferSize() {
+			if test.budget == nil && length < config.hUsefulSending(0) {
 				t.Fatal(name, ": a session has ", length, " as others are busy")
 			}
 		}

@@ -324,7 +324,8 @@ func buildMieruServerConfig(_ context.Context, options option.MieruInboundOption
 	if err := hSetServerFragment(config, options.TCPFragment); err != nil { //H
 		return nil, nil, err //H
 	} //H
-	return config, userNames, nil //H
+	hSetServerListener(config, options.TCPCongestion) //H
+	return config, userNames, nil                     //H
 }
 
 func validateMieruInboundOptions(options option.MieruInboundOptions) error {

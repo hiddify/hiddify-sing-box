@@ -164,7 +164,6 @@ type SendingWorker struct {
 	remoteNextNumber           uint32
 	controlWindow              uint32
 	fastResend                 uint32
-	windowSize                 uint32
 	firstUnacknowledgedUpdated bool
 	closed                     bool
 }
@@ -175,7 +174,6 @@ func NewSendingWorker(kcp *Connection) *SendingWorker {
 		fastResend:       2,
 		remoteNextNumber: 32,
 		controlWindow:    kcp.Config.GetSendingInFlightSize(),
-		windowSize:       kcp.Config.GetSendingBufferSize(),
 	}
 	worker.window = NewSendingWindow(worker, worker.OnPacketLoss)
 	worker.window.budget = budgetOf(kcp.Config) //H
@@ -271,7 +269,7 @@ func (w *SendingWorker) Push(b *buf.Buffer) bool {
 		return false
 	}
 
-	if w.window.Len() > w.windowSize || !w.window.budget.allows(w.window.Len()) { //H
+	if w.window.Len() > w.conn.Config.hUsefulSending(w.conn.roundTrip.SmoothedTime()) || !w.window.budget.allows(w.window.Len()) { //H
 		return false
 	}
 
