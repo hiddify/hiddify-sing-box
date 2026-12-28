@@ -9,6 +9,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const slowInside = false
+
 func set(conn syscall.RawConn, algorithm string) error {
 	return control.Raw(conn, func(fd uintptr) error {
 		if err := unix.SetsockoptString(int(fd), unix.IPPROTO_TCP, unix.TCP_CONGESTION, algorithm); err != nil {

@@ -15,7 +15,7 @@ The inbound gets the same block. That is all, for any proxy:
 - **Over UDP** (Hysteria2, TUIC, Juicity, ShadowQUIC, Shadowsocks' UDP, HTTP/3): its packets are mended.
 - **Over TCP** (VLESS, VMess, Trojan, Shadowsocks, Reality, WebSocket, gRPC …): its connections travel over UDP of the same port, in one QUIC
   connection that is mended. TCP itself can not be: the system has slowed down before anything else sees the loss. This needs no root, and sends with
-  BBR on iOS, Windows and macOS too, where no app can choose that for TCP. Open the port for UDP as well.
+  BBR on iOS and macOS too, which have none for TCP. Open the port for UDP as well.
 - **Where UDP does not get through**, the connections go over TCP as without `mend`: after 0.6 seconds the first time, then at once for two minutes.
 
 For packets alone there is also the finalmask `{"type": "mend", "settings": {"password": "…", "order": 0}}`; `order` keeps the packets in order for up to so
