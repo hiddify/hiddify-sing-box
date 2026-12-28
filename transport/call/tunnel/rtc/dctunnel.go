@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"sync"
 	"sync/atomic"
 
 	"github.com/sagernet/sing-box/transport/call/tunnel"
@@ -16,12 +15,6 @@ import (
 )
 
 const chunkSize = 994
-
-type chunkBuf struct {
-	chunks [][]byte
-	count  int
-	size   int
-}
 
 type DCTunnel struct {
 	dc        *webrtc.DataChannel
@@ -36,7 +29,7 @@ type DCTunnel struct {
 	flow      *FlowGate //H
 	maxQueued uint64    // what flow lets wait on the channel, 0 is hFlowHighWater //H
 
-	recvBufs  sync.Map
+	chunks    chunkBufs
 	sendMsgID atomic.Uint32
 }
 
@@ -164,21 +157,7 @@ func (t *DCTunnel) handleChunk(data []byte) {
 		t.deliverMessage(cp)
 		return
 	}
-	val, _ := t.recvBufs.LoadOrStore(id, &chunkBuf{chunks: make([][]byte, total)})
-	cb := val.(*chunkBuf)
-	if idx < len(cb.chunks) && cb.chunks[idx] == nil {
-		cp := make([]byte, len(payload))
-		copy(cp, payload)
-		cb.chunks[idx] = cp
-		cb.count++
-		cb.size += len(cp)
-	}
-	if cb.count == total {
-		t.recvBufs.Delete(id)
-		out := make([]byte, 0, cb.size)
-		for _, c := range cb.chunks {
-			out = append(out, c...)
-		}
+	if out := t.chunks.add(id, idx, total, payload); out != nil {
 		t.deliverMessage(out)
 	}
 }
