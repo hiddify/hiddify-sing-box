@@ -5,6 +5,7 @@ import (
 	"net"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/windows"
@@ -28,7 +29,7 @@ func hListen(t *testing.T, algorithm, address string) net.Listener {
 	return listener
 }
 
-// A connection that leaves the machine has BBR2 once connected, those inside it keep the system's.
+// A connection to the internet has BBR2, those that may stay inside the machine keep the system's.
 func TestH_TCPCongestion(t *testing.T) {
 	system := hOf(t, hListen(t, System, "0.0.0.0:0").(*net.TCPListener))
 	probe := net.ListenConfig{Control: Control("bbr")}
@@ -38,7 +39,7 @@ func TestH_TCPCongestion(t *testing.T) {
 	}
 	defer listener.Close()
 	require.Equal(t, algorithms["bbr"], hOf(t, listener.(*net.TCPListener)), "a listener that asks for it")
-	for _, address := range []string{"0.0.0.0:0", "127.0.0.1:0"} {
+	for _, address := range []string{"0.0.0.0:0", ":0", "127.0.0.1:0"} {
 		require.Equal(t, system, hOf(t, hListen(t, "", address).(*net.TCPListener)), address)
 	}
 
@@ -57,19 +58,21 @@ func TestH_TCPCongestion(t *testing.T) {
 	client, server := dial("", net.JoinHostPort("127.0.0.1", port))
 	require.NotEqual(t, algorithms["bbr"], client, "inside the machine")
 	require.Equal(t, algorithms["bbr"], server, "accepted ones inherit their listener's")
-	addresses, err := net.InterfaceAddrs()
-	require.NoError(t, err)
-	for _, address := range addresses {
-		ip := address.(*net.IPNet).IP
-		if ip.To4() == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
-			continue
+	// what the control leaves on the socket, without a connection
+	control := func(algorithm, address string) (value int) {
+		dialer := net.Dialer{Timeout: 50 * time.Millisecond, Control: func(network, address string, conn syscall.RawConn) error {
+			require.NoError(t, Control(algorithm)(network, address, conn))
+			return conn.Control(func(fd uintptr) {
+				value, _ = windows.GetsockoptInt(windows.Handle(fd), windows.IPPROTO_TCP, tcpCongestionAlgorithm)
+			})
+		}}
+		if conn, err := dialer.Dial("tcp4", address); err == nil {
+			conn.Close()
 		}
-		outside := net.JoinHostPort(ip.String(), port)
-		client, _ = dial("", outside)
-		require.Equal(t, algorithms["bbr"], client)
-		client, _ = dial("cubic", outside)
-		require.Equal(t, algorithms["cubic"], client)
-		return
+		return value
 	}
-	t.Log("no address to dial but the loopback")
+	require.Equal(t, algorithms["bbr"], control("", "203.0.113.1:443"), "the internet")
+	require.Equal(t, system, control("", "192.168.254.253:443"), "a private address")
+	require.Equal(t, algorithms["bbr"], control("bbr", "192.168.254.253:443"), "asked for")
+	require.Equal(t, algorithms["cubic"], control("cubic", "203.0.113.1:443"), "asked for")
 }

@@ -19,7 +19,8 @@ const (
 
 // Control sets algorithm on each TCP socket; Default, where there is one, when it is empty. A socket to or on this
 // machine itself keeps the system's: nothing is lost there, and BBR costs more. Where that is much (slowInside), so
-// does a listener on all addresses, whose connections are mostly of this machine, unless algorithm names one.
+// does, unless algorithm names one, a listener on all addresses, whose connections are mostly of this machine, and a
+// socket to a private address, which may be this machine's own or a virtual machine on it.
 func Control(algorithm string) control.Func {
 	if algorithm == System {
 		return nil
@@ -28,10 +29,10 @@ func Control(algorithm string) control.Func {
 		if !strings.HasPrefix(network, "tcp") {
 			return nil
 		}
-		if target, err := netip.ParseAddrPort(address); err == nil {
-			if target.Addr().Unmap().IsLoopback() || slowInside && algorithm == "" && target.Addr().IsUnspecified() {
-				return nil
-			}
+		target, err := netip.ParseAddrPort(address)
+		ip := target.Addr().Unmap()
+		if err == nil && ip.IsLoopback() || slowInside && algorithm == "" && maybeInside(ip) {
+			return nil
 		}
 		if algorithm == "" {
 			_ = set(conn, Default) // the system may not have it
@@ -39,4 +40,9 @@ func Control(algorithm string) control.Func {
 		}
 		return set(conn, algorithm)
 	}
+}
+
+// maybeInside: ip is not valid for ":port", a listener on all addresses.
+func maybeInside(ip netip.Addr) bool {
+	return !ip.IsValid() || ip.IsUnspecified() || ip.IsPrivate() || ip.IsLinkLocalUnicast()
 }
