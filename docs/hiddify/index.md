@@ -61,7 +61,7 @@ an English and a Persian version.
 - [XDRIVE](features/transports/xdrive.en.md): Xray's storage transport, a VLESS connection carried in files on Google Drive, S3 or another storage service, so the client never contacts the server (build tag `with_xdrive`).
 - [Raw transport](features/transports/raw.en.md): the `raw` transport, so configs converted from Xray load.
 - [Custom gRPC paths](features/transports/grpc-custom-path.en.md): Xray-style multi-segment gRPC paths in `service_name`.
-- [finalmask](features/transports/finalmask.en.md): Xray's finalmask masks (fragment, noise, header-custom, xdns over UDP, TCP or DoH, udphop, merge, oob and more) on every connection an outbound dials.
+- [finalmask](features/transports/finalmask.en.md): Xray's finalmask masks (fragment, noise, header-custom, xdns over UDP, TCP or DoH, udphop, merge, oob, decoy222 and more) on every connection an outbound dials.
 - [mend](features/transports/mend.en.md): repairs the packets a bad line loses, for any proxy, with one setting on both ends; also carries proxies over TCP on UDP (draft, off by default).
 - [Shadowsocks simple-obfs server](features/transports/shadowsocks-obfs.en.md): a simple-obfs server on Shadowsocks inbounds, with a decoy when obfs or login fails.
 - [rmux](features/transports/rmux.en.md): one more multiplex protocol for many connections in one, next to smux, yamux and h2mux.
@@ -99,7 +99,7 @@ Hiddify's features build on these projects. Each feature page names what it take
 - [reF1nd/sing-box](https://github.com/reF1nd/sing-box): DNS group, WireGuard recovery and other fixes.
 - [kyochikuto/sing-box-plus](https://github.com/kyochikuto/sing-box-plus): the WARP scanner's WireGuard probe.
 - [XTLS/Xray-core](https://github.com/XTLS/Xray-core): XHTTP, mKCP, XDRIVE, finalmask, VLESS encryption.
-- [patterniha/Xray-core](https://github.com/patterniha/Xray-core): the `merge` and `oob` masks.
+- [patterniha/Xray-core](https://github.com/patterniha/Xray-core): the `merge`, `oob` and `decoy222` masks.
 - [PoriyaVali/mirage](https://github.com/PoriyaVali/mirage): the `mirage` mask.
 - [amnezia-vpn/amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go): AmneziaWG.
 - [enfein/mieru](https://github.com/enfein/mieru): Mieru.

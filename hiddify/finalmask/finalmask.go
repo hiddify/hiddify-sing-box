@@ -99,6 +99,8 @@ func newMaskConfig(maskType string, tcp bool) any {
 		switch maskType {
 		case "header-custom":
 			return new(HeaderCustomTCP)
+		case decoy222Type:
+			return new(Decoy222Mask)
 		case "fake-ttl":
 			return new(FakeTTLMask)
 		case "fragment":

@@ -15,7 +15,8 @@ import (
 	"github.com/sagernet/sing-box/common/listener"
 	"github.com/sagernet/sing-box/common/sourceaddr"
 	C "github.com/sagernet/sing-box/constant"
-	"github.com/sagernet/sing-box/hiddify/tcpcc" //H
+	"github.com/sagernet/sing-box/hiddify/decoy222" //H
+	"github.com/sagernet/sing-box/hiddify/tcpcc"    //H
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/service/powerreport"
 	"github.com/sagernet/sing-tun"
@@ -322,7 +323,8 @@ func (d *DefaultDialer) DialContext(ctx context.Context, network string, address
 				return d.newSlowOpenConn(ctx, network, address), nil
 			}
 			if networkName == N.NetworkTCP || networkName == N.NetworkUDP {
-				return dialer.Dialer.DialContext(ctx, network, address.String())
+				probeDialer := decoy222.ProbeDialer(ctx, dialer.Dialer)        //H
+				return probeDialer.DialContext(ctx, network, address.String()) //H
 			}
 			return dialer.Dialer.DialContext(ctx, network, address.AddrString())
 		})
@@ -405,7 +407,7 @@ func (d *DefaultDialer) DialParallelNetwork(ctx context.Context, network string,
 		}
 		return N.DialParallel(ctx, d, network, destination, destinationAddresses, destinationAddresses[0].Is6(), fallbackDelay)
 	}
-	dialer := d.dialer.Dialer
+	dialer := decoy222.ProbeDialer(ctx, d.dialer.Dialer) //H
 	if N.NetworkName(network) == N.NetworkUDP && d.udpBindPort != 0 {
 		dialer.LocalAddr = &net.UDPAddr{Port: int(d.udpBindPort)}
 	}

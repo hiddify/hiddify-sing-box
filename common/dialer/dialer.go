@@ -74,7 +74,7 @@ func NewWithOptions(options Options) (N.Dialer, error) {
 	if err != nil {
 		return nil, err
 	}
-	dialer = newFinalMaskDialer(dialer, masks)
+	dialer = newFinalMaskDialer(options.Context, dialer, masks)
 	dialer, err = newMendDialer(options.Context, dialer, dialOptions.Mend) //H
 	if err != nil {                                                        //H
 		return nil, err //H

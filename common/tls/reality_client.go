@@ -200,6 +200,7 @@ func (e *RealityClientConfig) clientHandshake(ctx context.Context, conn net.Conn
 	if err != nil {
 		return nil, err
 	}
+	hEmbedDecoy(conn, e.uClient.id, spec) //H
 	uConn := utls.UClient(conn, uConfig, utls.HelloCustom)
 	verifier.UConn = uConn
 	err = uConn.ApplyPreset(spec)

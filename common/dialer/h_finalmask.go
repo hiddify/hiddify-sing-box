@@ -7,21 +7,27 @@ import (
 	"time"
 
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/hiddify/decoy222"
 	"github.com/sagernet/sing-box/hiddify/finalmask"
+	"github.com/sagernet/sing-box/log"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/sing/service"
 )
 
 // H: newFinalMaskDialer opens every connection of dialer through the Xray-style final mask.
 // It keeps ParallelNetworkDialer (asserted by the resolve dialer and the direct outbound) and
 // deliberately has no Upstream: common.Cast must not reach the inner dialer and open sockets
 // without the masks.
-func newFinalMaskDialer(dialer N.Dialer, masks *finalmask.Masks) N.Dialer {
+func newFinalMaskDialer(ctx context.Context, dialer N.Dialer, masks *finalmask.Masks) N.Dialer {
 	if masks == nil {
 		return dialer
 	}
 	maskDialer := finalMaskDialer{dialer: dialer, masks: masks}
+	if factory := service.FromContext[log.Factory](ctx); factory != nil {
+		maskDialer.logger = factory.NewLogger("final-mask")
+	}
 	if parallelDialer, isParallel := dialer.(ParallelNetworkDialer); isParallel {
 		return &finalMaskParallelDialer{finalMaskDialer: maskDialer, parallel: parallelDialer}
 	}
@@ -31,10 +37,19 @@ func newFinalMaskDialer(dialer N.Dialer, masks *finalmask.Masks) N.Dialer {
 type finalMaskDialer struct {
 	dialer N.Dialer
 	masks  *finalmask.Masks
+	logger log.ContextLogger
+}
+
+// context tells the masks where to log.
+func (d *finalMaskDialer) context(ctx context.Context) context.Context {
+	if d.logger == nil {
+		return ctx
+	}
+	return decoy222.ContextWithLogger(ctx, d.logger)
 }
 
 func (d *finalMaskDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
-	return d.masks.DialContext(ctx, network, destination, d.dialer.DialContext, d.dialer.ListenPacket)
+	return d.masks.DialContext(d.context(ctx), network, destination, d.dialer.DialContext, d.dialer.ListenPacket)
 }
 
 func (d *finalMaskDialer) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
@@ -90,7 +105,7 @@ func (d *finalMaskParallelDialer) DialParallelNetwork(ctx context.Context, netwo
 		packetConn, _, err := d.parallel.ListenSerialNetworkPacket(ctx, target, addressesFor(destination, target, destinationAddresses), strategy)
 		return packetConn, err
 	}
-	return d.masks.DialContext(ctx, network, destination, dial, listen)
+	return d.masks.DialContext(d.context(ctx), network, destination, dial, listen)
 }
 
 func (d *finalMaskParallelDialer) ListenSerialNetworkPacket(ctx context.Context, destination M.Socksaddr, destinationAddresses []netip.Addr, strategy *C.NetworkStrategy) (net.PacketConn, netip.Addr, error) {

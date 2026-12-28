@@ -92,7 +92,7 @@ func TestH_FinalMaskListenPacketOfDomainUsesItsAddress(t *testing.T) {
 	server := hSalamanderServer(t)
 	other := hSalamanderServer(t)
 	recorder := &hRecordingDialer{}
-	maskDialer := newFinalMaskDialer(recorder, hSalamanderMasks(t)).(ParallelNetworkDialer)
+	maskDialer := newFinalMaskDialer(context.Background(), recorder, hSalamanderMasks(t)).(ParallelNetworkDialer)
 
 	destination := M.Socksaddr{Fqdn: "server.test", Port: server.Port()}
 	packetConn, selected, err := maskDialer.ListenSerialNetworkPacket(context.Background(), destination, []netip.Addr{server.Addr()}, nil)
@@ -119,7 +119,7 @@ func TestH_FinalMaskListenPacketOfDomainUsesItsAddress(t *testing.T) {
 func TestH_FinalMaskDialUDPOfDomainUsesItsAddress(t *testing.T) {
 	server := hSalamanderServer(t)
 	recorder := &hRecordingDialer{}
-	maskDialer := newFinalMaskDialer(recorder, hSalamanderMasks(t)).(ParallelNetworkDialer)
+	maskDialer := newFinalMaskDialer(context.Background(), recorder, hSalamanderMasks(t)).(ParallelNetworkDialer)
 
 	destination := M.Socksaddr{Fqdn: "server.test", Port: server.Port()}
 	conn, err := maskDialer.DialParallelNetwork(context.Background(), N.NetworkUDP, destination, []netip.Addr{server.Addr()}, nil, 0)

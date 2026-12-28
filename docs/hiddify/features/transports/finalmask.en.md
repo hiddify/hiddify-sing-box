@@ -52,8 +52,8 @@ DNS resolvers and `turn` through a relay, so the server's own address is never c
   whose peers have no `address` is a server and has them on that port, for the packets of all its peers. With the
   `address` of a peer it is a client: the masks are on its way to the peer, and it does not listen. An AmneziaWG endpoint uses the masks to reach its
   peers only.
-- The masks are Xray-core's own code (from Xray-core v26.12.22), except `merge` and `oob`, which
-  come from patterniha's Xray-core; their behavior and settings follow Xray's documentation for
+- The masks are Xray-core's own code (from Xray-core v26.12.22), except `merge`, `oob` and
+  `decoy222`, which come from patterniha's Xray-core; their behavior and settings follow Xray's documentation for
   `finalmask`. Xray's inbound-only `filter` mask is not available.
 
 ## Configuration
@@ -109,6 +109,7 @@ Supported mask types:
 | `fragment` | yes | — | Splits the first writes (or the TLS ClientHello) into small pieces with delays. | see below |
 | `merge` | yes | — | Holds quick writes and sends them as one, for the first writes of the connection. From patterniha's Xray-core. | see below |
 | `oob` | yes | — | Sends each of the first writes with one more byte as TCP urgent (out-of-band) data, which the server drops and a filter may misread. Xray's (patterniha's) `dialMode` `oob.<bytes>`. | see below |
+| `decoy222` | yes | — | Sends the first bytes of the TLS ClientHello as a decoy that names an allowed site and is dropped before the server; the real ones follow as a retransmission. No root. Xray's (patterniha's) `dialMode` `Decoy222.<mode>`. | see below |
 | `mirage` | yes | — | Splits the TLS ClientHello into two TLS records, written on their own or in one write, so a filter cannot match the server name. PoriyaVali's Mirage library. | `offset`, `layout` |
 | `fake-ttl` | yes | — | Sends a fake (a ClientHello naming `sni`, or `packet`) before the first write with a TTL too small to reach the server; the kernel then retransmits the real bytes in its place. No root, Linux and Android only. See [SNI spoof without root](../sni-spoof-fake-ttl.en.md). | `sni`, `packet`, `ttl` |
 | `header-custom` | yes | yes | Adds custom bytes the server expects (a fake protocol header). | TCP: `clients`, `servers`, `errors`; UDP: `mode`, `client`, `server` |
@@ -225,6 +226,25 @@ ClientHello. A bad `offset` can make the filter drop the whole connection, even 
 `{"type": "oob", "settings": {"bytes": [0, 32]}}` after the link's other masks. It needs a real
 TCP socket: through a `detour` it does nothing.
 
+`decoy222` settings:
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `mode` | string | — | What stands after `Decoy222.` in Xray's `dialMode`: `[strict.][method.][drop.]<name>`, such as `chatgpt.com`, `auto.chatgpt.com` or `swap.17.chatgpt.com`. Required. |
+
+| Part of `mode` | Meaning |
+|---|---|
+| `strict` | Closes a connection that cannot get its decoy. Without it, the connection goes on without one, and the log says why. |
+| method | `hello` (default): the ClientHello of Chrome 120 for the name. `swap`: the real ClientHello with the name exchanged. `hex`: the bytes given in place of the name. `get`, `post`: an HTTP request for the name. `embed`: the decoy is inside the real ClientHello, as an extension the server ignores, and only what is before it is lost first. |
+| drop | How the decoy is lost. `auto` (default): measures how many hops away the server is and sends the decoy with a TTL two below, and tries `md5` and `ipopt` where that does not work. `1` to `255`: this TTL. `md5`: with a TCP MD5 signature, which the server refuses (Linux). `ipopt`: with IP options (IPv4). |
+
+`decoy222` works on the socket: put it last in `tcp`, and under no mask that splits the ClientHello
+(`fragment`, `tls_fragment`). It cannot be used with `tcp_fast_open`. Through a `detour` it does nothing, as the
+filter does not see that ClientHello. The kernel decoys work on Linux, Android and Windows 10 1703 and later. On
+Apple's systems only `embed` can work, so the other methods with a name become `embed` there, and `strict` and `hex`
+fail to load. `embed` needs a uTLS fingerprint. Xray's `transmitfile` is accepted and changes nothing: on Windows the
+mask always works that way, and never loads the WinDivert driver, so `md5` does not work there.
+
 Related options: the outbound's [`tls_fragment`](../tls-fragment.en.md) is added as the first
 `fragment` mask. [`tls_tricks`](../tls-tricks.en.md) changes the ClientHello itself and is not a mask.
 `tls_fragment` cannot be used with `tcp_fast_open`.
@@ -234,7 +254,7 @@ Related options: the outbound's [`tls_fragment`](../tls-fragment.en.md) is added
 Parts of this feature come from these projects. Thanks to their authors.
 
 - [XTLS/Xray-core](https://github.com/XTLS/Xray-core): the finalmask masks come from it.
-- [patterniha/Xray-core](https://github.com/patterniha/Xray-core): the `merge` and `oob` masks.
+- [patterniha/Xray-core](https://github.com/patterniha/Xray-core): the `merge`, `oob` and `decoy222` masks.
 - [PoriyaVali/mirage](https://github.com/PoriyaVali/mirage): the `mirage` TCP mask.
 
 ## See also

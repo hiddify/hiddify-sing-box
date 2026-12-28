@@ -88,33 +88,24 @@ func hAddHybridKeyShare(spec *utls.ClientHelloSpec) {
 // hAddECH puts BoringSSL's ECH extension before the padding and the pre-shared key, which stay
 // last; uTLS fills it with the real ECH when the config has an ECH config list.
 func hAddECH(spec *utls.ClientHelloSpec) {
-	index := slices.IndexFunc(spec.Extensions, func(extension utls.TLSExtension) bool {
-		switch extension.(type) {
-		case *utls.UtlsPaddingExtension, utls.PreSharedKeyExtension:
-			return true
-		}
-		return false
-	})
-	if index < 0 {
-		index = len(spec.Extensions)
-	}
-	spec.Extensions = slices.Insert(spec.Extensions, index, utls.TLSExtension(utls.BoringGREASEECH()))
+	hInsertExtension(spec, utls.BoringGREASEECH())
 }
 
 // hUClient makes the uTLS conn: with the fingerprint as is, or with its spec edited for the
-// tls_tricks padding, for ECH and for a randomized spec's missing key share.
+// tls_tricks padding, for ECH, for a randomized spec's missing key share and for an embedded decoy.
 func (c *UTLSClientConfig) hUClient(conn net.Conn, config *utls.Config) (*utls.UConn, error) {
 	padding := c.tricks != nil && c.tricks.padding
 	ech := len(config.EncryptedClientHelloConfigList) > 0
 	randomized := hIsRandomized(c.id)
-	if !padding && !ech && !randomized {
+	decoy := hWantsDecoy(conn, c.id)
+	if !padding && !ech && !randomized && !decoy {
 		return utls.UClient(conn, config, c.id), nil
 	}
 	spec, err := utls.UTLSIdToSpec(c.id)
 	if err != nil {
 		return nil, E.Cause(err, "uTLS fingerprint spec")
 	}
-	if !padding && !randomized && hSpecHasECH(spec) {
+	if !padding && !randomized && !decoy && hSpecHasECH(spec) {
 		return utls.UClient(conn, config, c.id), nil
 	}
 	if randomized {
@@ -126,6 +117,7 @@ func (c *UTLSClientConfig) hUClient(conn net.Conn, config *utls.Config) (*utls.U
 	if padding {
 		applyTLSTricksPadding(&spec, c.tricks)
 	}
+	hEmbedDecoy(conn, c.id, &spec)
 	uConn := utls.UClient(conn, config, utls.HelloCustom)
 	err = uConn.ApplyPreset(&spec)
 	if err != nil {

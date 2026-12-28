@@ -35,6 +35,10 @@ do about it. Items marked **Required** break or misbehave until they are handled
 
 ## SNI spoof
 
+- **finalmask `decoy222`.** patterniha's `dialMode=Decoy222.<mode>` of a link is this mask (ray2sing writes it). It needs the
+  ClientHello in one piece, so hiddify-core leaves the user's TLS fragment out for such a proxy. The app has nothing to do.
+  See [finalmask](features/transports/finalmask.en.md).
+
 - **fake-ttl spoof method (hiddify-core#257).** `tls.spoof_method` (and the route option `tls_spoof_method`) takes `fake-ttl`: the fake ClientHello is sent with a small TTL (`tls.spoof_ttl` / `tls_spoof_ttl`, default 8) and the kernel retransmits the real bytes in its place. It needs no root, but only Linux and Android have it: `tlsspoof.MethodSupported(method)` says whether this system can send a method, and `tlsspoof.MethodNeedsPrivilege(method)` whether it needs administrator/root rights. hiddify-core should offer the spoof on Android with `fake-ttl`, and ask for admin rights only for the other methods. `spoof_ttl` with another method fails the config. The finalmask TCP mask `fake-ttl` does the same on any TCP outbound. See [SNI spoof without root](features/sni-spoof-fake-ttl.en.md).
 
 ## Build

@@ -10,6 +10,7 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/hiddify/decoy222"
 	"github.com/sagernet/sing-box/hiddify/linkspread"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common"
@@ -67,7 +68,7 @@ func (s *hSpread) dial(ctx context.Context, d *DefaultDialer, network string, de
 		return nil, false, nil
 	}
 	conn, err := s.manager.SpreadPool().Dial(ctx, links, destination, fallbackDelay, func(ctx context.Context, link linkspread.Link) (net.Conn, error) {
-		dialer := s.dialer
+		dialer := decoy222.ProbeDialer(ctx, s.dialer)
 		// a connection is bound to the default link as well: with a TUN up it would enter the TUN
 		dialer.Control = control.Append(dialer.Control, control.BindToInterface(nil, link.Name, link.Index))
 		linkAddresses := reachable(link)

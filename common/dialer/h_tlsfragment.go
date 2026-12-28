@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/sagernet/sing-box/hiddify/finalmask"
 	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
 )
@@ -15,6 +16,9 @@ import (
 // withTLSFragment returns finalMask with the mask for options in front, so it wraps the others
 // and sees the bytes the TLS stack writes.
 func withTLSFragment(finalMask *option.FinalMaskOptions, options option.TLSFragmentOptions, tcpFastOpen bool) (*option.FinalMaskOptions, error) {
+	if tcpFastOpen && finalmask.HasDecoy222(finalMask) {
+		return nil, E.New("the final mask decoy222 is not compatible with TCP Fast Open: it needs a connection before the first write")
+	}
 	if !options.Enabled {
 		return finalMask, nil
 	}

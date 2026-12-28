@@ -63,7 +63,7 @@
 - [XDRIVE](features/transports/xdrive.fa.md): ترنسپورت ذخیره‌سازی Xray؛ اتصال VLESS در فایل‌هایی روی Google Drive، S3 یا سرویس ذخیره‌سازی دیگر حمل می‌شود و کلاینت هرگز به سرور وصل نمی‌شود (build tag `with_xdrive`).
 - [ترنسپورت raw](features/transports/raw.fa.md): ترنسپورت `raw`، تا کانفیگ‌هایی که از Xray تبدیل شده‌اند بارگذاری شوند.
 - [مسیرهای دلخواه gRPC](features/transports/grpc-custom-path.fa.md): مسیرهای چندبخشی gRPC به سبک Xray در `service_name`.
-- [finalmask](features/transports/finalmask.fa.md): ماسک‌های finalmask از Xray (fragment، noise، header-custom، xdns روی UDP، TCP یا DoH، udphop، merge، oob و موارد دیگر) روی هر اتصالی که یک خروجی برقرار می‌کند.
+- [finalmask](features/transports/finalmask.fa.md): ماسک‌های finalmask از Xray (fragment، noise، header-custom، xdns روی UDP، TCP یا DoH، udphop، merge، oob، decoy222 و موارد دیگر) روی هر اتصالی که یک خروجی برقرار می‌کند.
 - [mend](features/transports/mend.fa.md): ترمیم بسته‌هایی که خط بد گم می‌کند، برای هر پروکسی، با یک تنظیم در هر دو طرف؛ پروکسی‌های TCP را هم روی UDP می‌برد (پیش‌نویس، خاموش مگر روشن شود).
 - [سرور simple-obfs در Shadowsocks](features/transports/shadowsocks-obfs.fa.md): یک سرور simple-obfs روی ورودی‌های Shadowsocks، با یک مقصد فریب وقتی obfs یا ورود شکست بخورد.
 - [rmux](features/transports/rmux.fa.md): یک پروتکل چندگانه‌سازی دیگر برای بردن چند اتصال در یک اتصال، در کنار smux، yamux و h2mux.
@@ -101,7 +101,7 @@
 - [reF1nd/sing-box](https://github.com/reF1nd/sing-box): DNS group، بازیابی WireGuard و رفع اشکال‌های دیگر.
 - [kyochikuto/sing-box-plus](https://github.com/kyochikuto/sing-box-plus): probe مربوط به WireGuard در اسکنر WARP.
 - [XTLS/Xray-core](https://github.com/XTLS/Xray-core): XHTTP، mKCP، XDRIVE، finalmask و رمزنگاری VLESS.
-- [patterniha/Xray-core](https://github.com/patterniha/Xray-core): ماسک‌های `merge` و `oob`.
+- [patterniha/Xray-core](https://github.com/patterniha/Xray-core): ماسک‌های `merge`، `oob` و `decoy222`.
 - [PoriyaVali/mirage](https://github.com/PoriyaVali/mirage): ماسک `mirage`.
 - [amnezia-vpn/amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go): AmneziaWG.
 - [enfein/mieru](https://github.com/enfein/mieru): Mieru.
