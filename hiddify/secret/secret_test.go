@@ -1,6 +1,8 @@
 package secret
 
 import (
+	"crypto/ecdh"
+	"crypto/rand"
 	"strings"
 	"testing"
 
@@ -153,4 +155,37 @@ func TestH_EnvelopeNeedsKeyAndPassword(t *testing.T) {
 	require.NoError(t, err)
 	_, err = OpenEnvelope(forOther, "pw")
 	require.Error(t, err, "another app key cannot open it, even with the password")
+}
+
+// An envelope for one device's own key opens with that key and not with the app key or another
+// device's, with the public key known or not.
+func TestH_EnvelopeForAnotherRecipient(t *testing.T) {
+	withTestKey(t)
+	device, err := ecdh.X25519().GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	other, err := ecdh.X25519().GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	public := Encode(device.PublicKey().Bytes())
+	for _, password := range []string{"", "pw"} {
+		envelope, err := SealEnvelope(public, password, []byte("hello"))
+		require.NoError(t, err)
+		plain, err := OpenEnvelope(envelope, password, other, device)
+		require.NoError(t, err)
+		require.Equal(t, "hello", string(plain))
+
+		want := ErrOtherRecipient
+		if password != "" {
+			want = ErrNeedOpeningPassword
+		}
+		_, err = OpenEnvelope(envelope, password)
+		require.ErrorIs(t, err, want)
+		_, err = OpenEnvelope(envelope, password, other)
+		require.ErrorIs(t, err, want)
+
+		forApp, err := SealEnvelope("", password, []byte("app"))
+		require.NoError(t, err)
+		plain, err = OpenEnvelope(forApp, password, device)
+		require.NoError(t, err)
+		require.Equal(t, "app", string(plain))
+	}
 }
