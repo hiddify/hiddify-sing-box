@@ -1,8 +1,10 @@
 package route
 
 import (
+	"bytes"
 	"context"
 	"net"
+	"net/http"
 	"sync"
 	"time"
 
@@ -36,8 +38,10 @@ import (
 // hIPv6FirstByteTimeout bounds the wait for the destination's first byte over IPv6. An exit
 // with no IPv6 route fails at once and the proxy closes the stream; an exit whose IPv6 route
 // leads nowhere lets the connection hang until its kernel gives up, and the app with it, so a
-// destination silent for this long is carried over IPv4 as well.
-const hIPv6FirstByteTimeout = 10 * time.Second
+// destination silent for this long is carried over IPv4 as well, if what the app sent is safe to
+// send twice (hSafeToRepeat): the destination may only be slow, and have the request. Else, and
+// when IPv4 is silent too, the wait goes on as for any other connection.
+var hIPv6FirstByteTimeout = 10 * time.Second
 
 // hIPv6ReplayLimit bounds what the app may send before the destination's first byte and still
 // be replayed over IPv4: a TLS client hello, an HTTP request, many times over. Past it the
@@ -141,55 +145,130 @@ func (m *ConnectionManager) hNewIPv6Connection(ctx context.Context, dialer N.Dia
 	relay := m.hNewRelay(conn, swapper, onClose)
 	go m.connectionCopy(ctx, conn, relay.remote, false, relay)
 
-	first, readErr := swapper.readFirst(hIPv6FirstByteTimeout)
-	if len(first) > 0 {
+	// answered passes the first bytes to the app and goes on with the copy, or ends the connection
+	// when there are none.
+	answered := func(answer hFirstRead, noAnswer error) {
+		switch {
+		case len(answer.data) > 0:
+			m.hObserveDial(dialer, &metadata, nil)
+			swapper.settle()
+			m.hStartDownload(ctx, conn, relay.remote, answer.data, relay)
+		case swapper.appEnded():
+			// The app ended its side (a FIN or a reset) before any answer: a browser dropping the
+			// IPv6 leg of its Happy Eyeballs race once IPv4 won, or a preconnect it no longer needs.
+			// Nobody waits for a carry-over, and the exit's IPv6 was never put to the test, so
+			// nothing is learned (hiddify-app #2861: such connections taught "no IPv6" about an exit
+			// that carried it).
+			m.logger.DebugContext(ctx, "IPv6 destination ", destination, ": the app closed before any answer")
+			hEndQuietly(relay)
+		default:
+			if swapper.spoke() { // the app waited for an answer the outbound never gave
+				m.hObserveDial(dialer, &metadata, hNoAnswerCause(answer.err))
+			}
+			m.hFailAfterCopy(ctx, relay, noAnswer)
+		}
+	}
+	// stillSilent is told that no answer came in time and the wait goes on.
+	stillSilent := func() {
+		if swapper.spoke() && !swapper.appEnded() {
+			m.hObserveDial(dialer, &metadata, hErrNoFirstByte)
+		}
+	}
+	reading := swapper.readFirst()
+	first, inTime := hAwait(reading, hIPv6FirstByteTimeout)
+	if inTime && len(first.data) > 0 {
 		observe(true)
-		m.hObserveDial(dialer, &metadata, nil)
+		answered(first, nil)
+		return
+	}
+	noAnswer := func(readErr error) error {
+		return E.Cause(hNoAnswerCause(readErr), "IPv6 destination ", destination, " gave nothing", hDialerString(dialer, &metadata))
+	}
+	// what the app says before anything answers may be too much to say again
+	if inTime && (swapper.overflowed() || swapper.appEnded()) {
+		answered(first, noAnswer(first.err))
+		return
+	}
+	// waitOn leaves the connection as it is, however long the destination takes
+	waitOn := func() {
+		stillSilent()
 		swapper.settle()
-		m.hStartDownload(ctx, conn, relay.remote, first, relay)
+		first = <-reading
+		if len(first.data) > 0 {
+			observe(true)
+		}
+		answered(first, noAnswer(first.err))
+	}
+	if !inTime && !swapper.repeatable() {
+		waitOn()
 		return
 	}
-	if swapper.overflowed() {
-		// too much went out to say it again: the app gets what the proxy gave, as before
-		m.hObserveDial(dialer, &metadata, hNoAnswerCause(readErr))
-		m.hFailAfterCopy(ctx, relay, E.Cause(readErr, "IPv6 destination ", destination, " gave nothing", hDialerString(dialer, &metadata)))
-		return
+	cause := first.err
+	if !inTime {
+		cause = hErrNoFirstByte
 	}
-	if swapper.appEnded() {
-		// The app ended its side (a FIN or a reset) before any answer: a browser dropping the
-		// IPv6 leg of its Happy Eyeballs race once IPv4 won, or a preconnect it no longer needs.
-		// Nobody waits for a carry-over, and the exit's IPv6 was never put to the test, so
-		// nothing is learned (hiddify-app #2861: such connections taught "no IPv6" about an exit
-		// that carried it).
-		m.logger.DebugContext(ctx, "IPv6 destination ", destination, ": the app closed before any answer")
-		hEndQuietly(relay)
-		return
-	}
-	m.logger.InfoContext(ctx, "IPv6 destination ", destination, " gave nothing (", readErr, "), carrying it over ", fallback)
+	m.logger.InfoContext(ctx, "IPv6 destination ", destination, " gave nothing (", cause, "), carrying it over ", fallback)
 	next, err := dialer.DialContext(ctx, N.NetworkTCP, fallback)
 	if err != nil {
+		if !inTime { // the IPv6 connection is still there
+			waitOn()
+			return
+		}
 		m.hObserveDial(dialer, &metadata, err)
 		m.hFailAfterCopy(ctx, relay, E.Cause(err, "open connection to ", fallback, hDialerString(dialer, &metadata)))
+		return
+	}
+	if len(reading) > 0 { // it answered, or ended, while the other one was dialed
+		if first = <-reading; len(first.data) > 0 {
+			next.Close()
+			observe(true)
+			answered(first, nil)
+			return
+		}
+		inTime = true
+	}
+	tested := inTime || swapper.saidHello() // a hello is answered at once; the answer to a request may take its time
+	if !swapper.leaveTarget(!inTime) {
+		next.Close()
+		waitOn() // the app said more meanwhile
 		return
 	}
 	if err = swapper.swap(next); err != nil {
 		m.hFailAfterCopy(ctx, relay, E.Cause(err, "replay to ", fallback))
 		return
 	}
-	first, readErr = swapper.readFirst(hIPv6FirstByteTimeout)
-	if len(first) > 0 {
+	reading = swapper.readFirst()
+	second, secondInTime := hAwait(reading, hIPv6FirstByteTimeout)
+	if !secondInTime {
+		stillSilent()
+		second = <-reading
+	} else if len(second.data) > 0 && tested {
 		// IPv4 answered where IPv6 got nothing: that is the exit, not the destination
 		observe(false)
-		m.hObserveDial(dialer, &metadata, nil)
-		swapper.settle()
-		m.hStartDownload(ctx, conn, relay.remote, first, relay)
-		return
 	}
-	// the destination answers over neither family: nothing about IPv6 to learn
-	if swapper.spoke() && !swapper.appEnded() { // the app waited for an answer the outbound never gave
-		m.hObserveDial(dialer, &metadata, hNoAnswerCause(readErr))
+	// without an answer, the destination answers over neither family: nothing about IPv6 to learn
+	answered(second, E.Cause(hNoAnswerCause(second.err), "destination ", fallback, " gave nothing over IPv4 either", hDialerString(dialer, &metadata)))
+}
+
+// hErrNoFirstByte: the destination sent nothing within hIPv6FirstByteTimeout.
+var hErrNoFirstByte = E.New("no answer within ", hIPv6FirstByteTimeout)
+
+// hSafeToRepeat says whether sent, all the app said so far, may be said again to a destination
+// that perhaps got it already: nothing, a TLS client hello (nothing happens before the server
+// answered it, and what a client sends along with it, early data, is replayable by its design),
+// or one HTTP request that only asks (RFC 9110, 9.2.1). Anything else, such as an order sent with
+// POST, could be done twice.
+func hSafeToRepeat(sent []byte) bool {
+	if len(sent) == 0 || hIsClientHello(sent) {
+		return true
 	}
-	m.hFailAfterCopy(ctx, relay, E.Cause(readErr, "destination ", fallback, " gave nothing over IPv4 either", hDialerString(dialer, &metadata)))
+	method, _, _ := bytes.Cut(sent, []byte(" "))
+	switch string(method) {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		_, body, _ := bytes.Cut(sent, []byte("\r\n\r\n"))
+		return len(body) == 0
+	}
+	return false
 }
 
 // hCopyBothWays is NewConnection from a dialed connection on: the standard copy in both
@@ -261,18 +340,28 @@ func hDialerString(dialer N.Dialer, metadata *adapter.InboundContext) string {
 	return s
 }
 
+func hIsClientHello(sent []byte) bool {
+	return len(sent) > 5 && sent[0] == 0x16 && sent[5] == 1
+}
+
 // hIPv6Swapper is the connection to the destination as the upload copy sees it: it records what
 // the app sends until the destination's first byte, so the same bytes can be said again to the
 // replacement the carry-over dials, and swallows a write the dying first connection refuses,
 // since the replay will carry it.
 type hIPv6Swapper struct {
-	mu          sync.Mutex
+	// writing is held over a write to target, and over the replay. Such a write can take as long as
+	// the destination likes, so nothing but the next write waits for it.
+	writing sync.Mutex
+
+	mu          sync.Mutex // of what follows, never held over a read or a write
 	target      net.Conn
 	record      []byte
 	recording   bool
+	said        bool // the app sent something
 	overflow    bool
 	closedWrite bool
 	ended       bool // the upload copy closed or half-closed it: the app ended its side
+	closed      bool
 	targetDead  bool
 	limit       int
 }
@@ -282,8 +371,10 @@ func newHIPv6Swapper(target net.Conn, limit int) *hIPv6Swapper {
 }
 
 func (s *hIPv6Swapper) Write(b []byte) (int, error) {
+	s.writing.Lock()
+	defer s.writing.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.said = s.said || len(b) > 0
 	if s.recording {
 		if len(s.record)+len(b) <= s.limit {
 			s.record = append(s.record, b...)
@@ -293,76 +384,117 @@ func (s *hIPv6Swapper) Write(b []byte) (int, error) {
 			s.record = nil
 		}
 	}
-	if s.targetDead && s.recording {
+	target := s.target
+	swallow := s.targetDead && s.recording
+	s.mu.Unlock()
+	if swallow {
 		return len(b), nil // the replay carries it
 	}
-	n, err := s.target.Write(b)
-	if err != nil && s.recording {
-		s.targetDead = true
-		return len(b), nil
+	n, err := target.Write(b)
+	if err != nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.recording && !s.closed {
+			s.targetDead = true
+			return len(b), nil
+		}
 	}
 	return n, err
 }
 
 func (s *hIPv6Swapper) Read(b []byte) (int, error) {
-	s.mu.Lock()
-	target := s.target
-	s.mu.Unlock()
-	return target.Read(b)
+	return s.current().Read(b)
 }
 
-// readFirst waits for the destination's first bytes, at most timeout. A read left pending after
-// the timeout ends with the connection it was on, which swap closes.
-func (s *hIPv6Swapper) readFirst(timeout time.Duration) ([]byte, error) {
-	s.mu.Lock()
-	target := s.target
-	s.mu.Unlock()
-	type outcome struct {
-		data []byte
-		err  error
-	}
-	results := make(chan outcome, 1)
+// hFirstRead is the end of the wait for a destination's first bytes.
+type hFirstRead struct {
+	data []byte
+	err  error
+}
+
+// readFirst reads the destination's first bytes, and gives them when they come. The read ends with
+// the connection it is on, which leaveTarget and Close close.
+func (s *hIPv6Swapper) readFirst() <-chan hFirstRead {
+	target := s.current()
+	result := make(chan hFirstRead, 1)
 	go func() {
 		buffer := make([]byte, 16*1024)
 		n, err := target.Read(buffer)
-		results <- outcome{buffer[:n], err}
+		result <- hFirstRead{buffer[:n], err}
 	}()
+	return result
+}
+
+// hAwait waits for the first bytes at most timeout, and says whether the wait ended before.
+func hAwait(reading <-chan hFirstRead, timeout time.Duration) (hFirstRead, bool) {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
-	case result := <-results:
-		return result.data, result.err
+	case result := <-reading:
+		return result, true
 	case <-timer.C:
-		return nil, E.New("no answer within ", timeout)
+		return hFirstRead{}, false
 	}
 }
 
-// swap replaces the destination connection: what the app sent so far is said again to next,
-// then the upload copy goes on into it. The old connection is closed.
-func (s *hIPv6Swapper) swap(next net.Conn) error {
+func (s *hIPv6Swapper) repeatableLocked() bool {
+	return s.recording && !s.ended && hSafeToRepeat(s.record)
+}
+
+// repeatable says whether what the app sent may go to another connection while this one stands.
+func (s *hIPv6Swapper) repeatable() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	old := s.target
-	if len(s.record) > 0 {
-		if _, err := next.Write(s.record); err != nil {
-			next.Close()
-			return err
-		}
-	} else if N.NeedHandshakeForWrite(next) {
-		if _, err := next.Write(nil); err != nil {
-			next.Close()
-			return err
-		}
+	return s.repeatableLocked()
+}
+
+// leaveTarget closes the connection to the destination, and from here on what the app says is only
+// recorded, for swap. standing: it may have got what the app said, so it is only left, and true
+// returned, when that may be said twice.
+func (s *hIPv6Swapper) leaveTarget(standing bool) bool {
+	s.mu.Lock()
+	if standing && !s.repeatableLocked() {
+		s.mu.Unlock()
+		return false
 	}
-	if s.closedWrite {
-		if closer, isCloser := next.(N.WriteCloser); isCloser {
-			closer.CloseWrite()
-		}
+	s.targetDead = true
+	target := s.target
+	s.mu.Unlock()
+	target.Close() // also ends a write that waits on it
+	return true
+}
+
+// swap puts next in the place of the connection that leaveTarget left: what the app sent so far is
+// said again to it, then the upload copy goes on into it.
+func (s *hIPv6Swapper) swap(next net.Conn) error {
+	s.writing.Lock()
+	defer s.writing.Unlock()
+	s.mu.Lock()
+	record, closedWrite := s.record, s.closedWrite
+	if s.closed || !s.recording {
+		s.mu.Unlock()
+		next.Close()
+		return net.ErrClosed
 	}
-	s.target = next
+	s.target = next // from here on, Close ends the replay too
 	s.targetDead = false
-	old.Close()
+	s.mu.Unlock()
+	if len(record) > 0 || N.NeedHandshakeForWrite(next) {
+		if _, err := next.Write(record); err != nil {
+			return err // the relay closes next
+		}
+	}
+	if closedWrite {
+		return hCloseWrite(next)
+	}
 	return nil
+}
+
+func hCloseWrite(conn net.Conn) error {
+	if closer, isCloser := conn.(N.WriteCloser); isCloser {
+		return closer.CloseWrite()
+	}
+	return conn.Close()
 }
 
 // settle ends the recording: the destination answered, there is nothing to say again.
@@ -387,22 +519,27 @@ func (s *hIPv6Swapper) overflowed() bool {
 	return s.overflow
 }
 
+// CloseWrite comes from the upload copy, after its last write.
 func (s *hIPv6Swapper) CloseWrite() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.closedWrite = true
 	s.ended = true
-	if closer, isCloser := s.target.(N.WriteCloser); isCloser {
-		return closer.CloseWrite()
-	}
-	return s.target.Close()
+	s.mu.Unlock()
+	s.writing.Lock() // a replay under way comes first
+	defer s.writing.Unlock()
+	s.mu.Lock()
+	s.closedWrite = true
+	target := s.target
+	s.mu.Unlock()
+	return hCloseWrite(target)
 }
 
 func (s *hIPv6Swapper) Close() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.ended = true
-	return s.target.Close()
+	s.closed = true
+	target := s.target
+	s.mu.Unlock()
+	return target.Close()
 }
 
 func (s *hIPv6Swapper) LocalAddr() net.Addr  { return s.current().LocalAddr() }
@@ -433,7 +570,13 @@ var (
 func (s *hIPv6Swapper) spoke() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.overflow || len(s.record) > 0
+	return s.said
+}
+
+func (s *hIPv6Swapper) saidHello() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return hIsClientHello(s.record)
 }
 
 // hNoAnswerCause is the failure of a connection the destination never answered: readErr, the end

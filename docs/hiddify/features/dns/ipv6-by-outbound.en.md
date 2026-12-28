@@ -49,7 +49,10 @@ It does not; it keeps a working proxy from looking broken.
   the destination's first byte. Nothing back, or a refused dial, and the same outbound is dialed
   again with the domain the app named (sniffed from its client hello or request; the proxy
   resolves it as it can), the bytes the app sent are said again (up to 64 KiB), and the
-  connection goes on; the app never sees the failure. The destination answering over IPv4 after
+  connection goes on; the app never sees the failure. After 10 s of silence the destination may
+  only be slow and have the request, so then only what is safe to send twice is said again: a TLS
+  client hello, or an HTTP request that only asks (`GET`, `HEAD`, `OPTIONS`). Anything else, such as a
+  `POST`, waits for its answer over IPv6, however long, and so does the second try over IPv4. The destination answering over IPv4 after
   nothing over IPv6 is one failure against the outbound; two in a row with no success between
   them say the outbound has no IPv6. A destination that answers over neither family says nothing
   about the outbound. An outbound known not to carry IPv6 is not asked again: its IPv6 connections
