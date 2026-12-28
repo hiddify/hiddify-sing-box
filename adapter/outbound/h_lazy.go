@@ -82,6 +82,7 @@ type Lazy struct {
 	holds      int            // of conns, the holds (Hold)
 	pending    bool           // inner was created by a hold before the box started: it starts with the stand-in
 	idleAt     time.Time      // inner stays until then
+	unwanted   bool           // Unload was called, and nothing was dialed since
 	timer      *time.Timer
 	failure    error // why inner could not be created the last time
 	failedAt   time.Time
@@ -347,12 +348,13 @@ func (l *Lazy) Acquire() func() {
 	return func() { once.Do(func() { l.release(false) }) }
 }
 
-// Unload closes the real outbound unless a connection is open through it. A dial or a test
+// Unload closes the real outbound, at once or when the last connection through it closes. A dial or a test
 // still under way does not hold it: one that hangs on a dead server would keep the outbound for
 // good, and closing the outbound is what ends it.
 func (l *Lazy) Unload() {
 	l.access.Lock()
 	l.idleAt = time.Time{}
+	l.unwanted = true
 	l.access.Unlock()
 	l.unload(true)
 }
@@ -442,6 +444,7 @@ func (l *Lazy) acquire() (adapter.Outbound, error) {
 		return nil, E.New("outbound closed")
 	}
 	l.users++ // first, so that it is not unloaded from here on
+	l.unwanted = false
 	inner := l.inner
 	l.access.Unlock()
 	if inner != nil {
@@ -523,7 +526,7 @@ func (l *Lazy) release(linger bool) {
 		l.access.Unlock()
 		return
 	}
-	if linger {
+	if linger && !l.unwanted {
 		l.idleAt = time.Now().Add(lazyLinger)
 	}
 	wait := time.Until(l.idleAt)
