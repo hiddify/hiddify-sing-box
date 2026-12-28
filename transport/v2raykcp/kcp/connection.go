@@ -56,6 +56,7 @@ type RoundTripInfo struct {
 	rto              uint32
 	minRtt           uint32
 	updatedTimestamp uint32
+	lowest           uint32 //H: see hLowest
 }
 
 func (info *RoundTripInfo) UpdatePeerRTO(rto uint32, current uint32) {
@@ -76,6 +77,7 @@ func (info *RoundTripInfo) Update(rtt uint32, current uint32) {
 	}
 	info.Lock()
 	defer info.Unlock()
+	info.hSample(rtt) //H
 
 	// https://tools.ietf.org/html/rfc6298
 	if info.srtt == 0 {
