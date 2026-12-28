@@ -184,6 +184,7 @@ Outbound field:
 | `first_found` | bool | `false` | End the pick as soon as `count` of the outbounds tested in it answer, without testing the others. A `refresh` pick is not ended by it. No effect with `answering` or `count` `0`. |
 | `first_found_count` | int | `count` | How many must answer before `first_found` ends the pick; the `count` fastest of them are kept. More than `count` gives a choice among those that work. `count` when below it. |
 | `pinned` | list of strings | | Tags of lazy outbounds that are always in use beside the `count` fastest, whatever their ping, like the one selected in a selector. |
+| `helpers` | list of strings | | Tags of lazy outbounds that are there only for others to go through (their detour). Keep top never chooses one and it takes no place of `count`: it rests but while an outbound in use goes through it. Do not list a member of a group. |
 | `groups` | list of objects | | Groups that each keep their fastest in use too: `outbounds`, the tags of the group, and `count`, how many of its lazy ones to keep (`1` when `0`). |
 | `refresh` | duration | `1h` | With every place taken, how often a pick looks at the ones at rest again, and with `quick` how old an answer may be before it is tested again. Below `0`: never. |
 

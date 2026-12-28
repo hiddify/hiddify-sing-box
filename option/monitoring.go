@@ -127,6 +127,10 @@ type KeepTopOptions struct {
 	// Pinned are the tags of lazy outbounds that are always in use, whatever their ping, as the
 	// one a selector has selected is, beside the count fastest.
 	Pinned badoption.Listable[string] `json:"pinned,omitempty"`
+	// Helpers are the tags of lazy outbounds that are there only for others to go through (their
+	// detour): keep top does not choose them and they take no place of count. One rests but while an
+	// outbound in use goes through it. For ones no group has as a member.
+	Helpers badoption.Listable[string] `json:"helpers,omitempty"`
 	// Refresh is how often, while as many are kept as may be, a pick goes through the ones at
 	// rest again: a faster one takes the place of the slowest kept. With quick it tests the ones
 	// that may beat the kept ones, and an outbound that answered before and failed more than

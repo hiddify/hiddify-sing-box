@@ -717,7 +717,8 @@ do about it. Items marked **Required** break or misbehave until they are handled
   is not restarted and no connection is cut. Fewer to keep takes effect at once, by the pings
   the core has; more starts a pick for the others while the kept ones stay in use. Turning keep
   top on or off replaces the profile's proxies (still a hot reload). `keep-tags` (keep chosen)
-  still drops the other proxies from the config.
+  still drops the other proxies from the config. A proxy the filters leave out but a running one
+  goes through (its detour) still runs, as `keep_top.helpers`: no group and no list has it.
 - **finalmask follows Xray v26.10.** `xdns` takes `domains` as `{"names": [...]}` and
   `resolvers` as `{"addrs": [...]}`, with DoH resolvers (`https://…` plus `tlsConfig`); the older
   string forms still load. New masks: `udphop`, noise `type: "exp"` and `script`. Masks are now

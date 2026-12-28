@@ -118,6 +118,10 @@ func (m *OutboundMonitoring) SetKeepTop(options *option.KeepTopOptions) {
 	if options != nil && k.options != nil && options.MaxDelay != k.options.MaxDelay {
 		clear(k.owners)
 	}
+	// one that is no helper any more may be faster than the kept ones
+	freed := options != nil && k.options != nil && slices.ContainsFunc(k.options.Helpers, func(tag string) bool {
+		return !slices.Contains(options.Helpers, tag)
+	})
 	k.options = options
 	m.parkLazy.Store(options != nil)
 	if options == nil {
@@ -128,6 +132,10 @@ func (m *OutboundMonitoring) SetKeepTop(options *option.KeepTopOptions) {
 		return
 	}
 	changed, _ := m.keepTopRefreshLocked(m.reg())
+	if freed && !changed && k.on && !k.picking && k.kept != nil {
+		m.keepTopStepLocked(topOrder{restart: true, refresh: true})
+		return
+	}
 	m.keepTopStepLocked(topOrder{restart: changed})
 }
 
@@ -363,6 +371,9 @@ func (m *OutboundMonitoring) keepTopRefreshLocked(registry *monitoringRegistry) 
 		state := registry.outbounds[tag]
 		if _, isLazy := outbound.(adapter.LazyOutbound); !isLazy || state == nil || state.outbound != outbound {
 			continue
+		}
+		if k.options != nil && slices.Contains(k.options.Helpers, tag) {
+			continue // used while one that goes through it is (withDetours), never chosen
 		}
 		tags = append(tags, tag)
 		if k.owners[tag] == outbound {

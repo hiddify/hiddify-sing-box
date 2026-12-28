@@ -13640,6 +13640,19 @@
             }
           ]
         },
+        "helpers": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
         "refresh": {
           "$ref": "#/$defs/Duration"
         },
