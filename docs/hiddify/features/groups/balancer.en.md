@@ -62,10 +62,19 @@ in the background with the sites that failed, and stays in use meanwhile. Only w
 does through the member that carried it, is it invalid for `failover_rest`: the strategy takes it for failed, so new connections go
 elsewhere at once. Otherwise it is kept, and counted from the start.
 
-- One connection answered through the member itself starts the count again. Failures within one second count as one, and
+A server may also lose a part of its connections and carry the others: a filter drops some of the new ones, or it has
+too many users. Its pings mostly answer, and so do the sites that failed, so no test finds it. A member is therefore invalid as well when
+`failover_invalid_after` of its last connections (four times that many: 5 of 20) were lost to it and carried by another member,
+in at least three separate stretches, and the time they waited, shared among all of them, is more than what another member's
+ping adds. An outage, however many connections it takes, is one stretch, and is left to the tests. When `failover_members` members
+lose connections one after the other, or no member is left that does not, it is the network that loses them: all are valid
+again, and none is judged by it for `failover_rest`.
+
+- One connection answered through the member itself starts the count in a row again. Failures within one second count as one, and
   one site that was moved off the member (`site_failures`) counts once.
 - Its open connections stay; only a failed test closes them.
-- It is valid again after `failover_rest`, when a connection is answered through it, and when the network changes.
+- It is valid again after `failover_rest`, when the network changes, and when a connection is answered through it, unless it
+  is invalid for the part it loses: it always carried some.
 - It is used all the same while no other member answers.
 
 hiddify-core sets 4 seconds, 3 members and 5 failures on its groups of servers, and has keep top keep at least 3 servers
@@ -234,7 +243,7 @@ until it fails (its first-alive goal).
 | `transfer_weight` | number | `0` | For `lowest-delay`: rank a member by its delay plus this many times the time its transfer check took, in ms; needs the monitoring's `transfer_check`. `0` ranks by delay alone. |
 | `failover_delay` | duration | `0` (off) | A connection its member did not open within this, or failed to, is opened through the next best member as well; the first to open carries it. |
 | `failover_members` | int | `3` | For `failover_delay`: how many members a connection may be opened through, its own included. |
-| `failover_invalid_after` | int | `0` (off) | For `failover_delay`: a member that failed this many connections in a row that another one carried is tested with the sites that failed, and is invalid if that test fails. |
+| `failover_invalid_after` | int | `0` (off) | For `failover_delay`: a member that failed this many connections in a row that another one carried is tested with the sites that failed, and is invalid if that test fails. One that lost this many of its last connections, four times as many, now and then is invalid too. |
 | `failover_rest` | duration | `10m` | For `failover_invalid_after`: how long it is invalid. |
 | `site_failures` | int | `0` (off) | After this many failed connections in a row to one site through its member, the site goes through the best other member. |
 | `site_retry_after` | duration | `10m` | For `site_failures`: how long after the last failure the site goes to its own member again. |

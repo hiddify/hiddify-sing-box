@@ -219,7 +219,8 @@ type GroupDNSServerOptions struct {
 	MemberTimeout badoption.Duration `json:"member_timeout,omitempty"` //H
 	// LastResort are, in sequential mode, the Servers that are asked only after all the others, however
 	// often they answered, as they may answer wrong: the resolver of a network that forges answers. What
-	// one of them answers is kept for LastResortTTL (5 minutes when 0), also with disable_expire. //H
+	// one of them answers is asked for again after LastResortTTL (5 minutes when 0), also with
+	// disable_expire, and used meanwhile. //H
 	LastResort    []string           `json:"last_resort,omitempty" reference:"dns_server"` //H
 	LastResortTTL badoption.Duration `json:"last_resort_ttl,omitempty"`                    //H
 }

@@ -24,6 +24,9 @@ import (
 // test closes them (update), and FailsSites asks for one, for that. It comes back when
 // a connection is answered through it, when the network changes, and after failover_rest. And it
 // is never set aside when no other member works: a doubtful server is better than none.
+//
+// A member that loses only a part of its connections passes every one of these tests, and is set aside
+// by what it costs them: see h_losses.go.
 
 const (
 	// defaultFailoverRest is failover_rest when unset.
@@ -46,6 +49,11 @@ type setAside struct {
 	testing map[string]*outdoneMember // the members outdone too often, until their test ends
 	until   map[string]time.Time      // the members set aside
 	changed chan struct{}             // tells the worker, which owns the strategy's results
+
+	// of h_losses.go
+	sent         map[string][]sentConn // the last connections of each member, in the order they were sent
+	losing       map[string]bool       // the members set aside because they lose a part of them
+	networkLoses time.Time             // until then the network loses them, whatever the member
 }
 
 // outdoneMember is a member that failed where another one carried the connection.
@@ -144,6 +152,7 @@ func (s *Balancer) testOutdone(member string, entry *outdoneMember) {
 			a.until = make(map[string]time.Time)
 		}
 		a.until[member] = time.Now().Add(rest)
+		delete(a.losing, member) // for its sites now: an answer through it ends that
 	}
 	a.access.Unlock()
 	if err == nil {
@@ -160,6 +169,10 @@ func (s *Balancer) answeredThrough(member string) {
 	a.access.Lock()
 	delete(a.outdone, member)
 	delete(a.testing, member)
+	if a.losing[member] { // it always carried some
+		a.access.Unlock()
+		return
+	}
 	_, wasAside := a.until[member]
 	delete(a.until, member)
 	a.access.Unlock()
@@ -175,6 +188,7 @@ func (s *Balancer) InterfaceUpdated(ctx context.Context) {
 	a.access.Lock()
 	wasAside := len(a.until) > 0
 	a.outdone, a.testing, a.until = nil, nil, nil
+	a.sent, a.losing, a.networkLoses = nil, nil, time.Time{}
 	a.access.Unlock()
 	if wasAside {
 		a.notify()
@@ -191,6 +205,7 @@ func (s *Balancer) membersAside() (members map[string]bool, back time.Duration) 
 		left := until.Sub(now)
 		if left <= 0 {
 			delete(a.until, tag)
+			delete(a.losing, tag)
 			continue
 		}
 		if members == nil {

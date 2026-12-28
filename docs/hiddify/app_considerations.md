@@ -11,7 +11,7 @@ do about it. Items marked **Required** break or misbehave until they are handled
 ## DNS
 
 - **`last_resort` of a DNS group.** hiddify-core puts the system resolver there, at the end of the direct group: it is asked after
-  every other server, and its answers are kept for 5 minutes. Nothing to do in the app. See [DNS group](features/dns/dns-group.en.md).
+  every other server, and its answers are asked for again after 5 minutes, in the background. Nothing to do in the app. See [DNS group](features/dns/dns-group.en.md).
 
 ## DNS tunnels
 
@@ -238,7 +238,8 @@ do about it. Items marked **Required** break or misbehave until they are handled
 - **Balancer `failover_delay`.** A connection its member did not open within it, or failed to, is
   opened through the best other member too. Off when unset; hiddify-core sends 4 s, for up to 3
   members (`failover_members`), and a member that failed 5 connections in a row that others carried
-  (`failover_invalid_after`) is tested in the background with the sites that failed, and left for 10 minutes only if that test fails; its ping still shows as measured. In the automatic modes
+  (`failover_invalid_after`) is tested in the background with the sites that failed, and left for 10 minutes only if that test fails; its ping still shows as measured. A member
+  that lost 5 of its last 20 connections now and then is left for 10 minutes too, though its ping answers. In the automatic modes
   hiddify-core keeps at least 3 proxies in use, also with a `keep-top` of 1 or 2. With
   `site_failures` (hiddify-core: 2), a site that keeps failing through its member goes through another one
   for `site_retry_after`. Nothing to change in the app.

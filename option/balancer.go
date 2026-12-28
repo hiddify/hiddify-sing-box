@@ -34,8 +34,10 @@ type BalancerOutboundOptions struct {
 	// how many members a connection may be opened through with failover_delay, its own included; 3 when 0. //H
 	FailoverMembers int `json:"failover_members,omitempty"` //H
 	// a member that failed this many connections in a row that another member then carried, up to
-	// the destination's answer, is invalid for failover_rest (10m when 0): new connections go to
-	// the others, and its open ones stay. 0 is off. Needs failover_delay. //H
+	// the destination's answer, and then the test of the sites that failed, is invalid for
+	// failover_rest (10m when 0): new connections go to the others, and its open ones stay. So is one
+	// that lost this many of its last connections, four times as many, now and then. 0 is off. Needs
+	// failover_delay. //H
 	FailoverInvalidAfter int                `json:"failover_invalid_after,omitempty"` //H
 	FailoverRest         badoption.Duration `json:"failover_rest,omitempty"`          //H
 	// a site whose last site_failures connections through its member all failed (not opened, or

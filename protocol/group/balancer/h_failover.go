@@ -27,7 +27,7 @@ import (
 // network it may still be the first to open.
 //
 // One connection does not move the selection: the member is tested at once, and its result decides.
-// When it happens again and again, see h_set_aside.go.
+// When it happens again and again, see h_set_aside.go; when it happens now and then, h_losses.go.
 
 // defaultFailoverMembers is failover_members when unset: with its own member, two more. When
 // three servers do not open a connection, it is the network or the destination.
@@ -135,6 +135,8 @@ type attempt[T io.Closer] struct {
 type memberFailure struct {
 	member adapter.Outbound
 	err    error
+	at     time.Time     // when it was asked to
+	waited time.Duration // until it was given up on, or failed
 }
 
 // attemptContext is the context of one attempt: canceled by cancel, and with ctx until release.
@@ -162,12 +164,14 @@ func openWithFailover[T io.Closer](s *Balancer, ctx context.Context, network str
 		outcomes = make(chan attempt[T], limit)
 		cancels  = make(map[adapter.Outbound]func(), limit) // of the attempts still running
 		tried    []adapter.Outbound                         // the last one is the newest
+		askedAt  = make(map[adapter.Outbound]time.Time, limit)
 		delay    = s.options.FailoverDelay.Build()
 		timer    = time.NewTimer(delay)
 	)
 	defer timer.Stop()
 	start := func(member adapter.Outbound) {
 		tried = append(tried, member)
+		askedAt[member] = time.Now()
 		memberCtx, cancel, release := attemptContext(ctx)
 		memberCtx, metadata := adapter.ExtendContext(memberCtx)
 		metadata.SetRealOutbound(member.Tag())
@@ -197,7 +201,7 @@ func openWithFailover[T io.Closer](s *Balancer, ctx context.Context, network str
 				return
 			}
 		}
-		failures = append(failures, memberFailure{member, err})
+		failures = append(failures, memberFailure{member, err, askedAt[member], time.Since(askedAt[member])})
 		s.dialFailed(ctx, member.Tag())
 	}
 	next := func() adapter.Outbound {
@@ -305,6 +309,7 @@ type failoverOutbound struct {
 	access  sync.Mutex
 	carrier adapter.Outbound
 	failed  []adapter.Outbound // the members that did not open what carrier did
+	sent    []sentTo           // every member it was sent to, see h_losses.go
 }
 
 var _ adapter.AnswerObserver = (*failoverOutbound)(nil)
@@ -339,23 +344,23 @@ func (o *failoverOutbound) limit() int {
 }
 
 func (o *failoverOutbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
-	first := o.current() // a second dial of the connection (another address) starts with what worked
+	first, at := o.current(), time.Now() // a second dial of the connection (another address) starts with what worked
 	conn, member, failures, err := o.balancer.dialWithFailover(ctx, network, destination, first, o.limit())
-	o.opened(first, member, failures)
+	o.opened(at, first, member, failures)
 	return conn, err
 }
 
 func (o *failoverOutbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
-	first := o.current()
+	first, at := o.current(), time.Now()
 	conn, member, failures, err := o.balancer.listenWithFailover(ctx, destination, first, o.limit())
-	o.opened(first, member, failures)
+	o.opened(at, first, member, failures)
 	return conn, err
 }
 
 // opened notes how the connection was opened: by member, nil when by none. The failures of the
 // members the connection manager does not see are counted here: it reports the one that carries the
-// connection, or first when none does.
-func (o *failoverOutbound) opened(first, member adapter.Outbound, failures []memberFailure) {
+// connection, or first when none does. at is when first was asked.
+func (o *failoverOutbound) opened(at time.Time, first, member adapter.Outbound, failures []memberFailure) {
 	if member != nil {
 		o.access.Lock()
 		o.carrier = member
@@ -363,7 +368,12 @@ func (o *failoverOutbound) opened(first, member adapter.Outbound, failures []mem
 			if !common.Contains(o.failed, failure.member) {
 				o.failed = append(o.failed, failure.member)
 			}
+			o.sent = append(o.sent, sentTo{failure.member.Tag(), sentConn{at: failure.at, lost: true, waited: failure.waited}})
+			if member != first { // it was asked once the one before it was given up on
+				at = failure.at.Add(failure.waited)
+			}
 		}
+		o.sent = append(o.sent, sentTo{member.Tag(), sentConn{at: at}})
 		o.access.Unlock()
 	}
 	if o.balancer.monitor == nil {
@@ -380,8 +390,8 @@ func (o *failoverOutbound) opened(first, member adapter.Outbound, failures []mem
 // the members that did not open the connection failed where another one works.
 func (o *failoverOutbound) ObserveAnswer() {
 	o.access.Lock()
-	carrier, failed := o.carrier, o.failed
-	o.failed = nil // counted once
+	carrier, failed, sent := o.carrier, o.failed, o.sent
+	o.failed, o.sent = nil, nil // counted once
 	o.access.Unlock()
 	o.balancer.answeredThrough(carrier.Tag())
 	for _, member := range failed {
@@ -391,5 +401,8 @@ func (o *failoverOutbound) ObserveAnswer() {
 	}
 	if o.passedOver != nil && o.passedOver != carrier {
 		o.balancer.outdone(o.passedOver.Tag(), carrier.Tag(), o.site, true)
+	}
+	for _, to := range sent {
+		o.balancer.noteSent(to.member, to.sentConn)
 	}
 }

@@ -77,8 +77,10 @@ In `sequential` mode:
   have no score. It is for a server that may answer wrong, such as the resolver of a network that
   forges answers: better than no answer, never better than the others. What it answers is kept for
   `last_resort_ttl`, whatever its TTL and also with `disable_expire`, so a wrong answer goes by itself, and it is
-  forgotten when the network changes.
-  The persistent DNS cache (`store_dns`) does not keep it at all under `disable_expire`.
+  forgotten when the network changes. With `disable_expire` or `optimistic`, an answer whose time is over is used while the servers are
+  asked again, all of them, in the background, and what they answer takes its place: no connection waits for the silence of the
+  others. One not looked up for twelve times that long is asked for first. It is kept in memory only, not in the persistent DNS
+  cache (`store_dns`).
 
 In `stable` and `fastest` mode:
 
@@ -118,7 +120,7 @@ In `stable` and `fastest` mode:
 | `error_ttl` | duration | `1m` | `stable` and `fastest`: how long a failed server is skipped. `sequential` orders its servers by score and does not use it. |
 | `member_timeout` | duration | | `sequential`: the longest one server is waited for. Unset shares the query's time left among the servers still to ask, at least 2 s each. |
 | `last_resort` | list of strings | | `sequential`: the servers of the group that are asked only after all the others. |
-| `last_resort_ttl` | duration | `5m` | `sequential`: how long the answer of a `last_resort` server is kept in the cache. |
+| `last_resort_ttl` | duration | `5m` | `sequential`: how long the answer of a `last_resort` server is kept in the cache before it is asked for again. |
 | `win_ttl` | duration | `10m` | `fastest`: how long the fastest server stays current. |
 
 The deprecated `"type": "multi"` still loads: `"parallel": true` means `"mode": "parallel"`,

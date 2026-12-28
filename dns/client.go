@@ -532,6 +532,7 @@ func (c *Client) Lookup(ctx context.Context, transport adapter.DNSTransport, dom
 }
 
 func (c *Client) ClearCache() {
+	c.clearBounded() //H
 	if c.cache != nil {
 		c.cache.Purge()
 	}
@@ -629,6 +630,9 @@ func (c *Client) questionCache(ctx context.Context, transport adapter.DNSTranspo
 }
 
 func (c *Client) loadResponse(key dnsCacheKey) (*dns.Msg, int, bool) {
+	if response, timeToLive, isStale := c.loadBounded(key); response != nil { //H
+		return response, timeToLive, isStale //H
+	} //H
 	if c.dnsCache != nil {
 		return c.loadPersistentResponse(key)
 	}
@@ -731,6 +735,7 @@ func (c *Client) backgroundRefreshDNS(transport adapter.DNSTransport, key dnsCac
 			timeout = c.timeout
 		}
 		ctx := adapter.ContextWithDNSTransportTag(c.ctx, transport.Tag())
+		ctx = c.contextWithAnswerLifetime(ctx) //H
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		response, err := c.exchangeToTransport(ctx, transport, message)
@@ -748,7 +753,9 @@ func (c *Client) backgroundRefreshDNS(transport adapter.DNSTransport, key dnsCac
 			return
 		}
 		timeToLive := applyResponseOptions(key.Question, response, options)
-		c.storeCache(storeKey, response, timeToLive)
+		if !c.storeBounded(ctx, storeKey, response) { //H
+			c.storeCache(storeKey, response, timeToLive)
+		} //H
 		logRefreshedResponse(c.logger, ctx, response, timeToLive)
 	}()
 }
