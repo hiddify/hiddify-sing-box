@@ -104,4 +104,3 @@ func TestH_ShadowQUICWrongPasswordGoesUpstream(t *testing.T) {
 	require.Error(t, err, "a wrong password reached the echo server")
 	require.Positive(t, forwarded.Load(), "nothing was forwarded to the upstream")
 }
-

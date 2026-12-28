@@ -3,9 +3,15 @@ package mieru
 import (
 	"context"
 	"net"
+	"net/netip"
+	"strconv"
 	"testing"
+	"time"
 
+	mieruserver "github.com/enfein/mieru/v3/apis/server"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common"
+	"github.com/sagernet/sing/common/json/badoption"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )
@@ -29,4 +35,46 @@ func TestH_MieruListenerCongestion(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "reno", name)
 	}))
+}
+
+// A mieru inbound listens where the config says, and nowhere else.
+func TestH_MieruListenAddress(t *testing.T) {
+	for listen, reachable := range map[string]bool{"127.0.0.1": false, "::": true, "": true} {
+		port := freePort(t) // of its own: a stopped server lets go of its port a little later
+		options := option.MieruInboundOptions{
+			PortBindings: []option.MieruPortBinding{{Protocol: "TCP", Port: port}},
+			Users:        []option.MieruUser{{Name: "a", Password: "b"}},
+		}
+		if listen != "" {
+			options.Listen = common.Ptr(badoption.Addr(netip.MustParseAddr(listen)))
+		}
+		config, _, err := buildMieruServerConfig(context.Background(), options)
+		require.NoError(t, err)
+		server := mieruserver.NewServer()
+		require.NoError(t, server.Store(config))
+		require.NoError(t, server.Start())
+		require.NoError(t, dialPort("127.0.0.1", port), listen)
+		require.Equal(t, reachable, dialPort("127.0.0.2", port) == nil, listen)
+		require.NoError(t, server.Stop())
+	}
+}
+
+func freePort(t *testing.T) uint16 {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer listener.Close()
+	return uint16(listener.Addr().(*net.TCPAddr).Port)
+}
+
+// dialPort waits a little for the listener, which opens in the background.
+func dialPort(host string, port uint16) (err error) {
+	for range 20 {
+		var conn net.Conn
+		conn, err = net.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(int(port))))
+		if err == nil {
+			return conn.Close()
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return err
 }
