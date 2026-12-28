@@ -52,6 +52,9 @@ func newConfig(options option.V2RayKCPOptions) (*kcp.Config, error) {
 	if config.Mtu < 21 {
 		return nil, E.New("mKCP mtu must be at least 21")
 	}
+	if config.Mtu > kcp.MaxMtu {
+		return nil, E.New("mKCP mtu must be at most ", kcp.MaxMtu)
+	}
 	if config.Tti < 10 || config.Tti > 1000 {
 		return nil, E.New("mKCP tti must be between 10 and 1000")
 	}

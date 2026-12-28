@@ -20,6 +20,9 @@ type SimpleSegmentWriter struct {
 	writer io.Writer
 }
 
+// MaxMtu is the largest packet: a segment is written into one buffer, and one that did not fit panicked. //H
+const MaxMtu = buf.Size //H
+
 func NewSegmentWriter(writer io.Writer) SegmentWriter {
 	return &SimpleSegmentWriter{
 		writer: writer,

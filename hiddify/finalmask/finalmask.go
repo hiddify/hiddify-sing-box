@@ -12,6 +12,7 @@ import (
 	E "github.com/sagernet/sing/common/exceptions"
 
 	"github.com/xtls/xray-core/transport/internet"
+	"github.com/xtls/xray-core/transport/internet/finalmask/header/custom"
 	"github.com/xtls/xray-core/transport/internet/finalmask/xdns"
 	"google.golang.org/protobuf/proto"
 )
@@ -44,6 +45,9 @@ func Build(options *option.FinalMaskOptions) (*Masks, error) {
 		config, err := buildMask(item, false)
 		if err != nil {
 			return nil, E.Cause(err, "finalmask.udp[", i, "] ", item.Type)
+		}
+		if header, isStandalone := config.(*custom.UDPStandaloneConfig); isStandalone {
+			config = standaloneHeader{header}
 		}
 		mask, ok := config.(internet.UDPMask)
 		if !ok {

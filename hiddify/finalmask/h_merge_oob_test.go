@@ -26,6 +26,8 @@ func (r *writeRecorder) Write(p []byte) (int, error) {
 
 func (r *writeRecorder) Close() error { return nil }
 
+func (r *writeRecorder) SetWriteDeadline(time.Time) error { return nil }
+
 func (r *writeRecorder) recorded() [][]byte {
 	r.mu.Lock()
 	defer r.mu.Unlock()

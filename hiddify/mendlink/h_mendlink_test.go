@@ -64,7 +64,7 @@ func hServe(t *testing.T, percent int64, password string) (tcp net.Listener, udp
 }
 
 func hClient(t *testing.T, tcp net.Listener, udp net.PacketConn, percent int64, password string) *Client {
-	client := NewClient(password)
+	client := NewClient(t.Context(), password)
 	client.Packets = func(context.Context) (net.PacketConn, net.Addr, error) {
 		conn, err := net.ListenPacket("udp4", "127.0.0.1:0")
 		return &hLossy{conn, percent}, udp.LocalAddr(), err

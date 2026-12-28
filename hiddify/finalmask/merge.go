@@ -20,6 +20,11 @@ import (
 const (
 	defaultMergeDelayMs  = 30
 	defaultMergeMaxBytes = 16384
+
+	// a Close that finds bytes the other end does not take yet waits closeWait for them, and leaves them
+	// closeFlushTime more behind its back, as the system goes on sending after a close
+	closeWait      = 100 * time.Millisecond
+	closeFlushTime = 5 * time.Second
 )
 
 // MergeMask coalesces the first writes of a TCP connection: each write is held until no new one
@@ -147,6 +152,22 @@ func (c *mergeConn) flushLocked() error {
 }
 
 func (c *mergeConn) Close() error {
+	// a write holds the lock, and lasts as long as the other end takes nothing: minutes on a dead line
+	_ = c.Conn.SetWriteDeadline(time.Now().Add(closeFlushTime))
+	closed := make(chan error, 1)
+	go func() { closed <- c.flushAndClose() }()
+	timer := time.NewTimer(closeWait)
+	defer timer.Stop()
+	select {
+	case err := <-closed:
+		return err
+	case <-timer.C:
+		_ = c.Conn.SetReadDeadline(time.Now()) // whoever reads does not wait for the rest
+		return nil
+	}
+}
+
+func (c *mergeConn) flushAndClose() error {
 	c.mu.Lock()
 	c.closed = true
 	c.epoch++

@@ -166,7 +166,7 @@ func (c *Conn) readLoop() {
 			s := c.sendings[addressOf(from)]
 			c.access.RUnlock()
 			if s != nil {
-				s.feedback(h.counter, body)
+				s.feedback(h.sender, h.counter, body)
 			}
 			// it is one of the peer's packets, which the peer counts as sent
 			if r := c.receivers[h.sender]; r != nil {

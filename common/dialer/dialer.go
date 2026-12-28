@@ -75,8 +75,8 @@ func NewWithOptions(options Options) (N.Dialer, error) {
 		return nil, err
 	}
 	dialer = newFinalMaskDialer(dialer, masks)
-	dialer, err = newMendDialer(dialer, dialOptions.Mend) //H
-	if err != nil {                                       //H
+	dialer, err = newMendDialer(options.Context, dialer, dialOptions.Mend) //H
+	if err != nil {                                                        //H
 		return nil, err //H
 	} //H
 	if options.RemoteIsDomain && (!hasDetour || options.ResolverOnDetour || dialOptions.DomainResolver != nil && dialOptions.DomainResolver.Server != "") {

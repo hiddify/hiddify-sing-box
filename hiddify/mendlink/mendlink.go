@@ -38,6 +38,10 @@ const (
 	forgetAway = 2 * time.Minute
 )
 
+// idleTimeout is how long the shared QUIC connection stays without a stream. Its keep-alives would hold it for good
+// otherwise, also after the outbound it was made for was closed.
+var idleTimeout = time.Minute
+
 var quicConfig = &quic.Config{
 	HandshakeIdleTimeout:           5 * time.Second,
 	MaxIdleTimeout:                 40 * time.Second,
@@ -67,7 +71,8 @@ var certificate = sync.OnceValues(func() (tls.Certificate, error) {
 // stream is a proxy's connection.
 type stream struct {
 	*quic.Stream
-	conn *quic.Conn
+	conn    *quic.Conn
+	release func() // tells the client, once, that the stream ended; nil at the server
 }
 
 func (s *stream) Read(p []byte) (int, error) {
@@ -86,7 +91,11 @@ func (s *stream) CloseWrite() error    { return s.Stream.Close() }
 
 func (s *stream) Close() error {
 	s.CancelRead(0)
-	return s.Stream.Close()
+	err := s.Stream.Close()
+	if s.release != nil {
+		s.release()
+	}
+	return err
 }
 
 // hello is the first byte of a stream, so that the server sees it before the proxy says something.
@@ -149,7 +158,7 @@ func (s *Server) accept() {
 					}
 					_ = accepted.SetReadDeadline(time.Time{})
 					select {
-					case s.streams <- &stream{accepted, conn}:
+					case s.streams <- &stream{Stream: accepted, conn: conn}:
 					case <-s.ctx.Done():
 						accepted.CancelRead(0)
 						accepted.CancelWrite(0)
@@ -221,45 +230,85 @@ func (l *mergedListener) Close() error {
 // Client is the client's end of the connections to one server.
 type Client struct {
 	password string
+	ctx      context.Context // a connection ends with it, if not before
 	// Packets opens a UDP socket to the server, and TCP a connection without mending.
 	Packets func(ctx context.Context) (net.PacketConn, net.Addr, error)
 	TCP     func(ctx context.Context) (net.Conn, error)
 
 	access  sync.Mutex
-	conn    *quic.Conn
+	conn    *link
 	dialing chan struct{}
 	err     error
 	away    time.Time // UDP did not get through until then
 }
 
-func NewClient(password string) *Client { return &Client{password: password} }
+func NewClient(ctx context.Context, password string) *Client {
+	return &Client{ctx: ctx, password: password}
+}
 
-func (c *Client) alive() *quic.Conn {
-	if c.conn != nil && c.conn.Context().Err() == nil && !quicsilence.Leave(c.conn) {
+// link is a QUIC connection with the count of its streams. Client.access guards it.
+type link struct {
+	*quic.Conn
+	streams int
+	idle    *time.Timer
+}
+
+func (c *Client) newLink(conn *quic.Conn) *link {
+	l := &link{Conn: conn}
+	l.idle = time.AfterFunc(idleTimeout, func() {
+		c.access.Lock()
+		defer c.access.Unlock()
+		if l.streams == 0 {
+			l.CloseWithError(0, "")
+		}
+	})
+	context.AfterFunc(conn.Context(), func() { l.idle.Stop() })
+	return l
+}
+
+// holdLocked counts a stream that is about to be opened. The returned function takes it back, once.
+func (c *Client) holdLocked(l *link) func() {
+	l.streams++
+	l.idle.Stop()
+	return sync.OnceFunc(func() {
+		c.access.Lock()
+		defer c.access.Unlock()
+		l.streams--
+		if l.streams == 0 && l.Context().Err() == nil {
+			l.idle.Reset(idleTimeout)
+		}
+	})
+}
+
+func (c *Client) alive() *link {
+	if c.conn != nil && c.conn.Context().Err() == nil && !quicsilence.Leave(c.conn.Conn) {
 		return c.conn
 	}
 	return nil
 }
 
-// connect gives the QUIC connection that all share, made when there is none.
-func (c *Client) connect(ctx context.Context) (*quic.Conn, error) {
+// connect gives the QUIC connection that all share, made when there is none. It is held for a stream until the
+// returned function is called.
+func (c *Client) connect(ctx context.Context) (*quic.Conn, func(), error) {
 	c.access.Lock()
-	if conn := c.alive(); conn != nil {
-		c.access.Unlock()
-		return conn, nil
+	if l := c.alive(); l != nil {
+		defer c.access.Unlock()
+		return l.Conn, c.holdLocked(l), nil
 	}
 	dialing := c.dialing
 	if dialing == nil {
 		dialing = make(chan struct{})
 		c.dialing = dialing
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), quicConfig.HandshakeIdleTimeout)
+			ctx, cancel := context.WithTimeout(c.ctx, quicConfig.HandshakeIdleTimeout)
 			defer cancel()
 			conn, err := c.dial(ctx)
 			c.access.Lock()
 			defer c.access.Unlock()
-			c.conn, c.err, c.dialing = conn, err, nil
-			if err != nil {
+			c.conn, c.err, c.dialing = nil, err, nil
+			if err == nil {
+				c.conn = c.newLink(conn)
+			} else {
 				c.away = time.Now().Add(forgetAway)
 			}
 			close(dialing)
@@ -268,15 +317,19 @@ func (c *Client) connect(ctx context.Context) (*quic.Conn, error) {
 	c.access.Unlock()
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, nil, ctx.Err()
 	case <-dialing:
 	}
 	c.access.Lock()
 	defer c.access.Unlock()
-	if conn := c.alive(); conn != nil {
-		return conn, nil
+	if l := c.alive(); l != nil {
+		return l.Conn, c.holdLocked(l), nil
 	}
-	return nil, E.Cause(c.err, "mend")
+	err := c.err
+	if err == nil { // it was made, and ended before this one could use it
+		err = net.ErrClosed
+	}
+	return nil, nil, E.Cause(err, "mend")
 }
 
 func (c *Client) dial(ctx context.Context) (*quic.Conn, error) {
@@ -297,7 +350,9 @@ func (c *Client) dial(ctx context.Context) (*quic.Conn, error) {
 		return nil, err
 	}
 	quicbbr.Use(conn)
+	stop := context.AfterFunc(c.ctx, func() { conn.CloseWithError(0, "") })
 	context.AfterFunc(conn.Context(), func() {
+		stop()
 		transport.Close()
 		mended.Close()
 	})
@@ -305,18 +360,20 @@ func (c *Client) dial(ctx context.Context) (*quic.Conn, error) {
 }
 
 func (c *Client) stream(ctx context.Context) (net.Conn, error) {
-	conn, err := c.connect(ctx)
+	conn, release, err := c.connect(ctx)
 	if err != nil {
 		return nil, err
 	}
 	opened, err := conn.OpenStream()
 	if err != nil {
+		release()
 		return nil, baderror.WrapQUIC(err)
 	}
 	if _, err = opened.Write([]byte{hello}); err != nil {
+		release()
 		return nil, baderror.WrapQUIC(err)
 	}
-	return &stream{opened, conn}, nil
+	return &stream{opened, conn, release}, nil
 }
 
 // DialTCP opens a connection of a proxy: a stream, or a TCP connection where UDP does not get through.

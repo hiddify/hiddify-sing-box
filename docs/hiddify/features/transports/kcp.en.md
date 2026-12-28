@@ -51,7 +51,7 @@ in this build".
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `mtu` | number | `1350` | Largest packet, in bytes. At least `21`. |
+| `mtu` | number | `1350` | Largest packet, in bytes. From `21` to `8192`. |
 | `tti` | number | `50` | Update interval in milliseconds, `10` to `1000`. Lower is faster and uses more traffic. |
 | `uplink_capacity` | number | `5` | Upload speed to aim for, in MB/s. |
 | `downlink_capacity` | number | `20` | Download speed to aim for, in MB/s. On a device short of memory (iOS, a small router) no more than 20 counts. |

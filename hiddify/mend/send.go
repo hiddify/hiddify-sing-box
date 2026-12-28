@@ -43,7 +43,7 @@ type sending struct {
 	loss, margin                                      float64
 	rate                                              float64
 	fedCame, fedMissed, fedLost, fedDelivered         uint32
-	seenCounter                                       uint64
+	reporter, seenCounter                             uint64 // the session of the last report, and its counter
 	statPackets, statRepairs, statTail, statLossTimes uint64
 }
 
@@ -171,8 +171,8 @@ func tooMany(n, allowed int, loss float64) float64 {
 	return 1 - sum
 }
 
-// feedback takes what the receiver tells.
-func (s *sending) feedback(counter uint64, body []byte) {
+// feedback takes what the receiver tells. reporter is the session the report came in, whose packets counter counts.
+func (s *sending) feedback(reporter, counter uint64, body []byte) {
 	if len(body) < feedbackSize {
 		return
 	}
@@ -180,10 +180,14 @@ func (s *sending) feedback(counter uint64, body []byte) {
 	highest, came, missed, lost, delivered := uint40(body), number(5), number(9), number(13), number(17)
 	s.access.Lock()
 	defer s.access.Unlock()
-	if counter <= s.seenCounter || highest > s.sealer.counter.Load() {
+	if reporter == s.reporter && counter <= s.seenCounter || highest > s.sealer.counter.Load() {
 		return // an old one
 	}
-	s.seenCounter = counter
+	s.reporter, s.seenCounter = reporter, counter
+	if int32(came-s.fedCame) < 0 || int32(delivered-s.fedDelivered) < 0 {
+		// these two never go down: the other end restarted, or forgot this session, and counts from 0 again
+		s.fedCame, s.fedMissed, s.fedLost, s.fedDelivered = 0, 0, 0, 0
+	}
 	if gone := int32(missed - s.fedMissed); int32(came-s.fedCame)+gone >= 64 {
 		seen := int32(came-s.fedCame) + gone
 		sample := float64(max(0, gone)) / float64(seen) // late ones are taken back
@@ -197,8 +201,9 @@ func (s *sending) feedback(counter uint64, body []byte) {
 		s.loss += (sample - s.loss) * min(1, weight*float64(seen)/256)
 		s.fedCame, s.fedMissed = came, missed
 	}
-	if passed := delivered - s.fedDelivered + lost - s.fedLost; passed > 0 {
-		if float64(lost-s.fedLost)/float64(passed) > lostForGoodOK+s.loss/50 {
+	gone := max(0, int32(lost-s.fedLost)) // late ones are taken back here too
+	if passed := int32(delivered-s.fedDelivered) + gone; passed > 0 {
+		if float64(gone)/float64(passed) > lostForGoodOK+s.loss/50 {
 			s.margin = min(4, s.margin*1.3)
 		} else {
 			s.margin = max(0.5, s.margin*0.98)

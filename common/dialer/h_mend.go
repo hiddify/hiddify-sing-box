@@ -19,6 +19,7 @@ import (
 
 // mendDialer sends what a proxy sends to its server through package mendlink. It has no Upstream, as finalMaskDialer.
 type mendDialer struct {
+	ctx      context.Context // the box's
 	dialer   N.Dialer
 	password string
 
@@ -26,14 +27,14 @@ type mendDialer struct {
 	clients map[M.Socksaddr]*mendlink.Client // by server
 }
 
-func newMendDialer(dialer N.Dialer, options *option.MendOptions) (N.Dialer, error) {
+func newMendDialer(ctx context.Context, dialer N.Dialer, options *option.MendOptions) (N.Dialer, error) {
 	if !options.IsEnabled() {
 		return dialer, nil
 	}
 	if options.Password == "" {
 		return nil, E.New("mend: missing password")
 	}
-	return &mendDialer{dialer: dialer, password: options.Password, clients: make(map[M.Socksaddr]*mendlink.Client)}, nil
+	return &mendDialer{ctx: ctx, dialer: dialer, password: options.Password, clients: make(map[M.Socksaddr]*mendlink.Client)}, nil
 }
 
 func (d *mendDialer) packets(ctx context.Context, destination M.Socksaddr) (net.PacketConn, net.Addr, error) {
@@ -49,7 +50,7 @@ func (d *mendDialer) client(destination M.Socksaddr) *mendlink.Client {
 	defer d.access.Unlock()
 	client := d.clients[destination]
 	if client == nil {
-		client = mendlink.NewClient(d.password)
+		client = mendlink.NewClient(d.ctx, d.password)
 		client.Packets = func(ctx context.Context) (net.PacketConn, net.Addr, error) { return d.packets(ctx, destination) }
 		client.TCP = func(ctx context.Context) (net.Conn, error) {
 			return d.dialer.DialContext(ctx, N.NetworkTCP, destination)
