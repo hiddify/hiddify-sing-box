@@ -2,6 +2,7 @@ package dion
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -115,11 +116,16 @@ type AuthResult struct {
 }
 
 func NewSession(dialer N.Dialer) (*Session, error) {
+	return NewSessionContext(context.Background(), dialer)
+}
+
+// NewSessionContext is NewSession with requests that end with ctx.
+func NewSessionContext(ctx context.Context, dialer N.Dialer) (*Session, error) {
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		return nil, fmt.Errorf("cookiejar: %w", err)
 	}
-	httpClient := common.HttpClient(dialer)
+	httpClient := common.HttpClientContext(ctx, dialer)
 	httpClient.Jar = jar
 	return &Session{HTTPClient: httpClient, Device: common.ChromeWindowsDeviceProfile(headless.ChromeWindows.UserAgent())}, nil
 }

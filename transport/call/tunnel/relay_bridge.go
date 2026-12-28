@@ -10,23 +10,21 @@ import (
 	"sync/atomic"
 	"time"
 
+	C "github.com/sagernet/sing-box/constant" //H
 	"github.com/sagernet/sing-box/transport/call/common"
+	"github.com/sagernet/sing-box/transport/internal/recvqueue" //H
+	E "github.com/sagernet/sing/common/exceptions"              //H
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network" //H
 )
-
-type udpClient struct {
-	pending chan []byte
-	done    chan struct{} // closed with the conn; pending never is, a reply may be on its way into it //H
-	closed  atomic.Bool
-	addr    string
-}
 
 type RelayBridge struct {
 	tunnelMu   sync.RWMutex
 	tunnel     DataTunnel
 	conns      sync.Map
-	udpClients sync.Map
+	udpClients sync.Map         // a joiner's *udpFlow, a creator's *creatorUDPConn //H
+	received   *recvqueue.Group //H: what the connections did not read yet
 	nextID     atomic.Uint32
 	logger     logger.ContextLogger
 	mode       string
@@ -75,6 +73,8 @@ func newRelayBridge(tunnel DataTunnel, mode string, accept AcceptHandlers, logge
 		accept: accept,
 		ready:  make(chan struct{}),
 		done:   make(chan struct{}), //H
+
+		received: recvqueue.NewGroup(), //H
 	}
 	tunnel.SetOnData(rb.handleTunnelData)
 	tunnel.SetOnClose(rb.handleTunnelClose)
@@ -94,6 +94,8 @@ func (rb *RelayBridge) SetOnConfigAck(fn func()) {
 }
 
 func (rb *RelayBridge) DialContext(ctx context.Context, destination string) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, C.TCPTimeout) //H: a dial of the router has no deadline
+	defer cancel()                                        //H
 	if rb.closed.Load() {
 		return nil, fmt.Errorf("relay: bridge already closed")
 	}
@@ -102,6 +104,8 @@ func (rb *RelayBridge) DialContext(ctx context.Context, destination string) (net
 	}
 	select {
 	case <-rb.ready:
+	case <-rb.done: //H
+		return nil, errTunnelClosed //H
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -117,14 +121,26 @@ func (rb *RelayBridge) DialContext(ctx context.Context, destination string) (net
 			return nil, err
 		}
 		return tc, nil
+	case <-tc.closeCh: //H: the tunnel or the other side closed it
+		select { //H
+		case err := <-tc.rdy: //H: it was connected before that, and may have sent something
+			if err == nil { //H
+				return tc, nil //H
+			} //H
+			return nil, err //H
+		default: //H
+			return nil, errTunnelClosed //H
+		} //H
+	case <-rb.done: //H
+		tc.Close()                  //H
+		return nil, errTunnelClosed //H
 	case <-ctx.Done():
-		rb.conns.Delete(id)
-		rb.send(id, MsgClose, nil)
+		tc.Close() //H
 		return nil, ctx.Err()
 	}
 }
 
-func (rb *RelayBridge) ListenPacket(ctx context.Context, destination string) (net.Conn, error) {
+func (rb *RelayBridge) ListenPacket(ctx context.Context, destination string) (N.NetPacketConn, error) { //H
 	if rb.closed.Load() {
 		return nil, fmt.Errorf("relay: bridge already closed")
 	}
@@ -133,14 +149,22 @@ func (rb *RelayBridge) ListenPacket(ctx context.Context, destination string) (ne
 	}
 	select {
 	case <-rb.ready:
+	case <-rb.done: //H
+		return nil, errTunnelClosed //H
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	id := rb.nextID.Add(1)
-	uc := &udpClient{pending: make(chan []byte, 64), done: make(chan struct{}), addr: destination} //H
-	rb.udpClients.Store(id, uc)
-	return &tunnelPacketConn{id: id, rb: rb, uc: uc, destStr: destination}, nil
+	return newPacketConn(rb), nil //H
 }
+
+var errTunnelClosed = E.New("relay: the tunnel closed") //H
+
+// holdsBack tells whether the tunnel's reader may wait for the reader of a connection, which slows //H
+// the other side down. Plain video does not wait for anybody: its frames would be lost meanwhile. //H
+func (rb *RelayBridge) holdsBack() bool { //H
+	tunnel, ok := rb.currentTunnel().(interface{ HoldsBack() bool }) //H
+	return ok && tunnel.HoldsBack()                                  //H
+} //H
 
 func (rb *RelayBridge) Reset() {
 	rb.closeAll()
@@ -197,12 +221,10 @@ func (rb *RelayBridge) closeAll() {
 	rb.udpClients.Range(func(key, value any) bool {
 		udpCount++
 		switch uc := value.(type) {
-		case *udpClient:
-			if uc.closed.CompareAndSwap(false, true) { // not twice, with the conn's own Close
-				close(uc.done) //H
-			}
+		case *udpFlow: //H
+			uc.conn.queue.close() //H
 		case *creatorUDPConn: // Hiddify: was left open, its reader waiting for good
-			uc.remoteClosed()
+			uc.queue.close() //H
 		}
 		rb.udpClients.Delete(key)
 		return true
@@ -261,16 +283,8 @@ func (rb *RelayBridge) handleJoinerMessage(connID uint32, msgType byte, payload 
 		if !ok {
 			return
 		}
-		uc := uval.(*udpClient)
-		if uc.closed.Load() {
-			return
-		}
-		cp := make([]byte, len(payload))
-		copy(cp, payload)
-		select {
-		case uc.pending <- cp:
-		default:
-		}
+		flow := uval.(*udpFlow)                         //H
+		flow.conn.queue.push(payload, flow.destination) //H
 		return
 	}
 	val, ok := rb.conns.Load(connID)
@@ -314,9 +328,7 @@ func (rb *RelayBridge) handleCreatorMessage(connID uint32, msgType byte, payload
 		rb.send(connID, MsgConnectOK, nil)
 		go handler(tc, destination)
 	case MsgUDP:
-		payloadCopy := make([]byte, len(payload))
-		copy(payloadCopy, payload)
-		go rb.handleUDP(connID, payloadCopy)
+		rb.handleUDP(connID, payload) //H: here, in a goroutine each the packets lost their order
 	case MsgData:
 		val, ok := rb.conns.Load(connID)
 		if !ok {
@@ -333,7 +345,7 @@ func (rb *RelayBridge) handleCreatorMessage(connID uint32, msgType byte, payload
 		}
 		if uval, ok := rb.udpClients.LoadAndDelete(connID); ok {
 			found = true
-			uval.(*creatorUDPConn).remoteClosed()
+			uval.(*creatorUDPConn).queue.close() //H
 		}
 		if !found {
 			rb.logger.Debug(fmt.Sprintf("relay[creator]: drop MsgClose for unknown conn %d", connID))
@@ -362,7 +374,7 @@ func (rb *RelayBridge) handleUDP(connID uint32, payload []byte) {
 	if val, ok := rb.udpClients.Load(connID); ok {
 		cuc = val.(*creatorUDPConn)
 	} else {
-		created := newCreatorUDPConn(connID, rb, addr)
+		created := &creatorUDPConn{id: connID, rb: rb, queue: newPacketQueue(rb)} //H
 		if actual, loaded := rb.udpClients.LoadOrStore(connID, created); loaded {
 			cuc = actual.(*creatorUDPConn)
 		} else {
@@ -370,7 +382,7 @@ func (rb *RelayBridge) handleUDP(connID uint32, payload []byte) {
 			go handler(cuc, addr)
 		}
 	}
-	cuc.deliver(data)
+	cuc.queue.push(data, M.Socksaddr{}) //H
 }
 
 type tunnelAddr struct{}
@@ -382,45 +394,24 @@ type tunnelConn struct {
 	id       uint32
 	rb       *RelayBridge
 	rdy      chan error
-	readBuf  bytes.Buffer
-	readMu   sync.Mutex
-	readCond chan struct{}
+	received *recvqueue.Queue //H
 	closed   atomic.Bool
 	closeCh  chan struct{}
 }
 
 func newTunnelConn(id uint32, rb *RelayBridge) *tunnelConn {
-	return &tunnelConn{
-		id:       id,
-		rb:       rb,
-		rdy:      make(chan error, 1),
-		readCond: make(chan struct{}, 1),
-		closeCh:  make(chan struct{}),
+	tc := &tunnelConn{
+		id:      id,
+		rb:      rb,
+		rdy:     make(chan error, 1),
+		closeCh: make(chan struct{}),
 	}
+	tc.received = rb.received.NewQueue(func() { tc.Close() }) //H
+	return tc
 }
 
 func (tc *tunnelConn) Read(b []byte) (int, error) {
-	for {
-		tc.readMu.Lock()
-		if tc.readBuf.Len() > 0 {
-			n, _ := tc.readBuf.Read(b)
-			tc.readMu.Unlock()
-			return n, nil
-		}
-		tc.readMu.Unlock()
-		select {
-		case <-tc.closeCh:
-			tc.readMu.Lock()
-			if tc.readBuf.Len() > 0 {
-				n, _ := tc.readBuf.Read(b)
-				tc.readMu.Unlock()
-				return n, nil
-			}
-			tc.readMu.Unlock()
-			return 0, io.EOF
-		case <-tc.readCond:
-		}
-	}
+	return tc.received.Read(b) //H
 }
 
 func (tc *tunnelConn) Write(b []byte) (int, error) {
@@ -437,147 +428,23 @@ func (tc *tunnelConn) Close() error {
 		tc.rb.send(tc.id, MsgClose, nil)
 		tc.rb.conns.Delete(tc.id)
 	}
+	tc.received.Drop(io.EOF) //H
 	return nil
 }
 
 func (tc *tunnelConn) LocalAddr() net.Addr                { return tunnelAddr{} }
 func (tc *tunnelConn) RemoteAddr() net.Addr               { return tunnelAddr{} }
-func (tc *tunnelConn) SetDeadline(t time.Time) error      { return nil }
-func (tc *tunnelConn) SetReadDeadline(t time.Time) error  { return nil }
+func (tc *tunnelConn) SetDeadline(t time.Time) error      { return tc.SetReadDeadline(t) }          //H
+func (tc *tunnelConn) SetReadDeadline(t time.Time) error  { return tc.received.SetReadDeadline(t) } //H
 func (tc *tunnelConn) SetWriteDeadline(t time.Time) error { return nil }
 
 func (tc *tunnelConn) deliver(payload []byte) {
-	tc.readMu.Lock()
-	tc.readBuf.Write(payload)
-	tc.readMu.Unlock()
-	select {
-	case tc.readCond <- struct{}{}:
-	default:
-	}
+	tc.received.Push(bytes.Clone(payload), tc.rb.holdsBack()) //H
 }
 
 func (tc *tunnelConn) remoteClosed() {
 	if tc.closed.CompareAndSwap(false, true) {
 		close(tc.closeCh)
-	}
-}
-
-type tunnelPacketConn struct {
-	id      uint32
-	rb      *RelayBridge
-	uc      *udpClient
-	destStr string
-}
-
-func (pc *tunnelPacketConn) Read(b []byte) (int, error) {
-	select { //H
-	case <-pc.uc.done: //H
-		return 0, io.EOF //H
-	case data := <-pc.uc.pending: //H
-		return copy(b, data), nil //H
-	} //H
-}
-
-func (pc *tunnelPacketConn) Write(b []byte) (int, error) {
-	if pc.uc.closed.Load() {
-		return 0, io.ErrClosedPipe
-	}
-	payload := make([]byte, 1+len(pc.destStr)+len(b))
-	payload[0] = byte(len(pc.destStr))
-	copy(payload[1:], pc.destStr)
-	copy(payload[1+len(pc.destStr):], b)
-	pc.rb.send(pc.id, MsgUDP, payload)
-	return len(b), nil
-}
-
-func (pc *tunnelPacketConn) Close() error {
-	if pc.uc.closed.CompareAndSwap(false, true) {
-		close(pc.uc.done) //H
-		pc.rb.udpClients.Delete(pc.id)
-		pc.rb.send(pc.id, MsgClose, nil)
-	}
-	return nil
-}
-
-func (pc *tunnelPacketConn) LocalAddr() net.Addr                { return tunnelAddr{} }
-func (pc *tunnelPacketConn) RemoteAddr() net.Addr               { return tunnelAddr{} }
-func (pc *tunnelPacketConn) SetDeadline(t time.Time) error      { return nil }
-func (pc *tunnelPacketConn) SetReadDeadline(t time.Time) error  { return nil }
-func (pc *tunnelPacketConn) SetWriteDeadline(t time.Time) error { return nil }
-
-type creatorUDPConn struct {
-	id       uint32
-	rb       *RelayBridge
-	addr     string
-	readBuf  bytes.Buffer
-	readMu   sync.Mutex
-	readCond chan struct{}
-	closed   atomic.Bool
-	closeCh  chan struct{}
-}
-
-func newCreatorUDPConn(id uint32, rb *RelayBridge, addr string) *creatorUDPConn {
-	return &creatorUDPConn{
-		id:       id,
-		rb:       rb,
-		addr:     addr,
-		readCond: make(chan struct{}, 1),
-		closeCh:  make(chan struct{}),
-	}
-}
-
-func (uc *creatorUDPConn) Read(b []byte) (int, error) {
-	for {
-		uc.readMu.Lock()
-		if uc.readBuf.Len() > 0 {
-			n, _ := uc.readBuf.Read(b)
-			uc.readMu.Unlock()
-			return n, nil
-		}
-		uc.readMu.Unlock()
-		select {
-		case <-uc.closeCh:
-			return 0, io.EOF
-		case <-uc.readCond:
-		}
-	}
-}
-
-func (uc *creatorUDPConn) Write(b []byte) (int, error) {
-	if uc.closed.Load() {
-		return 0, io.ErrClosedPipe
-	}
-	uc.rb.send(uc.id, MsgUDPReply, b)
-	return len(b), nil
-}
-
-func (uc *creatorUDPConn) Close() error {
-	if uc.closed.CompareAndSwap(false, true) {
-		close(uc.closeCh)
-		uc.rb.send(uc.id, MsgClose, nil)
-		uc.rb.udpClients.Delete(uc.id)
-	}
-	return nil
-}
-
-func (uc *creatorUDPConn) LocalAddr() net.Addr                { return tunnelAddr{} }
-func (uc *creatorUDPConn) RemoteAddr() net.Addr               { return tunnelAddr{} }
-func (uc *creatorUDPConn) SetDeadline(t time.Time) error      { return nil }
-func (uc *creatorUDPConn) SetReadDeadline(t time.Time) error  { return nil }
-func (uc *creatorUDPConn) SetWriteDeadline(t time.Time) error { return nil }
-
-func (uc *creatorUDPConn) deliver(payload []byte) {
-	uc.readMu.Lock()
-	uc.readBuf.Write(payload)
-	uc.readMu.Unlock()
-	select {
-	case uc.readCond <- struct{}{}:
-	default:
-	}
-}
-
-func (uc *creatorUDPConn) remoteClosed() {
-	if uc.closed.CompareAndSwap(false, true) {
-		close(uc.closeCh)
+		tc.received.End(io.EOF) //H
 	}
 }

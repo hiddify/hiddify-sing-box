@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"sync" //H
 	"sync/atomic"
 	"time"
 
@@ -132,6 +133,7 @@ type splitConn struct {
 	queuedConn
 	codec     *splitCodec
 	readiness *tunnelReadiness
+	closeOnce sync.Once //H
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -230,8 +232,12 @@ func (c *splitConn) Close() error {
 func (c *splitConn) closeWithError(err error) error {
 	_ = c.queuedConn.closeWithError(err)
 	c.cancel()
-	bestEffortCloseSession(c.client, c.closeURL, c.headerHost, c.codec.mode)
-	c.owner.close()
+	c.closeOnce.Do(func() { //H
+		go func() { //H: on a dead network the request takes 5 seconds, and a network change closes one after the other
+			bestEffortCloseSession(c.client, c.closeURL, c.headerHost, c.codec.mode)
+			c.owner.close()
+		}() //H
+	}) //H
 	return nil
 }
 

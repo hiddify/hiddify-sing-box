@@ -220,7 +220,7 @@ func (b *Bridge) DialContext(ctx context.Context, destination string) (net.Conn,
 	return b.relay.DialContext(ctx, destination)
 }
 
-func (b *Bridge) ListenPacket(ctx context.Context, destination string) (net.Conn, error) {
+func (b *Bridge) ListenPacket(ctx context.Context, destination string) (N.NetPacketConn, error) {
 	if b.relay == nil {
 		return nil, E.New("call: a creator does not dial")
 	}

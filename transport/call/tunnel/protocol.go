@@ -78,13 +78,13 @@ func LooksLikeRelayFrame(payload []byte) bool {
 		return false
 	}
 	frameLen := binary.BigEndian.Uint32(payload[0:4])
-	return frameLen >= 5 && int(frameLen)+4 <= len(payload)
+	return frameLen >= 5 && uint64(frameLen)+4 <= uint64(len(payload)) //H: int has 32 bits on some systems
 }
 
 func DecodeFrames(data []byte, cb func(connID uint32, msgType byte, payload []byte)) {
 	for len(data) >= 4 {
 		frameLen := int(binary.BigEndian.Uint32(data[0:4]))
-		if frameLen < 5 || 4+frameLen > len(data) {
+		if frameLen < 5 || frameLen > len(data)-4 { //H
 			return
 		}
 		connID := binary.BigEndian.Uint32(data[4:8])

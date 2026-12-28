@@ -98,7 +98,7 @@ func dialWS(ctx context.Context, serverAddress string, opts TunnelDialOptions) (
 		panic("httpmask: DialContext is nil")
 	}
 
-	scheme, urlHost, dialAddr, _, err := normalizeWSDialTarget(serverAddress, opts.TLSConfig != nil, opts.HostOverride)
+	scheme, urlHost, dialAddr, serverName, err := normalizeWSDialTarget(serverAddress, opts.TLSConfig != nil, opts.HostOverride)
 	if err != nil {
 		return nil, err
 	}
@@ -163,10 +163,10 @@ func dialWS(ctx context.Context, serverAddress string, opts TunnelDialOptions) (
 		if opts.TLSConfig == nil {
 			return nil, fmt.Errorf("httpmask: TLSConfig is required for wss")
 		}
-		d.TLSClient = func(conn net.Conn, hostname string) net.Conn {
-			tlsConn, _ := opts.TLSConfig.Client(conn)
-			return tlsConn
-		}
+		// TLSClient cannot return an error, so NetDial does the TLS. A TLS setup that failed (REALITY //H
+		// with a wrong key) gave the WebSocket a nil connection, which ended the app. //H
+		d.NetDial = newPreconnectDialer(urlHost, dialAddr, serverName, opts.TLSConfig, opts.DialContext).dialTLSFresh //H
+		d.TLSClient = func(conn net.Conn, _ string) net.Conn { return conn }                                          //H
 	}
 
 	conn, br, _, err := d.Dial(ctx, u.String())

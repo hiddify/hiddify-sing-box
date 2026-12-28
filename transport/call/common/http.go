@@ -89,6 +89,7 @@ func DialContext(dialer N.Dialer) func(context.Context, string, string) (net.Con
 
 func HttpClient(dialer N.Dialer) *http.Client {
 	return &http.Client{
+		Timeout: requestTimeout, //H
 		Transport: headless.ChromeWindows.Transport(headless.TLSOptions{
 			DialContext: DialContext(dialer),
 		}),

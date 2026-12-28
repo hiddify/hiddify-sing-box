@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/binary"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"sync"
@@ -33,9 +34,11 @@ import (
 const commandExtension byte = 0xff
 
 const (
-	serverMaxPendingPacketsPerID = 32
-	serverPacketInputQueue       = 128
-	maxUDPPacketSize             = 0xffff
+	serverPacketInputQueue = 128
+	maxUDPPacketSize       = 0xffff
+	// maxStreams is the number of streams a peer may have open at once. A proxied connection is a
+	// stream, and with the library's default, 100, the 101st waited until another one closed.
+	maxStreams = 1 << 60
 )
 
 type ServiceHandler interface {
@@ -76,11 +79,18 @@ func NewService(options ServiceOptions) (*Service, error) {
 	if options.TLSConfig == nil || options.TLSConfig.JLSConfig == nil || len(options.TLSConfig.JLSConfig.Users) == 0 {
 		return nil, E.New("missing users")
 	}
+	quicConfig := options.QUICConfig.Clone()
+	if quicConfig.MaxIncomingStreams == 0 {
+		quicConfig.MaxIncomingStreams = maxStreams
+	}
+	if quicConfig.MaxIncomingUniStreams == 0 {
+		quicConfig.MaxIncomingUniStreams = maxStreams
+	}
 	return &Service{
 		ctx:               options.Context,
 		logger:            options.Logger,
 		tlsConfig:         options.TLSConfig,
-		quicConfig:        options.QUICConfig,
+		quicConfig:        quicConfig,
 		congestionControl: congestionControl,
 		handler:           options.Handler,
 	}, nil
@@ -137,13 +147,13 @@ type serverConn struct {
 	nextID     uint16
 	activeSend map[uint16]struct{}
 	recv       map[uint16]*serverRecvSlot
+	pending    pendingPackets // datagrams whose id is not named yet
 }
 
 type serverRecvSlot struct {
 	ready   chan struct{}
 	target  *serverAssociation
 	address M.Socksaddr
-	pending [][]byte
 }
 
 func newServerConn(service *Service, quicConn *quic.Conn, user string) *serverConn {
@@ -273,17 +283,15 @@ func (c *serverConn) feed(id uint16, payload []byte) {
 		association.deliver(payload, address)
 		return
 	}
-	if slot == nil {
-		slot = &serverRecvSlot{ready: make(chan struct{})}
-		c.recv[id] = slot
-	}
-	if len(slot.pending) < serverMaxPendingPacketsPerID {
-		slot.pending = append(slot.pending, append([]byte(nil), payload...))
-	}
+	c.pending.hold(id, payload)
 	c.access.Unlock()
 }
 
+// waitTarget waits until the control stream names id. A stream of a session that closed is never
+// named, so the wait ends.
 func (c *serverConn) waitTarget(id uint16) (*serverAssociation, M.Socksaddr, error) {
+	timer := time.NewTimer(unknownIDTimeout)
+	defer timer.Stop()
 	for {
 		c.access.Lock()
 		slot := c.recv[id]
@@ -296,10 +304,16 @@ func (c *serverConn) waitTarget(id uint16) (*serverAssociation, M.Socksaddr, err
 			c.access.Unlock()
 			return association, address, nil
 		}
-		ready := slot.ready
 		c.access.Unlock()
 		select {
-		case <-ready:
+		case <-slot.ready:
+		case <-timer.C:
+			c.access.Lock()
+			if c.recv[id] == slot && slot.target == nil {
+				delete(c.recv, id)
+			}
+			c.access.Unlock()
+			return nil, M.Socksaddr{}, os.ErrDeadlineExceeded
 		case <-c.ctx.Done():
 			return nil, M.Socksaddr{}, net.ErrClosed
 		}
@@ -315,8 +329,7 @@ func (c *serverConn) storeTarget(id uint16, association *serverAssociation, addr
 	}
 	waiting := slot.target == nil
 	slot.target, slot.address = association, address
-	pending := slot.pending
-	slot.pending = nil
+	pending := c.pending.take(id)
 	if waiting {
 		close(slot.ready)
 	}
@@ -397,12 +410,16 @@ type serverAssociation struct {
 	control    *quic.Stream
 	input      chan serverPacket
 
-	access     sync.Mutex
+	writeAccess sync.Mutex // held for one WritePacket, which may wait for the peer
+
+	access     sync.Mutex // guards the maps, never held while waiting
 	sendIDs    map[M.Socksaddr]uint16
 	sendIDSet  map[uint16]struct{}
 	recvIDSet  map[uint16]struct{}
 	uniStreams map[M.Socksaddr]*quic.SendStream
 
+	ctx       context.Context // ends with closed
+	cancel    context.CancelFunc
 	closed    chan struct{}
 	closeOnce sync.Once
 
@@ -410,7 +427,10 @@ type serverAssociation struct {
 }
 
 func newServerAssociation(parent *serverConn, control *quic.Stream, overStream bool) *serverAssociation {
+	ctx, cancel := context.WithCancel(parent.ctx)
 	association := &serverAssociation{
+		ctx:          ctx,
+		cancel:       cancel,
 		parent:       parent,
 		overStream:   overStream,
 		control:      control,
@@ -494,75 +514,114 @@ func (a *serverAssociation) WritePacket(buffer *buf.Buffer, destination M.Socksa
 	default:
 	}
 	destination = destination.Unwrap()
-	a.access.Lock()
-	defer a.access.Unlock()
-	id, exists := a.sendIDs[destination]
-	if !exists {
-		var err error
-		id, err = a.parent.allocateSendID()
-		if err != nil {
-			return err
-		}
-		control := buf.NewSize(addressSerializer.AddrPortLen(destination) + 2)
-		err = addressSerializer.WriteAddrPort(control, destination)
-		if err == nil {
-			err = binary.Write(control, binary.BigEndian, id)
-		}
-		if err == nil {
-			_, err = a.control.Write(control.Bytes())
-		}
-		control.Release()
-		if err != nil {
-			a.parent.releaseSendIDs(map[uint16]struct{}{id: {}})
-			return wrapQUICError(err)
-		}
-		a.sendIDs[destination] = id
-		a.sendIDSet[id] = struct{}{}
+	a.writeAccess.Lock()
+	defer a.writeAccess.Unlock()
+	id, err := a.sendID(destination)
+	if err != nil {
+		return err
 	}
-	if a.overStream {
-		stream := a.uniStreams[destination]
-		if stream == nil {
-			var err error
-			stream, err = a.parent.quicConn.OpenUniStreamSync(a.parent.ctx)
-			if err != nil {
-				return wrapQUICError(err)
-			}
-			if err = binary.Write(stream, binary.BigEndian, id); err != nil {
-				_ = stream.Close()
-				return wrapQUICError(err)
-			}
-			a.uniStreams[destination] = stream
-		}
+	if !a.overStream {
 		packet := make([]byte, 2+buffer.Len())
-		binary.BigEndian.PutUint16(packet, uint16(buffer.Len()))
+		binary.BigEndian.PutUint16(packet, id)
 		copy(packet[2:], buffer.Bytes())
-		_, err := stream.Write(packet)
-		return wrapQUICError(err)
+		return wrapQUICError(packetTooBig(a.parent.quicConn.SendDatagram(packet)))
+	}
+	stream, err := a.uniStream(destination, id)
+	if err != nil {
+		return err
 	}
 	packet := make([]byte, 2+buffer.Len())
-	binary.BigEndian.PutUint16(packet, id)
+	binary.BigEndian.PutUint16(packet, uint16(buffer.Len()))
 	copy(packet[2:], buffer.Bytes())
-	return wrapQUICError(packetTooBig(a.parent.quicConn.SendDatagram(packet)))
+	_, err = stream.Write(packet)
+	return wrapQUICError(err)
+}
+
+// sendID returns the id of the packets from destination, and names a new one to the client.
+// The caller holds writeAccess.
+func (a *serverAssociation) sendID(destination M.Socksaddr) (uint16, error) {
+	a.access.Lock()
+	if a.sendIDSet == nil { // closed
+		a.access.Unlock()
+		return 0, net.ErrClosed
+	}
+	id, exists := a.sendIDs[destination]
+	if exists {
+		a.access.Unlock()
+		return id, nil
+	}
+	id, err := a.parent.allocateSendID()
+	if err == nil {
+		a.sendIDSet[id] = struct{}{}
+	}
+	a.access.Unlock()
+	if err != nil {
+		return 0, err
+	}
+	control := buf.NewSize(addressSerializer.AddrPortLen(destination) + 2)
+	defer control.Release()
+	err = addressSerializer.WriteAddrPort(control, destination)
+	if err == nil {
+		err = binary.Write(control, binary.BigEndian, id)
+	}
+	if err == nil {
+		_, err = a.control.Write(control.Bytes())
+	}
+	a.access.Lock()
+	defer a.access.Unlock()
+	if err != nil {
+		if _, held := a.sendIDSet[id]; held { // else Close released it
+			delete(a.sendIDSet, id)
+			a.parent.releaseSendIDs(map[uint16]struct{}{id: {}})
+		}
+		return 0, wrapQUICError(err)
+	}
+	a.sendIDs[destination] = id
+	return id, nil
+}
+
+// uniStream returns the stream of the packets from destination. The caller holds writeAccess.
+func (a *serverAssociation) uniStream(destination M.Socksaddr, id uint16) (*quic.SendStream, error) {
+	a.access.Lock()
+	stream := a.uniStreams[destination]
+	a.access.Unlock()
+	if stream != nil {
+		return stream, nil
+	}
+	stream, err := a.parent.quicConn.OpenUniStreamSync(a.ctx) // waits while the client has too many
+	if err != nil {
+		return nil, wrapQUICError(err)
+	}
+	a.access.Lock()
+	closed := a.uniStreams == nil
+	if !closed {
+		a.uniStreams[destination] = stream
+	}
+	a.access.Unlock()
+	if closed {
+		_ = stream.Close()
+		return nil, net.ErrClosed
+	}
+	if err = binary.Write(stream, binary.BigEndian, id); err != nil {
+		return nil, wrapQUICError(err)
+	}
+	return stream, nil
 }
 
 func (a *serverAssociation) Close() error {
 	a.closeOnce.Do(func() {
 		close(a.closed)
+		a.cancel()
 		a.control.CancelRead(0)
 		_ = a.control.SetWriteDeadline(time.Now())
 		a.access.Lock()
-		sendIDs := make(map[uint16]struct{}, len(a.sendIDSet))
-		for id := range a.sendIDSet {
-			sendIDs[id] = struct{}{}
-		}
-		recvIDs := make(map[uint16]struct{}, len(a.recvIDSet))
-		for id := range a.recvIDSet {
-			recvIDs[id] = struct{}{}
-		}
-		for _, stream := range a.uniStreams {
+		sendIDs, recvIDs, streams := a.sendIDSet, maps.Clone(a.recvIDSet), a.uniStreams
+		a.sendIDSet, a.uniStreams = nil, nil
+		a.access.Unlock()
+		for _, stream := range streams {
+			_ = stream.SetWriteDeadline(time.Now()) // a write may wait on it
 			_ = stream.Close()
 		}
-		a.access.Unlock()
 		a.parent.releaseSendIDs(sendIDs)
 		a.parent.removeTargets(a, recvIDs)
 		_ = a.control.Close()

@@ -28,9 +28,9 @@ func ConnectCreator(ctx context.Context, cookieStr, joinLink string, readBuf int
 	}
 	var callInfo *CallInfo
 	if joinLink != "" {
-		callInfo, err = JoinExistingCall(dialer, cookieStr, joinLink, cfg, logger)
+		callInfo, err = JoinExistingCall(ctx, dialer, cookieStr, joinLink, cfg, logger)
 	} else {
-		callInfo, err = CreateAndJoinCall(dialer, cookieStr, "", cfg, logger)
+		callInfo, err = CreateAndJoinCall(ctx, dialer, cookieStr, "", cfg, logger)
 	}
 	if err != nil {
 		return nil, "", err
@@ -102,7 +102,7 @@ func ConnectJoiner(ctx context.Context, joinLink, displayName string, readBuf in
 	if readBuf <= 0 {
 		readBuf = 32768
 	}
-	authJSON, err := RunVKAuth(dialer, joinLink, displayName, logger)
+	authJSON, err := RunVKAuth(ctx, dialer, joinLink, displayName, logger)
 	if err != nil {
 		return nil, nil, fmt.Errorf("vk: auth: %w", err)
 	}

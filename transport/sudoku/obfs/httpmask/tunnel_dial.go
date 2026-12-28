@@ -187,12 +187,6 @@ func (c *tunnelHTTPClient) preconnect(ctx context.Context, req *http.Request, co
 		return func() {}
 	}
 
-	if proxy := c.transport.transport.Proxy; proxy != nil {
-		proxyURL, err := proxy(req)
-		if err != nil || proxyURL != nil {
-			return func() {}
-		}
-	}
 	return c.transport.dialer.preconnect(ctx, req.URL.Scheme == "https", count)
 }
 
@@ -218,8 +212,7 @@ func newHTTPClient(serverAddress string, tlsConfig tls.Config, hostOverride stri
 		dialerTLSConfig = tlsConfig.Clone()
 	}
 	dialer := newPreconnectDialer(urlHost, dialAddr, serverName, dialerTLSConfig, dial)
-	transport := &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
+	transport := &http.Transport{ //H: no Proxy, the outbound's dialer decides the way to the server
 		ForceAttemptHTTP2:     scheme == "https",
 		DisableCompression:    true,
 		MaxIdleConns:          maxIdleConns,

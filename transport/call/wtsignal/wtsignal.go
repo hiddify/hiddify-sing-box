@@ -105,6 +105,9 @@ func Dial(ctx context.Context, endpoint, origin string, dialer N.Dialer, dnsRout
 		packetConnection.Close()
 	})
 
+	stop := context.AfterFunc(dialContext, func() { qconn.CloseWithError(0, "") }) //H: else a server that stops answering here is waited for
+	defer stop()                                                                   //H
+
 	// The SFU advertises HTTP/3 datagrams but never negotiates them at the QUIC
 	// layer, and only EnableDatagrams feeds the check that closes the connection.
 	tr := &http3.Transport{
@@ -188,6 +191,9 @@ func Dial(ctx context.Context, endpoint, origin string, dialer N.Dialer, dnsRout
 		return nil, fmt.Errorf("wt stream header: %w", err)
 	}
 	stream.SetReliableBoundary()
+	if !stop() { //H
+		return nil, fmt.Errorf("wt: %w", dialContext.Err()) //H
+	} //H
 
 	return &Conn{
 		conn:     qconn,

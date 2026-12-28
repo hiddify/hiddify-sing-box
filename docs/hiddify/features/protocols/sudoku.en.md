@@ -56,7 +56,9 @@ Limits:
 - Inside the encoding, the data is encrypted with `aead_method`. The handshake makes fresh
   session keys with X25519 and rejects replays.
 - The client and server clocks must be within 60 seconds of each other, or the handshake fails.
-- With `multiplex: "on"`, many connections share one Sudoku session.
+- With `multiplex: "on"`, many connections share one Sudoku session. The protocol has no flow control for
+  each connection: when an app stops reading (a paused download), its connection holds up to 4 MB. When that
+  is full and nothing was read for 5 seconds, it is closed, so the others go on.
 
 ## Configuration
 

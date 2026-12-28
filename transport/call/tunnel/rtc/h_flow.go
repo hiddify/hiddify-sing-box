@@ -94,3 +94,8 @@ func (g *FlowGate) Close() {
 		g.once.Do(func() { close(g.done) })
 	}
 }
+
+// HoldsBack tells that the peer slows down when the tunnel's messages are not taken: SCTP and KCP
+// have a window, and send again what did not get in. See tunnel.RelayBridge.
+func (t *DCTunnel) HoldsBack() bool            { return true }
+func (t *MultiTrackKCPTunnel) HoldsBack() bool { return true }

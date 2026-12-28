@@ -18,13 +18,13 @@ import (
 // Hiddify: it waited 60 s for a first peer and failed without one, and the inbound tried again:
 // a server nobody had joined yet made a new conference every two minutes.
 func ConnectCreator(ctx context.Context, cookieStr, joinLink string, readBuf int, dialer N.Dialer, dnsRouter adapter.DNSRouter, accept tunnel.AcceptHandlers, logger logger.ContextLogger) (func(), string, error) {
-	config := FetchConfig(dialer, logger)
+	config := FetchConfig(ctx, dialer, logger)
 	var err error
 	var connInfo *ConnInfo
 	if joinLink != "" {
-		connInfo, err = joinExistingConference(dialer, cookieStr, joinLink, config, logger)
+		connInfo, err = joinExistingConference(ctx, dialer, cookieStr, joinLink, config, logger)
 	} else {
-		connInfo, err = CreateAndJoinCall(dialer, cookieStr, config, logger)
+		connInfo, err = CreateAndJoinCall(ctx, dialer, cookieStr, config, logger)
 	}
 	if err != nil {
 		return nil, "", err
@@ -74,8 +74,8 @@ func ConnectJoiner(ctx context.Context, joinLink, displayName string, readBuf in
 
 func CreateConferenceForTest(dialer N.Dialer, cookieStr string) (string, error) {
 	nop := logger.NOP()
-	config := FetchConfig(dialer, nop)
-	connInfo, err := CreateAndJoinCall(dialer, cookieStr, config, nop)
+	config := FetchConfig(context.Background(), dialer, nop)
+	connInfo, err := CreateAndJoinCall(context.Background(), dialer, cookieStr, config, nop)
 	if err != nil {
 		return "", err
 	}

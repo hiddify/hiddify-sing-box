@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"time" //H
 
 	"github.com/gobwas/ws"
 	"github.com/gobwas/ws/wsutil"
@@ -73,6 +74,7 @@ func (c *wsStreamConn) Write(b []byte) (int, error) {
 }
 
 func (c *wsStreamConn) Close() error {
+	_ = c.Conn.SetWriteDeadline(time.Now().Add(time.Second)) //H: a connection that is dead does not take the frame
 	_ = wsutil.WriteMessage(c.Conn, c.state, ws.OpClose, ws.NewCloseFrameBody(ws.StatusNormalClosure, ""))
 	return c.Conn.Close()
 }

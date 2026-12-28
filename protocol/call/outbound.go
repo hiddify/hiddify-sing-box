@@ -12,7 +12,6 @@ import (
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/transport/call"
-	"github.com/sagernet/sing/common/bufio"
 	"github.com/sagernet/sing/common/bufio/deadline"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
@@ -119,11 +118,7 @@ func (o *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (n
 		return nil, err
 	}
 	o.logger.InfoContext(ctx, "outbound packet connection to ", destination)
-	conn, err := o.bridge.Load().ListenPacket(ctx, destination.String())
-	if err != nil {
-		return nil, err
-	}
-	return bufio.NewUnbindPacketConnWithAddr(conn, destination), nil
+	return o.bridge.Load().ListenPacket(ctx, destination.String())
 }
 
 func (o *Outbound) awaitBridge(ctx context.Context) error {

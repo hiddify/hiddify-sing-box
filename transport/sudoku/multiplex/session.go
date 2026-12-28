@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sagernet/sing-box/transport/internal/recvqueue" //H
 	"github.com/sagernet/sing-box/transport/sudoku/pool"
 )
 
@@ -24,13 +25,10 @@ const (
 )
 
 const (
-	headerSize = 1 + 4 + 4
-	// maxQueuedBytesPerStream bounds unread payload retained by a single logical stream.
-	// A stream that exceeds the limit is reset so it cannot block the shared demux loop.
-	maxQueuedBytesPerStream = 4 * 1024 * 1024
-	maxFrameSize            = 256 * 1024
-	maxDataPayload          = 128 * 1024
-	keepaliveInterval       = 15 * time.Second
+	headerSize        = 1 + 4 + 4
+	maxFrameSize      = 256 * 1024
+	maxDataPayload    = 128 * 1024
+	keepaliveInterval = 15 * time.Second
 
 	// Frames of at most coalesceMaxPayload bytes are queued and written together with the
 	// frames of other streams; larger ones are written directly behind the queue. A sender
@@ -57,6 +55,7 @@ type Session struct {
 
 	streamsMu sync.Mutex
 	streams   map[uint32]*stream
+	received  *recvqueue.Group //H: what the streams did not read yet
 	nextID    uint32
 
 	acceptCh chan acceptEvent
@@ -76,9 +75,10 @@ func NewClientSession(conn net.Conn) (*Session, error) {
 		return nil, fmt.Errorf("nil conn")
 	}
 	s := &Session{
-		conn:    conn,
-		streams: make(map[uint32]*stream),
-		closed:  make(chan struct{}),
+		conn:     conn,
+		streams:  make(map[uint32]*stream),
+		received: recvqueue.NewGroup(), //H
+		closed:   make(chan struct{}),
 	}
 	go s.readLoop()
 	s.startKeepalive(keepaliveInterval)
@@ -92,6 +92,7 @@ func NewServerSession(conn net.Conn) (*Session, error) {
 	s := &Session{
 		conn:     conn,
 		streams:  make(map[uint32]*stream),
+		received: recvqueue.NewGroup(), //H
 		acceptCh: make(chan acceptEvent, 256),
 		closed:   make(chan struct{}),
 	}
@@ -477,11 +478,9 @@ func (s *Session) readLoop() {
 			if len(payload) == 0 {
 				continue
 			}
-			if err := st.enqueue(payload); err != nil {
-				st.closeNoSend(err)
-				s.removeStream(streamID)
-				go s.sendReset(streamID, err.Error())
-			}
+			// It waits while the stream's reader is behind, which holds back the peer, and resets the //H
+			// stream if the reader stalled: the other streams wait too. //H
+			st.received.Push(payload, true) //H
 
 		case frameClose:
 			st := s.getStream(streamID)
@@ -542,17 +541,14 @@ type stream struct {
 
 	writeMu sync.Mutex
 
+	received *recvqueue.Queue //H
+
 	mu                sync.Mutex
-	cond              sync.Cond // cond.L is &mu.
 	closed            bool
 	localReadClosed   bool
 	localWriteClosed  bool
 	remoteWriteClosed bool
 	closeErr          error
-	readBuf           []byte
-	queue             [][]byte
-	// queuedBytes includes unread bytes in readBuf and queue.
-	queuedBytes int
 }
 
 // streamAddr is the placeholder address every stream reports; streams have no network
@@ -561,7 +557,11 @@ var streamAddr net.Addr = &net.TCPAddr{}
 
 func newStream(session *Session, id uint32) *stream {
 	st := &stream{session: session, id: id}
-	st.cond.L = &st.mu
+	st.received = session.received.NewQueue(func() { //H
+		st.closeNoSend(errMuxReceiveQueueFull)                //H
+		session.removeStream(id)                              //H
+		session.sendReset(id, errMuxReceiveQueueFull.Error()) //H
+	}) //H
 	return st
 }
 
@@ -578,8 +578,8 @@ func (c *stream) closeNoSend(err error) {
 	if c.closeErr == nil {
 		c.closeErr = err
 	}
-	c.cond.Broadcast()
 	c.mu.Unlock()
+	c.received.End(err) //H
 }
 
 func (c *stream) closeRemoteWrite() bool {
@@ -590,8 +590,8 @@ func (c *stream) closeRemoteWrite() bool {
 	}
 	c.remoteWriteClosed = true
 	remove := c.localWriteClosed
-	c.cond.Broadcast()
 	c.mu.Unlock()
+	c.received.End(io.EOF) //H
 	return remove
 }
 
@@ -610,45 +610,7 @@ func (c *stream) closedErrLocked() error {
 }
 
 func (c *stream) Read(p []byte) (int, error) {
-	if len(p) == 0 {
-		return 0, nil
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	for len(c.readBuf) == 0 && len(c.queue) == 0 && !c.closed && !c.localReadClosed && !c.remoteWriteClosed {
-		c.cond.Wait()
-	}
-	if len(c.readBuf) == 0 && len(c.queue) > 0 {
-		c.readBuf = c.queue[0]
-		c.queue[0] = nil
-		c.queue = c.queue[1:]
-		if len(c.queue) == 0 {
-			c.queue = nil
-		}
-	}
-	if len(c.readBuf) == 0 {
-		switch {
-		case c.closed:
-			return 0, c.closedErrLocked()
-		case c.localReadClosed:
-			return 0, io.ErrClosedPipe
-		case c.remoteWriteClosed:
-			return 0, io.EOF
-		}
-	}
-
-	n := copy(p, c.readBuf)
-	c.readBuf = c.readBuf[n:]
-	if len(c.readBuf) == 0 {
-		c.readBuf = nil
-	}
-	c.queuedBytes -= n
-	if c.queuedBytes < 0 {
-		c.queuedBytes = 0
-	}
-	c.cond.Broadcast()
-	return n, nil
+	return c.received.Read(p) //H
 }
 
 func (c *stream) Write(p []byte) (int, error) {
@@ -707,11 +669,8 @@ func (c *stream) Close() error {
 	if c.closeErr == nil {
 		c.closeErr = io.ErrClosedPipe
 	}
-	c.readBuf = nil
-	c.queue = nil
-	c.queuedBytes = 0
-	c.cond.Broadcast()
 	c.mu.Unlock()
+	c.received.Drop(io.ErrClosedPipe) //H
 
 	if c.session != nil {
 		if sendClose {
@@ -752,12 +711,9 @@ func (c *stream) CloseRead() error {
 		return nil
 	}
 	c.localReadClosed = true
-	c.readBuf = nil
-	c.queue = nil
-	c.queuedBytes = 0
 	remove := c.localWriteClosed
-	c.cond.Broadcast()
 	c.mu.Unlock()
+	c.received.Drop(io.ErrClosedPipe) //H
 
 	if remove && c.session != nil {
 		c.session.removeStream(c.id)
@@ -773,30 +729,7 @@ func (c *stream) SetDeadline(t time.Time) error {
 	_ = c.SetWriteDeadline(t)
 	return nil
 }
-func (c *stream) SetReadDeadline(time.Time) error  { return nil }
+func (c *stream) SetReadDeadline(t time.Time) error { return c.received.SetReadDeadline(t) } //H
+
+// SetWriteDeadline has no effect: the streams share the connection, and a frame cannot be cut short. //H
 func (c *stream) SetWriteDeadline(time.Time) error { return nil }
-
-func (c *stream) enqueue(payload []byte) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	// backpressure: wait for the reader to make room, which stops the session's read loop and so
-	// the peer, instead of resetting the stream as soon as the reader falls behind //H
-	for c.queuedBytes > 0 && c.queuedBytes+len(payload) > maxQueuedBytesPerStream && !c.closed && !c.localReadClosed && !c.remoteWriteClosed { //H
-		c.cond.Wait() //H
-	} //H
-	if c.closed || c.localReadClosed || c.remoteWriteClosed {
-		return nil
-	}
-	if c.queuedBytes+len(payload) > maxQueuedBytesPerStream {
-		return errMuxReceiveQueueFull // one frame larger than the window
-	}
-	c.queuedBytes += len(payload)
-	if len(c.readBuf) == 0 && len(c.queue) == 0 {
-		c.readBuf = payload
-	} else {
-		c.queue = append(c.queue, payload)
-	}
-	c.cond.Broadcast()
-	return nil
-}

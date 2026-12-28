@@ -1,6 +1,7 @@
 package vk
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -68,7 +69,7 @@ type joinResponse struct {
 	StunServer StunServer `json:"stun_server"`
 }
 
-func JoinExistingCall(dialer N.Dialer, cookieStr, vkLink string, cfg VKConfig, logger logger.ContextLogger) (*CallInfo, error) {
+func JoinExistingCall(ctx context.Context, dialer N.Dialer, cookieStr, vkLink string, cfg VKConfig, logger logger.ContextLogger) (*CallInfo, error) {
 	if cfg.AppID == "" || cfg.APIVersion == "" {
 		return nil, fmt.Errorf("config incomplete: app_id=%q api=%q", cfg.AppID, cfg.APIVersion)
 	}
@@ -77,7 +78,7 @@ func JoinExistingCall(dialer N.Dialer, cookieStr, vkLink string, cfg VKConfig, l
 		return nil, fmt.Errorf("could not extract join token from %q", vkLink)
 	}
 	logger.Info("[auth] Joining existing call") // the token is part of the tunnel key
-	resp, err := authAndJoin(dialer, cookieStr, token, cfg)
+	resp, err := authAndJoin(ctx, dialer, cookieStr, token, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +92,7 @@ func JoinExistingCall(dialer N.Dialer, cookieStr, vkLink string, cfg VKConfig, l
 	}, nil
 }
 
-func CreateAndJoinCall(dialer N.Dialer, cookieStr, peerId string, cfg VKConfig, logger logger.ContextLogger) (*CallInfo, error) {
+func CreateAndJoinCall(ctx context.Context, dialer N.Dialer, cookieStr, peerId string, cfg VKConfig, logger logger.ContextLogger) (*CallInfo, error) {
 	if cfg.AppID == "" || cfg.APIVersion == "" {
 		return nil, fmt.Errorf("config incomplete: app_id=%q api=%q", cfg.AppID, cfg.APIVersion)
 	}
@@ -99,7 +100,7 @@ func CreateAndJoinCall(dialer N.Dialer, cookieStr, peerId string, cfg VKConfig, 
 		return map[string]string{"Authorization": "Bearer " + bearer}
 	}
 	logger.Info("[auth] Getting VK token...")
-	r, err := httpPost(dialer, "https://login.vk.ru/?act=web_token",
+	r, err := httpPost(ctx, dialer, "https://login.vk.ru/?act=web_token",
 		url.Values{"version": {"1"}, "app_id": {cfg.AppID}},
 		map[string]string{"Cookie": cookieStr})
 	if err != nil {
@@ -112,7 +113,7 @@ func CreateAndJoinCall(dialer N.Dialer, cookieStr, peerId string, cfg VKConfig, 
 		return nil, fmt.Errorf("empty VK token, response: %s", string(r))
 	}
 	logger.Info(fmt.Sprintf("[auth] Creating call peer_id=%s...", peerId))
-	r, err = httpPost(dialer, "https://api.vk.ru/method/calls.start",
+	r, err = httpPost(ctx, dialer, "https://api.vk.ru/method/calls.start",
 		url.Values{"v": {cfg.APIVersion}, "peer_id": {peerId}}, auth(vkToken))
 	if err != nil {
 		return nil, fmt.Errorf("calls.start: %w", err)
@@ -138,7 +139,7 @@ func CreateAndJoinCall(dialer N.Dialer, cookieStr, peerId string, cfg VKConfig, 
 	logger.Debug(fmt.Sprintf("[auth] call_id: %s", c.CallID))
 	logger.Debug(fmt.Sprintf("[auth] join_link: %s", c.JoinLink))
 	logger.Info("[auth] Joining conversation...")
-	resp, err := authAndJoin(dialer, cookieStr, c.OKJoinLink, cfg)
+	resp, err := authAndJoin(ctx, dialer, cookieStr, c.OKJoinLink, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -171,11 +172,11 @@ type ICEServerSpec struct {
 	Credential string
 }
 
-func authAndJoin(dialer N.Dialer, cookieStr, okJoinLink string, cfg VKConfig) (*joinResponse, error) {
+func authAndJoin(ctx context.Context, dialer N.Dialer, cookieStr, okJoinLink string, cfg VKConfig) (*joinResponse, error) {
 	auth := func(bearer string) map[string]string {
 		return map[string]string{"Authorization": "Bearer " + bearer}
 	}
-	r, err := httpPost(dialer, "https://login.vk.ru/?act=web_token",
+	r, err := httpPost(ctx, dialer, "https://login.vk.ru/?act=web_token",
 		url.Values{"version": {"1"}, "app_id": {cfg.AppID}},
 		map[string]string{"Cookie": cookieStr})
 	if err != nil {
@@ -186,7 +187,7 @@ func authAndJoin(dialer N.Dialer, cookieStr, okJoinLink string, cfg VKConfig) (*
 	if tok.Data.AccessToken == "" {
 		return nil, fmt.Errorf("empty VK token, response: %s", string(r))
 	}
-	r, err = httpPost(dialer, "https://api.vk.ru/method/calls.getSettings",
+	r, err = httpPost(ctx, dialer, "https://api.vk.ru/method/calls.getSettings",
 		url.Values{"v": {cfg.APIVersion}}, auth(tok.Data.AccessToken))
 	if err != nil {
 		return nil, fmt.Errorf("calls.getSettings: %w", err)
@@ -197,7 +198,7 @@ func authAndJoin(dialer N.Dialer, cookieStr, okJoinLink string, cfg VKConfig) (*
 	if appKey == "" {
 		return nil, fmt.Errorf("empty public_key, response: %s", string(r))
 	}
-	r, err = httpPost(dialer, "https://api.vk.ru/method/messages.getCallToken",
+	r, err = httpPost(ctx, dialer, "https://api.vk.ru/method/messages.getCallToken",
 		url.Values{"v": {cfg.APIVersion}, "env": {"production"}}, auth(tok.Data.AccessToken))
 	if err != nil {
 		return nil, fmt.Errorf("messages.getCallToken: %w", err)
@@ -218,7 +219,7 @@ func authAndJoin(dialer N.Dialer, cookieStr, okJoinLink string, cfg VKConfig) (*
 		"device_id": "sing-box-go-1", "client_version": cfg.AppVersion,
 		"client_type": "SDK_JS", "auth_token": callToken.Response.Token, "version": 3,
 	})
-	r, err = httpPost(dialer, apiBaseURL, url.Values{
+	r, err = httpPost(ctx, dialer, apiBaseURL, url.Values{
 		"method": {"auth.anonymLogin"}, "application_key": {appKey},
 		"format": {"json"}, "session_data": {string(sd)},
 	}, map[string]string{"Sec-Fetch-Site": "cross-site"})
@@ -233,7 +234,7 @@ func authAndJoin(dialer N.Dialer, cookieStr, okJoinLink string, cfg VKConfig) (*
 	ms, _ := json.Marshal(map[string]bool{
 		"isAudioEnabled": false, "isVideoEnabled": true, "isScreenSharingEnabled": false,
 	})
-	r, err = httpPost(dialer, apiBaseURL, url.Values{
+	r, err = httpPost(ctx, dialer, apiBaseURL, url.Values{
 		"method": {"vchat.joinConversationByLink"}, "session_key": {okAuth.SessionKey},
 		"application_key": {appKey}, "format": {"json"}, "joinLink": {okJoinLink},
 		"isVideo": {"true"}, "isAudio": {"false"}, "mediaSettings": {string(ms)},
@@ -268,7 +269,7 @@ func extractJoinToken(link string) string {
 	return parts[len(parts)-1]
 }
 
-func httpPost(dialer N.Dialer, endpoint string, form url.Values, extraHeaders map[string]string) ([]byte, error) {
+func httpPost(ctx context.Context, dialer N.Dialer, endpoint string, form url.Values, extraHeaders map[string]string) ([]byte, error) {
 	body := form.Encode()
 	req, err := http.NewRequest("POST", endpoint, strings.NewReader(body))
 	if err != nil {
@@ -281,7 +282,7 @@ func httpPost(dialer N.Dialer, endpoint string, form url.Values, extraHeaders ma
 	for k, v := range extraHeaders {
 		req.Header.Set(k, v)
 	}
-	resp, err := common.HttpClient(dialer).Do(req)
+	resp, err := common.HttpClientContext(ctx, dialer).Do(req)
 	if err != nil {
 		return nil, err
 	}

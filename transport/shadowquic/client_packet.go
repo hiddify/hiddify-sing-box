@@ -143,7 +143,7 @@ func (c *clientQUICConnection) storeReceiveID(conn *clientPacketConn, id uint16,
 		c.receiveIDs[id] = message
 		close(message.ready)
 	}
-	held := c.takePendingLocked(id) //H
+	held := c.pending.take(id) //H
 	c.access.Unlock()
 	for _, payload := range held { //H
 		conn.deliver(payload, address) //H

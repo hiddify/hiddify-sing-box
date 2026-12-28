@@ -74,8 +74,8 @@ type Bridge struct {
 	seenPids       map[string]bool
 }
 
-func tmRequest(dialer N.Dialer, method, path string, body any, cookieStr string, cfg TelemostConfig) ([]byte, int, error) {
-	c := Client{HTTP: common.HttpClient(dialer), Cookie: cookieStr, AppVersion: cfg.AppVersion, InstanceID: clientInstanceID}
+func tmRequest(ctx context.Context, dialer N.Dialer, method, path string, body any, cookieStr string, cfg TelemostConfig) ([]byte, int, error) {
+	c := Client{HTTP: common.HttpClientContext(ctx, dialer), Cookie: cookieStr, AppVersion: cfg.AppVersion, InstanceID: clientInstanceID}
 	return c.Do(method, path, body)
 }
 
@@ -98,8 +98,8 @@ func parseICEServersJSON(raw json.RawMessage) []webrtc.ICEServer {
 	return out
 }
 
-func getConnection(dialer N.Dialer, cookieStr, confURL string, cfg TelemostConfig) (*ConnInfo, error) {
-	r, status, err := tmRequest(dialer, "GET",
+func getConnection(ctx context.Context, dialer N.Dialer, cookieStr, confURL string, cfg TelemostConfig) (*ConnInfo, error) {
+	r, status, err := tmRequest(ctx, dialer, "GET",
 		"/conferences/"+confURL+"/connection?next_gen_media_platform_allowed=true&display_name=Headless&waiting_room_supported=true",
 		nil, cookieStr, cfg)
 	if err != nil {
@@ -134,13 +134,13 @@ func getConnection(dialer N.Dialer, cookieStr, confURL string, cfg TelemostConfi
 	}, nil
 }
 
-func joinExistingConference(dialer N.Dialer, cookieStr, conferenceURI string, cfg TelemostConfig, logger logger.ContextLogger) (*ConnInfo, error) {
+func joinExistingConference(ctx context.Context, dialer N.Dialer, cookieStr, conferenceURI string, cfg TelemostConfig, logger logger.ContextLogger) (*ConnInfo, error) {
 	conferenceURI = strings.TrimSpace(conferenceURI)
 	if conferenceURI == "" {
 		return nil, fmt.Errorf("empty -tm-link")
 	}
 	logger.Info(fmt.Sprintf("[auth] Joining existing conference: %s", conferenceURI))
-	info, err := getConnection(dialer, cookieStr, url.QueryEscape(conferenceURI), cfg)
+	info, err := getConnection(ctx, dialer, cookieStr, url.QueryEscape(conferenceURI), cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -150,9 +150,9 @@ func joinExistingConference(dialer N.Dialer, cookieStr, conferenceURI string, cf
 	return info, nil
 }
 
-func CreateAndJoinCall(dialer N.Dialer, cookieStr string, cfg TelemostConfig, logger logger.ContextLogger) (*ConnInfo, error) {
+func CreateAndJoinCall(ctx context.Context, dialer N.Dialer, cookieStr string, cfg TelemostConfig, logger logger.ContextLogger) (*ConnInfo, error) {
 	logger.Info("[auth] Creating conference...")
-	r, status, err := tmRequest(dialer, "POST", "/conferences?next_gen_media_platform_allowed=true",
+	r, status, err := tmRequest(ctx, dialer, "POST", "/conferences?next_gen_media_platform_allowed=true",
 		struct{}{}, cookieStr, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("create conference: %w", err)
@@ -169,7 +169,7 @@ func CreateAndJoinCall(dialer N.Dialer, cookieStr string, cfg TelemostConfig, lo
 	}
 	logger.Info(fmt.Sprintf("[auth] Conference: %s", conf.URI))
 	logger.Debug("[auth] Getting connection...")
-	info, err := getConnection(dialer, cookieStr, url.QueryEscape(conf.URI), cfg)
+	info, err := getConnection(ctx, dialer, cookieStr, url.QueryEscape(conf.URI), cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -604,7 +604,7 @@ func (b *Bridge) parseICEServers(sh map[string]any) {
 }
 
 func (b *Bridge) requestStates() error {
-	c := Client{HTTP: common.HttpClient(b.dialer), Cookie: b.cookieStr, AppVersion: b.config.AppVersion, InstanceID: clientInstanceID}
+	c := Client{HTTP: common.HttpClientContext(b.ctx, b.dialer), Cookie: b.cookieStr, AppVersion: b.config.AppVersion, InstanceID: clientInstanceID}
 	return c.RequestStates(b.connInfo.ConferenceURI, b.connInfo.PeerID)
 }
 
@@ -705,7 +705,7 @@ func (b *Bridge) kickStaleSelves() {
 func (b *Bridge) kickPeer(peerID string) error {
 	confURL := url.QueryEscape(b.connInfo.ConferenceURI)
 	b.logger.Debug(fmt.Sprintf("[tm-ws] Kicking %s", peerID))
-	body, status, err := tmRequest(b.dialer, "POST", "/conferences/"+confURL+"/commands/kick?peer_id="+url.QueryEscape(peerID)+"&with_ban=false",
+	body, status, err := tmRequest(b.ctx, b.dialer, "POST", "/conferences/"+confURL+"/commands/kick?peer_id="+url.QueryEscape(peerID)+"&with_ban=false",
 		nil, b.cookieStr, b.config)
 	if err != nil {
 		return err
@@ -718,7 +718,7 @@ func (b *Bridge) kickPeer(peerID string) error {
 
 func (b *Bridge) pollAndAdmit() {
 	confURL := url.QueryEscape(b.connInfo.ConferenceURI)
-	r, status, err := tmRequest(b.dialer, "GET", "/conferences/"+confURL+"/waiting-rooms/peers", nil, b.cookieStr, b.config)
+	r, status, err := tmRequest(b.ctx, b.dialer, "GET", "/conferences/"+confURL+"/waiting-rooms/peers", nil, b.cookieStr, b.config)
 	if err != nil || status != 200 {
 		return
 	}
@@ -763,7 +763,7 @@ func (b *Bridge) pollAndAdmit() {
 	}
 	p := resp.Peers[0]
 	b.logger.Debug(fmt.Sprintf("[tm-ws] Admitting %s (%s)", p.State.DisplayName, p.PeerID))
-	tmRequest(b.dialer, "PUT", "/conferences/"+confURL+"/commands/admit?peer_id="+url.QueryEscape(p.PeerID),
+	tmRequest(b.ctx, b.dialer, "PUT", "/conferences/"+confURL+"/commands/admit?peer_id="+url.QueryEscape(p.PeerID),
 		nil, b.cookieStr, b.config)
 }
 
@@ -971,7 +971,7 @@ func (b *Bridge) Run() {
 		if !b.sleep(3 * time.Second) {
 			return
 		}
-		newConn, err := getConnection(b.dialer, b.cookieStr, url.QueryEscape(b.connInfo.ConferenceURI), b.config)
+		newConn, err := getConnection(b.ctx, b.dialer, b.cookieStr, url.QueryEscape(b.connInfo.ConferenceURI), b.config)
 		if err != nil {
 			b.logger.Warn(fmt.Sprintf("[rejoin] Failed: %v, retrying in 5s...", err))
 			b.sleep(5 * time.Second)

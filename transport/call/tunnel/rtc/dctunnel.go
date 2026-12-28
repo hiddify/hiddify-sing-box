@@ -89,7 +89,7 @@ func NewChunkedDCTunnelFromRaw(readRaw, writeRaw datachannel.ReadWriteCloser, wr
 func (t *DCTunnel) SendData(data []byte) {
 	for len(data) >= 4 {
 		frameLen := int(binary.BigEndian.Uint32(data[0:4]))
-		if frameLen < 5 || 4+frameLen > len(data) {
+		if frameLen < 5 || frameLen > len(data)-4 { //H
 			return
 		}
 		body := data[4 : 4+frameLen]

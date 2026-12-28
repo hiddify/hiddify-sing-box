@@ -1,6 +1,7 @@
 package vk
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -32,8 +33,8 @@ type vkCaptchaError struct {
 	captchaAttempt string
 }
 
-func RunVKAuth(dialer N.Dialer, joinLink, displayName string, logger logger.ContextLogger) (string, error) {
-	client := common.HttpClient(dialer)
+func RunVKAuth(ctx context.Context, dialer N.Dialer, joinLink, displayName string, logger logger.ContextLogger) (string, error) {
+	client := common.HttpClientContext(ctx, dialer)
 	httpPost := func(targetURL string, form url.Values, extraHeaders map[string]string) (map[string]any, error) {
 		req, err := http.NewRequest("POST", targetURL, strings.NewReader(form.Encode())) //H
 		if err != nil {                                                                  //H: the URL can come from VK's reply; a nil request crashed the app

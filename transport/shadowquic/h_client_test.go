@@ -57,6 +57,13 @@ func (hEchoHandler) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn
 // hEchoServer is a ShadowQUIC server that echoes, with the given idle timeout, and a client of it.
 func hEchoServer(t *testing.T, idleTimeout time.Duration, zeroRTT bool) *Client {
 	t.Helper()
+	client, _ := hServer(t, hEchoHandler{}, idleTimeout, zeroRTT, false)
+	return client
+}
+
+// hServer is a ShadowQUIC server with the given handler, and a client of it.
+func hServer(t *testing.T, handler ServiceHandler, idleTimeout time.Duration, zeroRTT bool, udpOverStream bool) (*Client, *Service) {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
@@ -78,7 +85,7 @@ func hEchoServer(t *testing.T, idleTimeout time.Duration, zeroRTT bool) *Client 
 			EnableDatagrams: true,
 			Allow0RTT:       zeroRTT,
 		},
-		Handler: hEchoHandler{},
+		Handler: handler,
 	})
 	require.NoError(t, err)
 	packetConn, err := net.ListenPacket("udp", "127.0.0.1:0")
@@ -93,6 +100,7 @@ func hEchoServer(t *testing.T, idleTimeout time.Duration, zeroRTT bool) *Client 
 		ServerName:       "www.example.com",
 		NextProtos:       []string{"h3"},
 		ZeroRTTHandshake: zeroRTT,
+		UDPOverStream:    udpOverStream,
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -100,7 +108,7 @@ func hEchoServer(t *testing.T, idleTimeout time.Duration, zeroRTT bool) *Client 
 		service.Close()
 		packetConn.Close()
 	})
-	return client
+	return client, service
 }
 
 func hEcho(t *testing.T, conn net.Conn, payload string) {

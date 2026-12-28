@@ -16,6 +16,8 @@ import (
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/transport/call/common"
 	"github.com/sagernet/sing-box/transport/call/tunnel"
+	"github.com/sagernet/sing/common/bufio"
+	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/service/filemanager"
 
@@ -105,8 +107,9 @@ func hEcho(t *testing.T, bridge *tunnel.RelayBridge, size int) {
 
 func hUDPEcho(t *testing.T, bridge *tunnel.RelayBridge) {
 	t.Helper()
-	conn, err := bridge.ListenPacket(context.Background(), "1.1.1.1:53")
+	packetConn, err := bridge.ListenPacket(context.Background(), "1.1.1.1:53")
 	require.NoError(t, err)
+	conn := bufio.NewBindPacketConn(packetConn, M.ParseSocksaddr("1.1.1.1:53"))
 	defer conn.Close()
 	_, err = conn.Write([]byte("query"))
 	require.NoError(t, err)

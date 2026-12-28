@@ -11,8 +11,8 @@ import (
 )
 
 // TestSession_LargeTransferBackpressure verifies that a transfer larger than
-// maxQueuedBytesPerStream completes correctly: the demux loop applies
-// backpressure (cond.Wait) instead of dropping data, and the reader draining
+// recvqueue.MaxQueue completes correctly: the demux loop applies
+// backpressure instead of dropping data, and the reader draining
 // the stream wakes the blocked loop without deadlock.
 func TestSession_LargeTransferBackpressure(t *testing.T) {
 	c1, c2 := net.Pipe()

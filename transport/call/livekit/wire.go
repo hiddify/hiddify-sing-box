@@ -99,7 +99,7 @@ func (r *pbReader) bytes() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if r.pos+int(n) > len(r.buf) {
+	if n > uint64(len(r.buf)-r.pos) { //H: a huge length made the sum negative, and the slice ended the app
 		return nil, fmt.Errorf("bytes: short read")
 	}
 	out := r.buf[r.pos : r.pos+int(n)]

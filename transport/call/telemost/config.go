@@ -2,6 +2,7 @@ package telemost
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -39,8 +40,8 @@ type TelemostConfig struct {
 	SDKVersion string
 }
 
-func FetchConfig(dialer N.Dialer, logger logger.ContextLogger) TelemostConfig {
-	return fetchConfig(common.HttpClient(dialer), logger)
+func FetchConfig(ctx context.Context, dialer N.Dialer, logger logger.ContextLogger) TelemostConfig {
+	return fetchConfig(common.HttpClientContext(ctx, dialer), logger)
 }
 
 func fetchConfig(client *http.Client, logger logger.ContextLogger) TelemostConfig {

@@ -21,7 +21,10 @@ import (
 // a server nobody had joined yet joined its room anew every two minutes. Its rejoining loop
 // ended only with the context of the connect, and closing the bridge left the session up.
 func ConnectCreator(ctx context.Context, cookieStr, roomID, mode string, readBuf int, maxQueued uint64, dialer N.Dialer, dnsRouter adapter.DNSRouter, accept tunnel.AcceptHandlers, logger logger.ContextLogger) (func(), string, error) {
-	login, err := newCreatorLogin(common.HttpClient(dialer), cookieStr, logger)
+	// the session outlives the dial; cancelled, its requests end, and the loop closes the session and the bridge
+	sessionCtx, cancel := context.WithCancel(context.Background())
+	defer context.AfterFunc(ctx, cancel)()
+	login, err := newCreatorLogin(common.HttpClientContext(sessionCtx, dialer), cookieStr, logger)
 	if err != nil {
 		return nil, "", err
 	}
@@ -75,8 +78,6 @@ func ConnectCreator(ctx context.Context, cookieStr, roomID, mode string, readBuf
 	if err := sess.Start(); err != nil {
 		return nil, "", fmt.Errorf("wbstream: session start: %w", err)
 	}
-	// the session outlives the dial; cancelled, the loop closes the session and the bridge
-	sessionCtx, cancel := context.WithCancel(context.Background())
 	go creatorLoop(sessionCtx, &relay, accept, sess, tunCh, joinSession, login, resolvedRoomID, logger)
 	return cancel, APIBase + "/room/" + resolvedRoomID, nil
 }

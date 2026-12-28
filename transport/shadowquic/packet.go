@@ -31,6 +31,7 @@ type clientPacketConn struct {
 	parent *clientQUICConnection
 
 	udpOverStream   bool
+	keepSession     bool //H
 	closeOnce       sync.Once
 	readWaitOptions network.ReadWaitOptions
 	readDeadline    pipe.Deadline
@@ -47,15 +48,17 @@ type clientPacketConn struct {
 	sendIDSet    map[uint16]struct{}
 	receiveIDSet map[uint16]struct{}
 	sendStreams  map[metadata.Socksaddr]*quic.SendStream
+	closed       bool //H: set with access held; nothing is added to the maps after it
 }
 
-func newClientPacketConn(ctx context.Context, parent *clientQUICConnection, control *quic.Stream, udpOverStream bool) network.NetPacketConn {
+func newClientPacketConn(ctx context.Context, parent *clientQUICConnection, control *quic.Stream, udpOverStream bool, keepSession bool) network.NetPacketConn {
 	ctx, cancel := context.WithCancel(ctx)
 	c := &clientPacketConn{
 		ctx:           ctx,
 		cancel:        cancel,
 		parent:        parent,
 		udpOverStream: udpOverStream,
+		keepSession:   keepSession, //H
 		readDeadline:  pipe.MakeDeadline(),
 		writeDeadline: pipe.MakeDeadline(),
 		inputPackets:  make(chan packet, 128),
@@ -69,7 +72,10 @@ func newClientPacketConn(ctx context.Context, parent *clientQUICConnection, cont
 	}
 	go c.loopReadControl()
 	go func() {
-		<-c.ctx.Done()
+		select { //H
+		case <-c.ctx.Done():
+		case <-parent.quicConn.Context().Done(): //H: or its reader waited for a dead connection
+		} //H
 		c.Close()
 	}()
 	return c
@@ -173,6 +179,10 @@ func (c *clientPacketConn) WritePacket(buffer *buf.Buffer, destination metadata.
 	}
 
 	c.access.Lock()
+	if c.closed { //H
+		c.access.Unlock()       //H
+		return io.ErrClosedPipe //H
+	} //H
 	id, ok := c.sendIDs[destination]
 	if !ok {
 		var err error
@@ -216,6 +226,9 @@ func (c *clientPacketConn) WritePacket(buffer *buf.Buffer, destination metadata.
 		_, err := stream.Write(buffer.Bytes())
 		if err == nil {
 			c.access.Lock()
+			if c.closed { //H: Close has not seen the stream
+				stream.Close() //H
+			} //H
 			c.sendStreams[destination] = stream
 			c.access.Unlock()
 		} else {
@@ -243,15 +256,18 @@ func (c *clientPacketConn) Close() error {
 		c.control.Close()
 		c.control.SetWriteDeadline(time.Now())
 		c.access.Lock()
-		streams := c.sendStreams
+		c.closed = true                      //H
+		streams := maps.Clone(c.sendStreams) //H: a packet may still be on its way out
 		sendIDs := slices.Collect(maps.Keys(c.sendIDSet))
 		receiveIDs := slices.Collect(maps.Keys(c.receiveIDSet))
 		c.access.Unlock()
 		for _, stream := range streams {
+			stream.SetWriteDeadline(time.Now()) //H: a write may wait on it
 			stream.Close()
 		}
 		c.parent.removeSendIDs(sendIDs)
 		c.parent.removeReceiveIDs(receiveIDs)
+		c.parent.releaseStream(c.keepSession) //H: taken by ListenPacket
 	})
 	return nil
 }

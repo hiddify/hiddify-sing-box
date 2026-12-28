@@ -302,7 +302,7 @@ func (b *Bridge) Run(callInfo *CallInfo, cookieStr string, cfg VKConfig) {
 		if !b.sleep(3 * time.Second) {
 			return
 		}
-		joinResp, rerr := authAndJoin(b.dialer, cookieStr, callInfo.OKJoinLink, cfg)
+		joinResp, rerr := authAndJoin(b.ctx, b.dialer, cookieStr, callInfo.OKJoinLink, cfg)
 		if rerr != nil {
 			b.logger.Warn(fmt.Sprintf("[rejoin] Failed: %v, retrying in 5s...", rerr))
 			b.sleep(5 * time.Second)

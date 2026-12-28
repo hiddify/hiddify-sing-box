@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sagernet/sing-box/log"
+	M "github.com/sagernet/sing/common/metadata"
 
 	"github.com/stretchr/testify/require"
 )
@@ -21,7 +22,9 @@ func TestH_UDPReplyDuringClose(t *testing.T) {
 	for range 20000 {
 		conn, err := bridge.ListenPacket(context.Background(), "1.1.1.1:53")
 		require.NoError(t, err)
-		id := conn.(*tunnelPacketConn).id
+		_, err = conn.WriteTo(nil, M.ParseSocksaddr("1.1.1.1:53"))
+		require.NoError(t, err)
+		id := bridge.nextID.Load()
 		var group sync.WaitGroup
 		group.Add(2)
 		go func() {
@@ -37,7 +40,7 @@ func TestH_UDPReplyDuringClose(t *testing.T) {
 		group.Wait()
 		buffer := make([]byte, 16)
 		for {
-			_, err = conn.Read(buffer)
+			_, _, err = conn.ReadFrom(buffer)
 			if err != nil {
 				break
 			}

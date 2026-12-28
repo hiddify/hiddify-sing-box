@@ -18,7 +18,10 @@ import (
 // Hiddify: it waited 60 s for a first peer and failed without one, and the inbound tried again:
 // a server nobody had joined yet made a new room every two minutes.
 func ConnectCreator(ctx context.Context, cookieStr, roomID, email, password string, readBuf int, dialer N.Dialer, dnsRouter adapter.DNSRouter, accept tunnel.AcceptHandlers, logger logger.ContextLogger) (func(), string, error) {
-	auth, err := NewSession(dialer)
+	// the session outlives the dial, and its requests end with it
+	sessionCtx, cancel := context.WithCancel(context.Background())
+	defer context.AfterFunc(ctx, cancel)()
+	auth, err := NewSessionContext(sessionCtx, dialer)
 	if err != nil {
 		return nil, "", fmt.Errorf("dion: new session: %w", err)
 	}
@@ -98,6 +101,7 @@ func ConnectCreator(ctx context.Context, cookieStr, roomID, email, password stri
 	// TODO(hiddify): nobody waits for call.Done(): when ICE or the signaling dies, the session is
 	// over and is not joined again. Return Done, so protocol/call connects again with its backoff.
 	return func() {
+		cancel()
 		call.Close()
 		access.Lock()
 		closed = true

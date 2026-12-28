@@ -8,8 +8,7 @@ import (
 )
 
 // A datagram names its UDP session by an id that the server announces on the session's control
-// stream, and may overtake the announcement. It is kept for a moment then, as the server keeps
-// them (serverConn.feed). A datagram that arrives after its session closed has an unknown id too,
+// stream, and may overtake the announcement. It is kept for a moment then, on both sides (serverConn.feed). A datagram that arrives after its session closed has an unknown id too,
 // one that is never announced: each waited in a goroutine of its own until the connection ended,
 // so every closed video or call left hundreds behind.
 const (
@@ -25,8 +24,8 @@ type heldPackets struct {
 	payloads [][]byte
 }
 
-// pendingPackets are the datagrams held for ids not announced yet; clientQUICConnection.access
-// guards it.
+// pendingPackets are the datagrams a connection holds for ids not announced yet. The lock of the
+// connection guards it.
 type pendingPackets struct {
 	ids   map[uint16]*heldPackets
 	count int
@@ -41,8 +40,11 @@ func (c *clientQUICConnection) deliverOrHold(id uint16, payload []byte) {
 		conn.deliver(payload, address)
 		return
 	}
-	defer c.access.Unlock()
-	pending := &c.pending
+	c.pending.hold(id, payload)
+	c.access.Unlock()
+}
+
+func (pending *pendingPackets) hold(id uint16, payload []byte) {
 	held := pending.ids[id]
 	if held == nil || time.Since(held.since) > maxPendingAge {
 		for old, it := range pending.ids {
@@ -66,15 +68,15 @@ func (c *clientQUICConnection) deliverOrHold(id uint16, payload []byte) {
 	}
 }
 
-// takePendingLocked returns the datagrams held for id, now announced; c.access is held. Old ones are
-// those of another session that had the id.
-func (c *clientQUICConnection) takePendingLocked(id uint16) [][]byte {
-	held := c.pending.ids[id]
+// take returns the datagrams held for id, now announced. Old ones are those of another session that
+// had the id.
+func (pending *pendingPackets) take(id uint16) [][]byte {
+	held := pending.ids[id]
 	if held == nil {
 		return nil
 	}
-	delete(c.pending.ids, id)
-	c.pending.count -= len(held.payloads)
+	delete(pending.ids, id)
+	pending.count -= len(held.payloads)
 	if time.Since(held.since) > maxPendingAge {
 		return nil
 	}

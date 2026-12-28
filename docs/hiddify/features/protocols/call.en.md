@@ -214,6 +214,10 @@ not add profiles that you do not trust.
   unsupported platform bitrix", so a Hiddify server cannot be the other side.
 - The outbound accepts `cookies`, but they are used on `blink` only: on the others the client
   always joins as a guest.
+- Received data that an app does not read is held up to 4 MB for each connection and 8 MB for the whole
+  tunnel. When that is full and the app read nothing for 5 seconds (at once with plain video, which cannot
+  slow the other side down), that connection is closed and the others go on.
+- One UDP socket can talk to many destinations. IPv6 destinations are not carried.
 - `memory_limit` is accepted and has no effect. `max_buffered_amount` had none in earlier versions.
 - On `wbstream`, a `mode` other than `dc` or `video` makes the config fail to load with
   "call: unknown wbstream mode …, use dc or video". `blink` refuses an unknown mode in the same way.
