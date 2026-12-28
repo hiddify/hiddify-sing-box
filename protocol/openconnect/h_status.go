@@ -77,17 +77,68 @@ func (e *Endpoint) tunnelReady(reason openconnect.TunnelConfigurationEventReason
 	}()
 }
 
+// completeAuthChallenge gives the user's answer to the login that waits for it.
+func (e *Endpoint) completeAuthChallenge(challengeID string, response openconnect.AuthResponse) error {
+	e.answerAccess.Lock()
+	defer e.answerAccess.Unlock()
+	pending := e.client.PendingAuthChallenge()
+	code := pending != nil && pending.ID == challengeID && !e.answered.Load() &&
+		asksForCode(pending, e.clientOptions.Username, e.clientOptions.Password)
+	if code {
+		e.answered.Store(true) // before the server can answer with its next form
+	}
+	err := e.client.CompleteAuthChallenge(challengeID, response)
+	if err != nil && code {
+		e.answered.Store(false)
+	}
+	return authChallengeError(err)
+}
+
 // challengeError is what a form the server waits for an answer to means for a client configured
-// with username and password. answered: the user answered a form of this login already, so the server
-// took the password, and a form with an error is about that answer (a wrong code), not the password.
+// with username and password. answered: the user gave a code in this login already (asksForCode), so the
+// server took the password, and a form with an error is about that code, not the password.
 func challengeError(challenge *openconnect.AuthChallenge, username string, password string, answered bool) error {
 	if challenge.Browser != nil {
 		return otherChallengeError(challenge, "sign in with a browser")
+	}
+	if !answered {
+		if err := credentialsError(challenge, username, password); err != nil {
+			return err
+		}
 	}
 	var fields []openconnect.AuthFormField
 	if challenge.Form != nil {
 		fields = challenge.Form.Fields
 	}
+	return otherChallengeError(challenge, strings.Join(common.Map(fields, describeField), ", "))
+}
+
+// asksForCode reports a form for something the server wants after the user name and password it took, or
+// along with them: a field nothing filled in. A choice, such as the group, may come before them.
+func asksForCode(challenge *openconnect.AuthChallenge, username string, password string) bool {
+	if challenge.Form == nil || credentialsError(challenge, username, password) != nil {
+		return false
+	}
+	var text, code, passwordFilled bool
+	for _, field := range challenge.Form.Fields {
+		switch field.Kind {
+		case openconnect.AuthFormFieldText:
+			text = text || field.Value == ""
+		case openconnect.AuthFormFieldPassword:
+			code = code || field.Value == ""
+			passwordFilled = passwordFilled || field.Value != ""
+		}
+	}
+	return code || text && !passwordFilled
+}
+
+// credentialsError is the error of a form that a user name and password answer: the server refused those of
+// the config, or it has none. Nil for a form that asks for something else.
+func credentialsError(challenge *openconnect.AuthChallenge, username string, password string) error {
+	if challenge.Form == nil {
+		return nil
+	}
+	fields := challenge.Form.Fields
 	var hasText, hasPassword, usernameFilled, passwordFilled bool
 	for _, field := range fields {
 		switch field.Kind {
@@ -100,8 +151,8 @@ func challengeError(challenge *openconnect.AuthChallenge, username string, passw
 		}
 	}
 	switch {
-	case answered, passwordFilled:
-		// passwordFilled: the password is in the form, with an empty field for something else
+	case passwordFilled:
+		// the password is in the form, with an empty field for something else
 	case hasPassword && password == "", hasText && username == "":
 		return E.New("authentication failed: the server asks for a user name and password")
 	case hasPassword && challenge.Error != "":
@@ -111,7 +162,7 @@ func challengeError(challenge *openconnect.AuthChallenge, username string, passw
 		// and starts over, without the error
 		return E.New("authentication failed: the server refused the user name and password")
 	}
-	return otherChallengeError(challenge, strings.Join(common.Map(fields, describeField), ", "))
+	return nil
 }
 
 func otherChallengeError(challenge *openconnect.AuthChallenge, asks string) error {

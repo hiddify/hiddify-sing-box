@@ -282,3 +282,55 @@ func TestH_OpenConnectOneTimeCode(t *testing.T) {
 		t.Fatal("the code did not reach the server")
 	}
 }
+
+// The user picks a group before the server saw the password: when that is wrong, it is the password the
+// server refused, not a code. Nor does an answer that came too late change what an error is about.
+func TestH_OpenConnectWrongPasswordAfterTheGroup(t *testing.T) {
+	const groupForm = `<form method="post" action="/auth"><select name="group_list" label="GROUP:"><option value="staff">Staff</option><option value="guest">Guest</option></select></form>`
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		content := "<message>Pick a group.</message>" + groupForm
+		if submitted := hSubmitted.FindStringSubmatch(string(body)); submitted != nil {
+			content = "<message>Login failed.</message><error>Wrong password</error>" + hPasswordForm
+		} else if strings.Contains(string(body), "guest") {
+			content = "<message>Please enter your password.</message>" + hPasswordForm
+		}
+		fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><config-auth client="vpn" type="auth-request"><auth id="main">%s</auth></config-auth>`, content)
+	}))
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	e := hStart(t, server, openconnect.ClientOptions{Username: "alice", Password: "wrong", TLSConfig: hPinned(t, hPin(server))})
+
+	require.Contains(t, hStatusError(t, e), "dynamic challenge required")
+	group := adapter.PendingAuthChallenge(e)
+	require.Len(t, group.Form.Fields, 1)
+	answer := adapter.VPNAuthResponse{Form: &adapter.VPNAuthFormResponse{
+		Values: map[string]string{group.Form.Fields[0].SubmissionKey: "guest"},
+	}}
+	require.ErrorIs(t, e.CompleteAuthChallenge("0", answer), adapter.ErrNoPendingVPNAuthChallenge)
+	require.False(t, e.answered.Load())
+	require.NoError(t, e.CompleteAuthChallenge(group.ID, answer))
+	text := hStatusError(t, e)
+	require.Contains(t, text, "authentication failed: ")
+	require.NotContains(t, text, "dynamic challenge required")
+}
+
+func TestH_OpenConnectAsksForCode(t *testing.T) {
+	username := openconnect.AuthFormField{Name: "username", Kind: openconnect.AuthFormFieldText, Value: "alice"}
+	filled := openconnect.AuthFormField{Name: "password", Kind: openconnect.AuthFormFieldPassword, Value: "pw"}
+	group := openconnect.AuthFormField{Name: "group_list", Kind: openconnect.AuthFormFieldSelect, Value: "staff"}
+	for name, test := range map[string]struct {
+		fields []openconnect.AuthFormField
+		code   bool
+	}{
+		"a code":                         {[]openconnect.AuthFormField{{Name: "password", Kind: openconnect.AuthFormFieldPassword}}, true},
+		"a code in plain text":           {[]openconnect.AuthFormField{{Name: "answer", Kind: openconnect.AuthFormFieldText}}, true},
+		"a code along with the password": {[]openconnect.AuthFormField{username, filled, {Name: "secondary_password", Kind: openconnect.AuthFormFieldPassword}}, true},
+		"a group":                        {[]openconnect.AuthFormField{group}, false},
+		"a group with the password":      {[]openconnect.AuthFormField{group, username, filled}, false},
+		"the password again":             {[]openconnect.AuthFormField{username, {Name: "password", Kind: openconnect.AuthFormFieldPassword}}, false},
+	} {
+		challenge := &openconnect.AuthChallenge{Form: &openconnect.AuthForm{Fields: test.fields}}
+		require.Equal(t, test.code, asksForCode(challenge, "alice", "pw"), name)
+	}
+}

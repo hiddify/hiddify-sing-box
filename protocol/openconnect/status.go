@@ -92,8 +92,7 @@ func (e *Endpoint) CompleteAuthChallenge(challengeID string, response adapter.VP
 		}
 		authResponse.Browser = browserResult
 	}
-	e.answered.Store(true) //H: before the server can answer with its next form
-	return authChallengeError(e.client.CompleteAuthChallenge(challengeID, authResponse))
+	return e.completeAuthChallenge(challengeID, authResponse) //H
 }
 
 func (e *Endpoint) CancelAuthChallenge(challengeID string) error {
