@@ -29,8 +29,9 @@ type Manager struct {
 	outboundByTag    map[string]adapter.Outbound
 	defaultOutbound  adapter.Outbound
 	sortedOutbounds  []adapter.Outbound
-	sortedStale      bool           // H: an outbound was added or removed after Initialize, before the start
-	scope            *adapter.Scope // H: where outbounds created by hot reload are started
+	sortedStale      bool              // H: an outbound was added or removed after Initialize, before the start
+	scope            *adapter.Scope    // H: where outbounds created by hot reload are started
+	unstarted        adapter.Unstarted // H: the outbounds no scope closes
 	started          bool
 
 	insecure map[string]string          // H: why each outbound is not secure (option.InsecureReason)
@@ -121,6 +122,7 @@ func (m *Manager) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		if !isLifecycle {
 			continue
 		}
+		m.unstarted.Remove(outbound) //H: from here on the scope closes it
 		name := "outbound/" + outbound.Type() + "[" + outbound.Tag() + "]"
 		err := scope.Start(name, lifecycle, stage)
 		if err != nil {
@@ -292,6 +294,9 @@ func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.
 	m.access.Lock()
 	started := m.started
 	m.access.Unlock()
+	if !started { //H
+		m.unstarted.Add(outbound) //H
+	} //H
 	if started { // H: hot reload; started outside the lock, as starting may look up other outbounds
 		err = adapter.StartLate(m.scope, "outbound/"+outbound.Type()+"["+outbound.Tag()+"]", outbound)
 		if err != nil {

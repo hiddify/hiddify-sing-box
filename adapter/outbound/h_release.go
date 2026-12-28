@@ -32,3 +32,8 @@ func (*closedOutbound) DialContext(context.Context, string, M.Socksaddr) (net.Co
 func (*closedOutbound) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
 	return nil, net.ErrClosed
 }
+
+// HCloseUnstarted closes what was created and never started (adapter.Unstarted).
+func (m *Manager) HCloseUnstarted() error {
+	return m.unstarted.Close()
+}

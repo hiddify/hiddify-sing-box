@@ -121,7 +121,7 @@ func TestH_FallbackTriesBlacklistedLast(t *testing.T) {
 	first.works.Store(true)
 	require.NoError(t, hDial(t, fallback), "the blacklisted first is the last resort")
 	require.Equal(t, "first", fallback.Now())
-	require.Equal(t, []string{"first", "second"}, fallback.order(), "a success clears its blacklist entry")
+	require.Equal(t, []string{"first", "second"}, fallback.order(N.NetworkTCP), "a success clears its blacklist entry")
 }
 
 // When every member fails, each error is reported.
@@ -151,8 +151,49 @@ func TestH_FallbackPacket(t *testing.T) {
 	conn, err := fallback.ListenPacket(context.Background(), M.ParseSocksaddr("1.1.1.1:53"))
 	require.NoError(t, err)
 	conn.Close()
-	require.Equal(t, "second", fallback.Now())
 	require.Equal(t, second, fallback.Selected(N.NetworkUDP))
 	references, _ := fallback.References()
 	require.Equal(t, []string{"first", "second"}, references)
+}
+
+// hTCPOutbound carries only TCP; declared says whether it tells so.
+type hTCPOutbound struct {
+	hScriptedOutbound
+	declared bool
+}
+
+func (o *hTCPOutbound) Network() []string {
+	if o.declared {
+		return []string{N.NetworkTCP}
+	}
+	return o.hScriptedOutbound.Network()
+}
+
+func (o *hTCPOutbound) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
+	return nil, errors.New("UDP is not supported")
+}
+
+// UDP that the first member does not carry goes through the next one, and TCP stays with the first.
+func TestH_FallbackKeepsTheNetworksApart(t *testing.T) {
+	destination := M.ParseSocksaddr("192.0.2.1:53")
+	for _, declared := range []bool{true, false} { // a lazy one does not know until it is loaded
+		first, second := &hTCPOutbound{declared: declared}, &hScriptedOutbound{tag: "second"}
+		first.tag = "first"
+		first.works.Store(true)
+		second.works.Store(true)
+		fallback := hFallback(t, time.Hour, second)
+		fallback.tags = []string{"first", "second"}
+		fallback.outbounds["first"] = first
+		for range 2 {
+			packets, err := fallback.ListenPacket(context.Background(), destination)
+			require.NoError(t, err)
+			packets.Close()
+			conn, err := fallback.DialContext(context.Background(), N.NetworkUDP, destination)
+			require.NoError(t, err)
+			conn.Close()
+			require.NoError(t, hDial(t, fallback))
+			require.Equal(t, "first", fallback.Now(), "TCP left the first member")
+			require.Equal(t, "second", fallback.Selected(N.NetworkUDP).Tag())
+		}
+	}
 }

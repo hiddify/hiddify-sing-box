@@ -284,6 +284,9 @@ func (g *URLTestGroup) penaltyFailoverDial(ctx context.Context, network string, 
 	g.history.DeleteURLTestHistory(RealTag(failed, network))
 	g.penaltyAdd(failed.Tag())
 	g.maybeForceRetest()
+	if ctx.Err() != nil { // the time is up: another try would fail at once, and be held against that member
+		return nil, false
+	}
 	fallback := g.fallbackFor(network, failed)
 	if fallback == nil {
 		return nil, false
@@ -337,6 +340,9 @@ func (g *URLTestGroup) penaltyFailoverListen(ctx context.Context, destination M.
 	g.history.DeleteURLTestHistory(RealTag(failed, N.NetworkUDP))
 	g.penaltyAdd(failed.Tag())
 	g.maybeForceRetest()
+	if ctx.Err() != nil {
+		return nil, false
+	}
 	fallback := g.fallbackFor(N.NetworkUDP, failed)
 	if fallback == nil {
 		return nil, false

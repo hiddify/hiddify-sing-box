@@ -48,7 +48,7 @@ type Inbound struct {
 	router    adapter.ConnectionRouterEx
 	logger    log.ContextLogger
 	listener  *listener.Listener
-	server    mieruserver.Server
+	server    sessionServer //H: see h_server.go
 	userNames []string
 
 	mu sync.Mutex
@@ -60,8 +60,8 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		return nil, fmt.Errorf("failed to build mieru server config: %w", err)
 	}
 
-	s := mieruserver.NewServer()
-	if err := s.Store(config); err != nil {
+	s, err := newServer(config) //H
+	if err != nil {             //H
 		return nil, fmt.Errorf("failed to store mieru server config: %w", err)
 	}
 
@@ -116,17 +116,16 @@ func (h *Inbound) Close() error {
 func (h *Inbound) acceptLoop() {
 	backoff := acceptErrorBackoffInitial
 	for {
-		conn, request, err := h.server.Accept()
+		conn, err := h.server.Accept() //H
 		if err != nil {
 			if !h.server.IsRunning() {
 				return
 			}
 			h.logger.Debug("failed to accept mieru connection: ", err)
-			// Accept reports per-connection handshake failures the same way it
-			// reports a broken listener, and a listener that stopped working
-			// keeps failing on every call. Retrying without a delay turns
-			// either case into a tight loop that pins a CPU core, so wait
-			// before asking again and give up entirely once the inbound is gone.
+			// A listener that stopped working keeps failing on every call. //H
+			// Retrying without a delay turns that into a tight loop that pins //H
+			// a CPU core, so wait before asking again and give up entirely //H
+			// once the inbound is gone. //H
 			timer := time.NewTimer(backoff)
 			select {
 			case <-timer.C:
@@ -138,7 +137,7 @@ func (h *Inbound) acceptLoop() {
 			continue
 		}
 		backoff = acceptErrorBackoffInitial
-		go h.handleConnection(conn, request)
+		go h.handleSession(conn) //H
 	}
 }
 

@@ -66,3 +66,42 @@ func TestH_LegsHearTheManagers(t *testing.T) {
 		require.Equal(t, 1, leg.updated)
 	}
 }
+
+// hSimpleLeg has only some of the old start and close methods, as dnstt, soar, trusttunnel and others.
+type hSimpleLeg struct {
+	outbound.Adapter
+	N.Dialer
+	calls []string
+}
+
+func (l *hSimpleLeg) PostStart() error { l.calls = append(l.calls, "post-start"); return nil }
+func (l *hSimpleLeg) Close() error     { l.calls = append(l.calls, "close"); return nil }
+
+// A leg is started and closed as the outbound would be outside of a bond, whichever methods it has; and closed, once,
+// too when the bond never started.
+func TestH_LegsStartAndClose(t *testing.T) {
+	for _, started := range []bool{true, false} {
+		var leg *hSimpleLeg
+		registry := outbound.NewRegistry()
+		outbound.Register[option.SOCKSOutboundOptions](registry, "leg", func(_ context.Context, _ adapter.Router, _ log.ContextLogger, tag string, _ option.SOCKSOutboundOptions) (adapter.Outbound, error) {
+			leg = &hSimpleLeg{Adapter: outbound.NewAdapter("leg", tag, []string{N.NetworkTCP}, nil)}
+			return leg, nil
+		})
+		ctx := service.ContextWith[adapter.OutboundRegistry](context.Background(), registry)
+		logger := log.NewNOPFactory().Logger()
+		created, err := NewOutbound(ctx, nil, logger, "bond", option.BondOutboundOptions{Outbounds: []option.BondOutbound{{
+			Outbound: option.Outbound{Type: "leg", Options: &option.SOCKSOutboundOptions{}}, DownloadRatio: 100, UploadRatio: 100,
+		}}})
+		require.NoError(t, err)
+		scope := adapter.NewScope(ctx, logger)
+		if !started {
+			require.NoError(t, adapter.CloseLate(scope, created))
+			require.Equal(t, []string{"close"}, leg.calls)
+			continue
+		}
+		require.NoError(t, adapter.StartLate(scope, "bond", created))
+		require.Equal(t, []string{"post-start"}, leg.calls)
+		require.NoError(t, adapter.CloseLate(scope, created))
+		require.Equal(t, []string{"post-start", "close"}, leg.calls)
+	}
+}

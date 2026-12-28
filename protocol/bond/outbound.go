@@ -48,6 +48,12 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	var outbounds []adapter.Outbound
 	var downloadRatios, uploadRatios []uint8
 	var domainResolvers []string
+	created := false //H
+	defer func() {   //H
+		if !created { //H
+			closeUnstartedLegs(outbounds) //H
+		} //H
+	}() //H
 	for _, legOptions := range options.Outbounds {
 		count := int(legOptions.Count)
 		if count == 0 {
@@ -85,13 +91,14 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		uploadRatios:    uploadRatios,
 		domainResolvers: domainResolvers,
 	}
+	created = true //H
 	bond.uotClient = &uot.Client{Dialer: bond, Version: uot.Version}
 	return bond, nil
 }
 
 func (h *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	for _, leg := range h.outbounds {
-		lifecycle, isLifecycle := leg.(adapter.Lifecycle)
+		lifecycle, isLifecycle := adapter.AsLifecycle(leg) //H: most outbounds have only some of Start and Close
 		if !isLifecycle {
 			continue
 		}

@@ -3,6 +3,7 @@ package warp
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -74,7 +75,7 @@ type warpPool struct {
 	loaded    bool
 	migrated  map[string]bool // endpoints whose devices of before were taken in
 	profiles  []*warpProfile
-	leases    map[*warpProfile]string // the endpoint that has the device now
+	leases    map[*warpProfile][]*warpProfiles // who has the device now, see leasable
 }
 
 var (
@@ -83,7 +84,7 @@ var (
 )
 
 func newWARPPool(cacheFile adapter.CacheFile) *warpPool {
-	return &warpPool{cacheFile: cacheFile, migrated: make(map[string]bool), leases: make(map[*warpProfile]string)}
+	return &warpPool{cacheFile: cacheFile, migrated: make(map[string]bool), leases: make(map[*warpProfile][]*warpProfiles)}
 }
 
 // poolFor is the pool of the cache file of ctx. It is kept next to that in the box's own services,
@@ -183,6 +184,7 @@ type warpProfiles struct {
 	pool   *warpPool
 	once   sync.Once
 	loaded atomic.Bool // pool is set; release may come from another goroutine
+	closed atomic.Bool // released: nothing is leased to it any more
 }
 
 func newWARPProfiles(ctx context.Context, logger log.ContextLogger, owner string) *warpProfiles {
@@ -204,6 +206,19 @@ func (s *warpProfiles) ensureLoaded() {
 	s.pool.access.Lock()
 	s.pool.loadLocked(s.ctx, s.logger, s.owner)
 	s.pool.access.Unlock()
+}
+
+// leasable says whether s may have a device that holders have. It may be the one of the same endpoint
+// before a hot reload: a replaced endpoint is closed only once the new one has started.
+func (s *warpProfiles) leasable(holders []*warpProfiles) bool {
+	return !slices.ContainsFunc(holders, func(holder *warpProfiles) bool { return holder.owner != s.owner })
+}
+
+// leaseLocked gives profile to s until its release; the pool's access is held.
+func (s *warpProfiles) leaseLocked(profile *warpProfile) {
+	if !s.closed.Load() && !slices.Contains(s.pool.leases[profile], s) {
+		s.pool.leases[profile] = append(s.pool.leases[profile], s)
+	}
 }
 
 // usable returns the device of kind this endpoint leases, leasing one when it has none: the one
@@ -228,12 +243,13 @@ func (s *warpProfiles) usable(kind string) *warpProfile {
 				continue
 			}
 		}
-		holder, leased := pool.leases[profile]
+		holders := pool.leases[profile]
 		switch {
-		case leased && holder == s.owner:
-			return profile
-		case leased:
+		case !s.leasable(holders):
 			continue // another endpoint's
+		case len(holders) > 0:
+			s.leaseLocked(profile)
+			return profile
 		case profile.Owner == s.owner:
 			free = profile // the one it used before comes first
 		case free == nil || free.Owner != s.owner:
@@ -243,7 +259,7 @@ func (s *warpProfiles) usable(kind string) *warpProfile {
 	if free == nil {
 		return nil
 	}
-	pool.leases[free] = s.owner
+	s.leaseLocked(free)
 	if free.Owner != s.owner {
 		free.Owner = s.owner
 		pool.saveLocked()
@@ -271,7 +287,7 @@ func (s *warpProfiles) add(profile *warpProfile) {
 	defer s.pool.access.Unlock()
 	profile.Owner = s.owner
 	s.pool.profiles = append(s.pool.profiles, profile)
-	s.pool.leases[profile] = s.owner
+	s.leaseLocked(profile)
 	s.pool.saveLocked()
 }
 
@@ -288,16 +304,21 @@ func (s *warpProfiles) retire(profile *warpProfile, reason string) {
 	s.pool.saveLocked()
 }
 
-// release gives the endpoint's devices back to the pool, when it closes.
+// release gives the endpoint's devices back to the pool, when it closes. One that the endpoint in its
+// place has too stays with that.
 func (s *warpProfiles) release() {
+	s.closed.Store(true)
 	if !s.loaded.Load() { // a start may be loading them right now
 		return
 	}
 	s.pool.access.Lock()
 	defer s.pool.access.Unlock()
-	for profile, holder := range s.pool.leases {
-		if holder == s.owner {
+	for profile, holders := range s.pool.leases {
+		holders = slices.DeleteFunc(holders, func(holder *warpProfiles) bool { return holder == s })
+		if len(holders) == 0 {
 			delete(s.pool.leases, profile)
+		} else {
+			s.pool.leases[profile] = holders
 		}
 	}
 }

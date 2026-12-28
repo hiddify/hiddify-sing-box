@@ -224,6 +224,8 @@ func New(options Options) (*Box, error) {
 	dnsTransportManager := dns.NewTransportManager(dnsTransportRegistry, outboundManager, dnsOptions.Final)
 	serviceManager := boxService.NewManager(serviceRegistry)
 	certificateProviderManager := boxCertificate.NewManager(certificateProviderRegistry)
+	created := false                                                              //H
+	defer func() { hCloseUncreated(created, outboundManager, endpointManager) }() //H
 	service.MustRegister[adapter.EndpointManager](ctx, endpointManager)
 	service.MustRegister[adapter.InboundManager](ctx, inboundManager)
 	service.MustRegister[adapter.OutboundManager](ctx, outboundManager)
@@ -577,6 +579,7 @@ func New(options Options) (*Box, error) {
 	if err != nil {
 		return nil, E.Cause(err, "initialize router")
 	}
+	created = true //H
 	return &Box{
 		ctx:                 ctx,
 		network:             networkManager,
@@ -772,7 +775,8 @@ func (s *Box) Close() error {
 		stop := check.WatchClose()
 		defer stop()
 	}
-	defer s.hRelease() //H
+	defer s.hRelease()        //H
+	defer s.hCloseUnstarted() //H
 	return s.scope.Close()
 }
 

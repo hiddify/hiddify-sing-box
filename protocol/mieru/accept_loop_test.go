@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	mierumodel "github.com/enfein/mieru/v3/apis/model"
 	mieruserver "github.com/enfein/mieru/v3/apis/server"
 	"github.com/sagernet/sing-box/adapter/inbound"
 	"github.com/sagernet/sing-box/log"
@@ -30,9 +29,9 @@ func newFailingAcceptServer() *failingAcceptServer {
 	return s
 }
 
-func (s *failingAcceptServer) Accept() (net.Conn, *mierumodel.Request, error) {
+func (s *failingAcceptServer) Accept() (net.Conn, error) { //H
 	s.calls.Add(1)
-	return nil, nil, net.ErrClosed
+	return nil, net.ErrClosed //H
 }
 
 func (s *failingAcceptServer) IsRunning() bool {
@@ -61,9 +60,9 @@ func newFlakyAcceptServer(failures, served int64) *flakyAcceptServer {
 	return s
 }
 
-func (s *flakyAcceptServer) Accept() (net.Conn, *mierumodel.Request, error) {
+func (s *flakyAcceptServer) Accept() (net.Conn, error) { //H
 	if s.remaining.Add(-1) >= 0 {
-		return nil, nil, net.ErrClosed
+		return nil, net.ErrClosed //H
 	}
 	if s.granted.Add(-1) >= 0 {
 		conn, peer := net.Pipe()
@@ -71,17 +70,17 @@ func (s *flakyAcceptServer) Accept() (net.Conn, *mierumodel.Request, error) {
 			<-s.release
 			peer.Close()
 		}()
-		return conn, &mierumodel.Request{}, nil
+		return conn, nil //H
 	}
 	<-s.release
-	return nil, nil, net.ErrClosed
+	return nil, net.ErrClosed //H
 }
 
 func (s *flakyAcceptServer) IsRunning() bool {
 	return s.running.Load()
 }
 
-func newTestInbound(ctx context.Context, server mieruserver.Server) *Inbound {
+func newTestInbound(ctx context.Context, server sessionServer) *Inbound {
 	return &Inbound{
 		Adapter: inbound.NewAdapter("mieru-in", "mieru-in"),
 		ctx:     ctx,

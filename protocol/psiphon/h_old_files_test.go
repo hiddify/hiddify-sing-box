@@ -17,8 +17,10 @@ func TestH_PsiphonConfigMovesNoFiles(t *testing.T) {
 	config, err := buildConfig(option.PsiphonOutboundOptions{Config: base64.StdEncoding.EncodeToString([]byte(`{
 		"MigrateHomepageNoticesFilename":"/etc/a","MigrateRotatingNoticesFilename":"/etc/b","MigrateDataStoreDirectory":"/etc/c",
 		"MigrateRemoteServerListDownloadFilename":"/etc/d","MigrateObfuscatedServerListDownloadDirectory":"/etc/e",
-		"MigrateUpgradeDownloadFilename":"/etc/f"}`))}, time.Second, "p")
+		"MigrateUpgradeDownloadFilename":"/etc/f","TrustedCACertificatesFilename":"/etc/g","GeoIPDatabasePath":"/etc/h",
+		"LocalSocksProxyUnixPath":"/etc/i","LocalHttpProxyUnixPath":"/etc/j","PacketTunnelTunFileDescriptor":7}`))}, time.Second, "p")
 	require.NoError(t, err)
+	require.Zero(t, config.PacketTunnelTunFileDescriptor)
 	value := reflect.ValueOf(config).Elem()
 	for i := range value.NumField() {
 		if field := value.Field(i); field.Kind() == reflect.String && field.CanInterface() {

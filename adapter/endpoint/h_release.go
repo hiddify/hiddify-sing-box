@@ -11,3 +11,8 @@ func (m *Manager) HRelease() {
 	m.insecure = make(map[string]string)
 	m.servers = make(map[string]string)
 }
+
+// HCloseUnstarted closes what was created and never started (adapter.Unstarted).
+func (m *Manager) HCloseUnstarted() error {
+	return m.unstarted.Close()
+}

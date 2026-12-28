@@ -60,7 +60,7 @@ func StartLate(scope *Scope, name string, component any) error {
 	for _, stage := range ListStartStages {
 		err := scope.Start(name, lifecycle, stage)
 		if err != nil {
-			scope.closeChild(lifecycle)
+			_ = CloseLate(scope, component)
 			return err
 		}
 	}

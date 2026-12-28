@@ -40,7 +40,7 @@ func (w *Endpoint) serverOptions(listenPort uint16) func() transportAwg.ServerOp
 func (w *Endpoint) JudgeFlow(network uint8, source netip.AddrPort, destination netip.AddrPort, firstPacket []byte) tun.FlowVerdict {
 	for _, prefix := range w.address {
 		if destination.Addr() == prefix.Addr() {
-			return adapter.JudgeHostFlow(w.ctx, service.FromContext[adapter.NetworkManager](w.ctx), w.logger, network, source, destination)
+			return adapter.JudgeInboundHostFlow(w.ctx, w.router, adapter.InboundContext{Inbound: w.Tag(), InboundType: w.Type(), User: w.peerUsers.Lookup(source.Addr())}, service.FromContext[adapter.NetworkManager](w.ctx), w.logger, network, source, destination)
 		}
 	}
 	return adapter.JudgeFlow(w.router, adapter.InboundContext{Inbound: w.Tag(), InboundType: w.Type(), User: w.peerUsers.Lookup(source.Addr())}, network, source, destination, firstPacket)

@@ -12,4 +12,11 @@ func withoutOldFiles(config *psiphon.Config) {
 	config.MigrateRemoteServerListDownloadFilename = ""
 	config.MigrateObfuscatedServerListDownloadDirectory = ""
 	config.MigrateUpgradeDownloadFilename = ""
+	// and what else is of this device: files to read, sockets to make, and a TUN by its number among this
+	// process's open files
+	config.TrustedCACertificatesFilename = ""
+	config.GeoIPDatabasePath = ""
+	config.LocalSocksProxyUnixPath = ""
+	config.LocalHttpProxyUnixPath = ""
+	config.PacketTunnelTunFileDescriptor = 0
 }

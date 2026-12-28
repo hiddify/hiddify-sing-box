@@ -104,6 +104,10 @@ func (p *BaseProvider) fetchData(ctx context.Context, detour N.Dialer) (map[stri
 	return jsonResponse, t, nil
 }
 
+// maxAnswer is the most that is read of an answer, which is less than 2 KB. The exit is a stranger's, who can answer in
+// a provider's place over plain HTTP: one without an end would fill the memory, of which iOS gives the VPN 50 MB.
+const maxAnswer = 64 << 10
+
 // fetchBody is fetchData without the JSON step, for the providers that answer plain text.
 func (p *BaseProvider) fetchBody(ctx context.Context, detour N.Dialer) ([]byte, uint16, error) {
 	link := p.URL
@@ -171,7 +175,7 @@ func (p *BaseProvider) fetchBody(ctx context.Context, detour N.Dialer) ([]byte, 
 	if resp.StatusCode != http.StatusOK {
 		return nil, 65535, fmt.Errorf("non-200 response from [%s]: %d", p.URL, resp.StatusCode)
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 	if err != nil {
 		return nil, 65535, fmt.Errorf("failed to read response from [%s]: %v", p.URL, err)
 	}
@@ -191,7 +195,11 @@ func GetIpInfo(logger log.Logger, ctx context.Context, detour N.Dialer, customUR
 	ask := func(ctx context.Context, provider Provider) (*IpInfo, uint16, error) {
 		tryCtx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		return provider.GetIPInfo(tryCtx, detour)
+		ipInfo, t, err := provider.GetIPInfo(tryCtx, detour)
+		if err == nil && ipInfo.IP == "" { // some refuse with status 200 and an error in the answer
+			err = fmt.Errorf("no ip in the answer of [%s]", provider.GetName())
+		}
+		return ipInfo, t, err
 	}
 	providersCtx := ctx
 	if deadline, limited := ctx.Deadline(); limited {

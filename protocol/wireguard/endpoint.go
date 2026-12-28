@@ -658,7 +658,7 @@ func (w *Endpoint) judgeFlow(system bool, user string, network uint8, source net
 			if system {
 				return tun.FlowVerdict{Action: tun.ActionAccept}
 			}
-			return adapter.JudgeHostFlow(w.ctx, w.network, w.logger, network, source, destination)
+			return adapter.JudgeInboundHostFlow(w.ctx, w.router, adapter.InboundContext{Inbound: w.Tag(), InboundType: w.Type(), User: user}, w.network, w.logger, network, source, destination) //H
 		}
 	}
 	return adapter.JudgeFlow(w.router, adapter.InboundContext{Inbound: w.Tag(), InboundType: w.Type(), User: user}, network, source, destination, firstPacket) //H: user

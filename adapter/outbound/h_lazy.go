@@ -10,6 +10,7 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/bufio"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/json"
@@ -308,7 +309,10 @@ func (l *Lazy) Close() error {
 	inner, scope := l.inner, l.scope
 	l.inner, l.scope = nil, nil
 	l.access.Unlock()
-	if inner == nil || scope == nil { // held, created, and the box never started
+	if inner != nil && scope == nil { // held, created, and the box never started
+		return common.Close(inner)
+	}
+	if inner == nil {
 		return nil
 	}
 	return scope.Close()

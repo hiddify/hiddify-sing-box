@@ -18,7 +18,8 @@ type Manager struct {
 	registry      adapter.EndpointRegistry
 	access        sync.Mutex
 	scope         *adapter.Scope
-	started       bool // H: components created from now on are started right away (hot reload)
+	unstarted     adapter.Unstarted // H: the endpoints no scope closes
+	started       bool              // H: components created from now on are started right away (hot reload)
 	endpoints     []adapter.Endpoint
 	endpointByTag map[string]adapter.Endpoint
 	insecure      map[string]string // H: why each endpoint is not secure (option.InsecureReason)
@@ -48,6 +49,7 @@ func (m *Manager) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	endpoints := slices.Clone(m.endpoints) //H
 	m.access.Unlock()                      //H
 	for _, endpoint := range endpoints {   //H
+		m.unstarted.Remove(endpoint) //H: from here on the scope closes it
 		name := "endpoint/" + endpoint.Type() + "[" + endpoint.Tag() + "]"
 		err := scope.Start(name, endpoint, stage)
 		if err != nil {
@@ -111,6 +113,9 @@ func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.
 	m.access.Lock()
 	started := m.started
 	m.access.Unlock()
+	if !started { //H
+		m.unstarted.Add(endpoint) //H
+	} //H
 	if started { // H: hot reload; started outside the lock, as starting may look up other endpoints
 		err = adapter.StartLate(m.scope, "endpoint/"+endpoint.Type()+"["+endpoint.Tag()+"]", endpoint)
 		if err != nil {

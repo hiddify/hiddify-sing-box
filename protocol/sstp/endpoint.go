@@ -153,7 +153,7 @@ func (e *endpointBase) JudgeFlow(network uint8, source netip.AddrPort, destinati
 		if e.system {
 			return tun.FlowVerdict{Action: tun.ActionAccept}
 		}
-		return adapter.JudgeHostFlow(e.ctx, e.network, e.logger, network, source, destination)
+		return adapter.JudgeInboundHostFlow(e.ctx, e.router, e.handler.inboundContext(source.Addr()), e.network, e.logger, network, source, destination) //H
 	}
 	return adapter.JudgeFlow(e.router, e.handler.inboundContext(source.Addr()), network, source, destination, firstPacket)
 }

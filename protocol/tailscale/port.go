@@ -89,7 +89,7 @@ func (t *Endpoint) JudgeFlow(network uint8, source netip.AddrPort, destination n
 		if t.systemInterface {
 			return tun.FlowVerdict{Action: tun.ActionAccept}
 		}
-		return adapter.JudgeHostFlow(t.ctx, t.network, t.logger, network, source, destination)
+		return adapter.JudgeInboundHostFlow(t.ctx, t.router, adapter.InboundContext{Inbound: t.Tag(), InboundType: t.Type()}, t.network, t.logger, network, source, destination) //H
 	}
 	metadata := adapter.InboundContext{Inbound: t.Tag(), InboundType: t.Type()}
 	target := tailscale.UnmapVia(destination.Addr())

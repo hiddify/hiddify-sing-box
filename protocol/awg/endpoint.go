@@ -116,7 +116,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		return nil, err
 	}
 
-	logger.Debug("AWG IPC config:\n", ipc)
+	logger.Debug("AWG IPC config:\n", withoutSecrets(ipc)) //H
 
 	ep := &Endpoint{ //H: made before its device, which hands it the connections of a server's peers
 		Adapter: endpoint.NewAdapterWithDialerOptions("awg", tag, []string{N.NetworkTCP, N.NetworkUDP}, options.DialerOptions),
