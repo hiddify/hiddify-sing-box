@@ -23,8 +23,7 @@ const (
 	// MaxQueue is how much one connection holds, and MaxTotal all of a tunnel's.
 	MaxQueue = 4 << 20
 	MaxTotal = 8 << 20
-	// StallTimeout is how long a reader may take nothing while the tunnel waits for it. The time
-	// counts from its last read, so it is mostly over when the queue gets full.
+	// StallTimeout is how long a reader may take nothing while the tunnel waits for it.
 	StallTimeout = 5 * time.Second
 	// chunkCost is what a chunk costs besides its bytes, or a flood of tiny ones goes past the limits.
 	chunkCost = 64
@@ -56,8 +55,9 @@ type Queue struct {
 
 	// guarded by group.access
 	chunks   [][]byte
-	size     int // the cost of chunks
-	lastRead time.Time
+	size     int       // the cost of chunks
+	lastRead time.Time // of the reader, or when the tunnel began to wait for it, whichever is later
+	awaited  bool      // the tunnel waits for the reader, since lastRead at the latest
 	ended    bool
 	dropped  bool
 	err      error
@@ -96,6 +96,9 @@ func (q *Queue) Push(data []byte, wait bool) {
 			q.signalReady()
 			return
 		}
+		if wait {
+			q.awaitLocked(queueFull)
+		}
 		behind, left := q, time.Until(q.lastRead.Add(StallTimeout))
 		if !queueFull {
 			behind, left = g.mostBehind(wait)
@@ -106,6 +109,23 @@ func (q *Queue) Push(data []byte, wait bool) {
 			continue
 		}
 		g.waitRoom(left)
+	}
+}
+
+// awaitLocked starts the time a reader has once the tunnel waits for it: that it paused before cost nobody
+// anything. With a full group the tunnel waits for all of its readers.
+func (q *Queue) awaitLocked(queueFull bool) {
+	begin := func(q *Queue) {
+		if !q.awaited {
+			q.awaited, q.lastRead = true, time.Now()
+		}
+	}
+	if queueFull {
+		begin(q)
+		return
+	}
+	for queue := range q.group.unread {
+		begin(queue)
 	}
 }
 
@@ -198,7 +218,7 @@ func (q *Queue) tryRead(p []byte) (n int, err error, ok bool) {
 	}
 	q.size -= cost
 	g.total -= cost
-	q.lastRead = time.Now()
+	q.lastRead, q.awaited = time.Now(), false
 	if len(q.chunks) == 0 {
 		q.chunks = nil
 		delete(g.unread, q)

@@ -149,3 +149,20 @@ func TestH_TinyChunksCount(t *testing.T) {
 	}
 	require.LessOrEqual(t, n, MaxQueue/chunkCost+1)
 }
+
+// A pause before the tunnel had to wait does not count: a player that read nothing for a while, and goes on just as
+// its queue is full, keeps its connection.
+func TestH_PauseBeforeTheQueueIsFull(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		queue := NewGroup().NewQueue(func() { t.Error("ended") })
+		for range MaxQueue / (1 << 20) {
+			queue.Push(make([]byte, 1<<20-chunkCost), true)
+		}
+		time.Sleep(2 * StallTimeout)
+		go func() {
+			time.Sleep(StallTimeout / 2)
+			_, _ = queue.Read(make([]byte, 1<<20))
+		}()
+		queue.Push([]byte("next"), true)
+	})
+}
