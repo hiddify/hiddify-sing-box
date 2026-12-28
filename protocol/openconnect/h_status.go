@@ -52,7 +52,7 @@ func (e *Endpoint) StatusError() error {
 		return E.New(terminalError)
 	}
 	if challenge := e.client.PendingAuthChallenge(); challenge != nil {
-		return challengeError(challenge, e.clientOptions.Username, e.clientOptions.Password)
+		return challengeError(challenge, e.clientOptions.Username, e.clientOptions.Password, e.answered.Load())
 	}
 	return nil
 }
@@ -63,6 +63,7 @@ func (e *Endpoint) tunnelReady(reason openconnect.TunnelConfigurationEventReason
 	if reason != openconnect.TunnelConfigurationEventInitial && reason != openconnect.TunnelConfigurationEventReestablishment {
 		return
 	}
+	e.answered.Store(false)
 	monitor := monitoring.Get(e.loopContext)
 	if e.onDemand || monitor == nil {
 		return
@@ -77,8 +78,9 @@ func (e *Endpoint) tunnelReady(reason openconnect.TunnelConfigurationEventReason
 }
 
 // challengeError is what a form the server waits for an answer to means for a client configured
-// with username and password.
-func challengeError(challenge *openconnect.AuthChallenge, username string, password string) error {
+// with username and password. answered: the user answered a form of this login already, so the server
+// took the password, and a form with an error is about that answer (a wrong code), not the password.
+func challengeError(challenge *openconnect.AuthChallenge, username string, password string, answered bool) error {
 	if challenge.Browser != nil {
 		return otherChallengeError(challenge, "sign in with a browser")
 	}
@@ -86,7 +88,7 @@ func challengeError(challenge *openconnect.AuthChallenge, username string, passw
 	if challenge.Form != nil {
 		fields = challenge.Form.Fields
 	}
-	var hasText, hasPassword, usernameFilled bool
+	var hasText, hasPassword, usernameFilled, passwordFilled bool
 	for _, field := range fields {
 		switch field.Kind {
 		case openconnect.AuthFormFieldText:
@@ -94,9 +96,12 @@ func challengeError(challenge *openconnect.AuthChallenge, username string, passw
 			usernameFilled = usernameFilled || username != "" && field.Value == username
 		case openconnect.AuthFormFieldPassword:
 			hasPassword = true
+			passwordFilled = passwordFilled || field.Value != ""
 		}
 	}
 	switch {
+	case answered, passwordFilled:
+		// passwordFilled: the password is in the form, with an empty field for something else
 	case hasPassword && password == "", hasText && username == "":
 		return E.New("authentication failed: the server asks for a user name and password")
 	case hasPassword && challenge.Error != "":

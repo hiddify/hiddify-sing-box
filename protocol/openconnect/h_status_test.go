@@ -187,15 +187,23 @@ func TestH_OpenConnectChallengesThatNeedAnotherAnswer(t *testing.T) {
 		Name: "group_list", Label: "GROUP:", Kind: openconnect.AuthFormFieldSelect,
 		Options: []openconnect.AuthFormChoice{{Value: "staff", Label: "Staff"}, {Value: "guest"}},
 	}}}}
-	require.EqualError(t, challengeError(group, "alice", "pw"), "authentication failed: dynamic challenge required: GROUP: Staff / guest")
+	require.EqualError(t, challengeError(group, "alice", "pw", false), "authentication failed: dynamic challenge required: GROUP: Staff / guest")
 	browser := &openconnect.AuthChallenge{Browser: &openconnect.BrowserRequest{URL: "https://sso.example.com"}}
-	require.EqualError(t, challengeError(browser, "", ""), "authentication failed: dynamic challenge required: sign in with a browser")
+	require.EqualError(t, challengeError(browser, "", "", false), "authentication failed: dynamic challenge required: sign in with a browser")
 
 	// started over after a 403: the user name is filled in, the password is gone
 	again := &openconnect.AuthChallenge{Form: &openconnect.AuthForm{Fields: []openconnect.AuthFormField{
 		{Name: "username", Kind: openconnect.AuthFormFieldText, Value: "alice"}, {Name: "password", Kind: openconnect.AuthFormFieldPassword},
 	}}}
-	require.ErrorContains(t, challengeError(again, "alice", "pw"), "authentication failed: the server refused")
+	require.ErrorContains(t, challengeError(again, "alice", "pw", false), "authentication failed: the server refused")
+
+	// one form for the password, which the client filled in, and the code
+	both := &openconnect.AuthChallenge{Form: &openconnect.AuthForm{Fields: []openconnect.AuthFormField{
+		{Name: "username", Kind: openconnect.AuthFormFieldText, Value: "alice"},
+		{Name: "password", Kind: openconnect.AuthFormFieldPassword, Value: "pw"},
+		{Name: "secondary_password", Label: "Code:", Kind: openconnect.AuthFormFieldPassword},
+	}}}
+	require.ErrorContains(t, challengeError(both, "alice", "pw", false), "dynamic challenge required")
 }
 
 func TestH_OpenConnectTerminalErrorText(t *testing.T) {
@@ -209,4 +217,68 @@ func TestH_OpenConnectOnDemandStaysReady(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = client.Close() })
 	require.Equal(t, adapter.StatusReady, (&Endpoint{client: client, onDemand: true}).Status(), "idle, and connected by the first dial")
+}
+
+// The user answers the form of the code: a wrong one is asked for again as a code, not as a wrong
+// password, and the login goes on with the right one.
+func TestH_OpenConnectOneTimeCode(t *testing.T) {
+	accepted := make(chan struct{}, 1)
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var content string
+		switch submitted := hSubmitted.FindStringSubmatch(string(body)); {
+		case submitted == nil:
+			content = "<message>Please enter your username.</message>" + hUsernameForm
+		case submitted[1] == "username":
+			content = "<message>Please enter your password.</message>" + hPasswordForm
+		case submitted[2] == "right":
+			content = "<message>Please enter your OTP password.</message>" + hPasswordForm
+		case submitted[2] == "123456":
+			select {
+			case accepted <- struct{}{}:
+			default:
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		default:
+			content = "<message>Login failed.</message><error>Wrong code</error>" + hPasswordForm
+		}
+		fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><config-auth client="vpn" type="auth-request"><auth id="main">%s</auth></config-auth>`, content)
+	}))
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	changes, unsubscribe := adapter.SubscribeAuthChallenge()
+	defer unsubscribe()
+	e := hStart(t, server, openconnect.ClientOptions{Username: "alice", Password: "right", TLSConfig: hPinned(t, hPin(server))})
+	go e.watchAuthForms(t.Context())
+
+	require.Contains(t, hStatusError(t, e), "OTP password")
+	first := adapter.PendingAuthChallenge(e)
+	require.NotNil(t, first)
+	require.Len(t, first.Form.Fields, 1)
+	select {
+	case <-changes:
+	case <-time.After(5 * time.Second):
+		t.Fatal("nobody was told of the challenge")
+	}
+	answer := func(challenge *adapter.VPNAuthChallenge, code string) error {
+		return e.CompleteAuthChallenge(challenge.ID, adapter.VPNAuthResponse{Form: &adapter.VPNAuthFormResponse{
+			Values: map[string]string{challenge.Form.Fields[0].SubmissionKey: code},
+		}})
+	}
+	require.NoError(t, answer(first, "000000"))
+	require.ErrorIs(t, answer(first, "123456"), adapter.ErrNoPendingVPNAuthChallenge, "it was answered")
+	var second *adapter.VPNAuthChallenge
+	require.Eventually(t, func() bool {
+		second = adapter.PendingAuthChallenge(e)
+		return second != nil
+	}, 10*time.Second, 10*time.Millisecond)
+	require.NotEqual(t, first.ID, second.ID)
+	require.ErrorContains(t, e.StatusError(), "authentication failed: dynamic challenge required: Wrong code")
+	require.NoError(t, answer(second, "123456"))
+	select {
+	case <-accepted:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the code did not reach the server")
+	}
 }

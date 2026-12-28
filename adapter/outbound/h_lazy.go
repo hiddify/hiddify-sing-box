@@ -56,6 +56,7 @@ var (
 	_ adapter.OutboundWithMultiplex   = (*Lazy)(nil)
 	_ adapter.Endpoint                = (*LazyEndpoint)(nil)
 	_ adapter.HeldLazy                = (*Lazy)(nil)
+	_ adapter.AuthForwarder           = (*Lazy)(nil)
 )
 
 type Lazy struct {
@@ -212,6 +213,20 @@ func (l *Lazy) StatusError() error {
 		return adapter.StatusError(inner)
 	}
 	return failure
+}
+
+// AuthEndpoint is the real outbound when there is one and its server can ask the user for a code.
+func (l *Lazy) AuthEndpoint() (adapter.VPNAuthEndpoint, func()) {
+	inner, release := l.use()
+	if inner == nil {
+		return nil, func() {}
+	}
+	endpoint, canAsk := inner.(adapter.VPNAuthEndpoint)
+	if !canAsk {
+		release()
+		return nil, func() {}
+	}
+	return endpoint, release
 }
 
 func (l *Lazy) Start(stage adapter.StartStage, scope *adapter.Scope) error {
@@ -546,8 +561,9 @@ func (l *Lazy) unload(now bool) {
 		return
 	}
 	// still registering or searching (WARP): closing it would start that over, so it stays
-	// until it is through, or until it is unloaded on purpose (keep top puts it to rest)
-	if !now && adapter.IsWarming(l.inner.Status()) {
+	// until it is through, or until it is unloaded on purpose (keep top puts it to rest). So does
+	// one whose server waits for the user's answer: a new login would send another code
+	if !now && (adapter.IsWarming(l.inner.Status()) || adapter.PendingAuthChallenge(l.inner) != nil) {
 		l.armLocked(lazyLinger)
 		l.access.Unlock()
 		return

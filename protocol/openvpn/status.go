@@ -118,6 +118,7 @@ func (c *ClientEndpoint) watchChallenges(ctx context.Context) {
 			c.logChallenge(challenge)
 		}
 		c.notifyStatusUpdated()
+		adapter.AuthChallengeChanged() //H
 		select {
 		case <-ctx.Done():
 			return

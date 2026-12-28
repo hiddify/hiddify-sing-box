@@ -24,6 +24,12 @@ filter that blocks by IP, or that knows the TLS client or the requests of these 
 - The library does not fail when the server refuses the password: it waits for an answer to the server's form. The
   endpoint status is failed meanwhile, and its error is the proxy error (see below).
 
+- When the server asks for more, such as a one-time code, the login stays open and the app shows the server's form
+  (`adapter.PendingAuthChallenge`). The answer goes to that login (`CompleteAuthChallenge`). A wrong code is asked for
+  again as a code, not as a wrong password, and a `lazy` endpoint is not closed while it waits.
+- A code from an authenticator app needs no question with `token` (`totp`, `hotp`, `stoken`).
+- A confirmation on the phone (push) with no form needs nothing: the client waits for the server's answer.
+
 ## Configuration
 
 ```json
@@ -73,8 +79,7 @@ way, with `peer fingerprint mismatch` and the new fingerprint.
 
 ## Limits
 
-- A one-time code from an app works with `token` (`totp`, `hotp`, `stoken`). A code sent by the server and a sign-in in a browser need an
-  answer through the VPN API (`CompleteAuthChallenge`), which the Hiddify app does not use yet.
+- The app does not answer a sign-in in a browser yet; it only shows the error.
 - There is no server side. L2TP is not supported.
 
 ## See also

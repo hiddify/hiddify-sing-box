@@ -24,6 +24,10 @@ do about it. Items marked **Required** break or misbehave until they are handled
   required: ...` is something they do not answer (show it). `peer-fingerprint AB:CD:...` is the SHA-256 of the **public key** here, unlike
   OpenVPN and SSTP: the app must label it so, and pins it as `tls.peer_fingerprint: "sha256:<hex>"`. See
   [OpenConnect](features/protocols/openconnect.en.md).
+- **A one-time code can be answered (hiddify-app#3119).** `adapter.PendingAuthChallenge(outbound)` is the form the server waits with, also
+  for a lazy endpoint and for OpenVPN; `adapter.SubscribeAuthChallenge` tells when it changes; `adapter.HoldAuthEndpoint` gives the
+  endpoint to answer with `CompleteAuthChallenge`. hiddify-core sends it to the app as `OutboundInfo.auth_challenge`, answered by the
+  `AnswerAuthChallenge` RPC. While the error is a refused user name and password, ask for those instead.
 
 ## Clock
 

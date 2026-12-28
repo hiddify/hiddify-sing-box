@@ -68,6 +68,7 @@ type Endpoint struct {
 	terminalError      string
 	hotpCounter        atomic.Uint64
 	tracker            adapter.StatusTracker //H
+	answered           atomic.Bool           //H: the user answered a form of this login, see challengeError
 }
 
 type clientState struct {
