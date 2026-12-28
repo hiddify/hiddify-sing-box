@@ -39,6 +39,10 @@ var lazyLinger = 30 * time.Second
 // are the same, and so is the error, at every connection in between.
 var lazyRetry = 30 * time.Second
 
+// lazyLogin is how long, at most, the real outbound stays for a login that goes on after the user
+// answered its server.
+var lazyLogin = 2 * time.Minute
+
 func RegisterLazy(registry *Registry) {
 	Register[option.HLazyOptions](registry, C.TypeHLazy, NewLazy)
 }
@@ -82,6 +86,7 @@ type Lazy struct {
 	holds      int            // of conns, the holds (Hold)
 	pending    bool           // inner was created by a hold before the box started: it starts with the stand-in
 	idleAt     time.Time      // inner stays until then
+	loginUntil time.Time      // the user answered its server: inner stays while it signs in, at most until then
 	unwanted   bool           // Unload was called, and nothing was dialed since
 	timer      *time.Timer
 	failure    error // why inner could not be created the last time
@@ -227,7 +232,40 @@ func (l *Lazy) AuthEndpoint() (adapter.VPNAuthEndpoint, func()) {
 		release()
 		return nil, func() {}
 	}
-	return endpoint, release
+	return &lazyAuthEndpoint{VPNAuthEndpoint: endpoint, lazy: l}, release
+}
+
+// lazyAuthEndpoint is the real outbound, for the user's answer: the login goes on after it with nothing
+// pending, and with the last dial long ago, so the lazy outbound has to know of it to stay (signingIn).
+type lazyAuthEndpoint struct {
+	adapter.VPNAuthEndpoint
+	lazy *Lazy
+}
+
+func (e *lazyAuthEndpoint) CompleteAuthChallenge(challengeID string, response adapter.VPNAuthResponse) error {
+	if err := e.VPNAuthEndpoint.CompleteAuthChallenge(challengeID, response); err != nil {
+		return err
+	}
+	e.lazy.access.Lock()
+	e.lazy.loginUntil = time.Now().Add(lazyLogin)
+	e.lazy.access.Unlock()
+	return nil
+}
+
+// signingInLocked reports a login that goes on after the user's answer. Once it ended, with a tunnel or an
+// error, the real outbound stays as after a connection: for the first one, or for the app to read
+// the error. access must be held.
+func (l *Lazy) signingInLocked() bool {
+	if l.loginUntil.IsZero() {
+		return false
+	}
+	endpoint, canAsk := l.inner.(adapter.VPNAuthEndpoint)
+	if canAsk && time.Now().Before(l.loginUntil) && endpoint.VPNStatus().State() == adapter.VPNStateConnecting {
+		return true
+	}
+	l.loginUntil = time.Time{}
+	l.idleAt = time.Now().Add(lazyLinger)
+	return false
 }
 
 func (l *Lazy) Start(stage adapter.StartStage, scope *adapter.Scope) error {
@@ -353,7 +391,7 @@ func (l *Lazy) Acquire() func() {
 // good, and closing the outbound is what ends it.
 func (l *Lazy) Unload() {
 	l.access.Lock()
-	l.idleAt = time.Time{}
+	l.idleAt, l.loginUntil = time.Time{}, time.Time{}
 	l.unwanted = true
 	l.access.Unlock()
 	l.unload(true)
@@ -565,8 +603,9 @@ func (l *Lazy) unload(now bool) {
 	}
 	// still registering or searching (WARP): closing it would start that over, so it stays
 	// until it is through, or until it is unloaded on purpose (keep top puts it to rest). So does
-	// one whose server waits for the user's answer: a new login would send another code
-	if !now && (adapter.IsWarming(l.inner.Status()) || adapter.PendingAuthChallenge(l.inner) != nil) {
+	// one whose server waits for the user's answer, or signs in with it: a new login would send
+	// another code
+	if !now && (adapter.IsWarming(l.inner.Status()) || adapter.PendingAuthChallenge(l.inner) != nil || l.signingInLocked()) {
 		l.armLocked(lazyLinger)
 		l.access.Unlock()
 		return

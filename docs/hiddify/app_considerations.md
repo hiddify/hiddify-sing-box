@@ -27,7 +27,7 @@ do about it. Items marked **Required** break or misbehave until they are handled
 - **A one-time code can be answered (hiddify-app#3119).** `adapter.PendingAuthChallenge(outbound)` is the form the server waits with, also
   for a lazy endpoint and for OpenVPN; `adapter.SubscribeAuthChallenge` tells when it changes; `adapter.HoldAuthEndpoint` gives the
   endpoint to answer with `CompleteAuthChallenge`. hiddify-core sends it to the app as `OutboundInfo.auth_challenge`, answered by the
-  `AnswerAuthChallenge` RPC. While the error is a refused user name and password, ask for those instead.
+  `AnswerAuthChallenge` RPC; a VPN that the proxy in use goes through is in `OutboundGroupList.detours` of the main list. While the error is a refused user name and password, ask for those instead.
 
 ## Clock
 
