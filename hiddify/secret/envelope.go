@@ -11,8 +11,7 @@ import (
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
-// An envelope is a sealed text that needs the private key of its recipient (the app, or one device),
-// and also an opening password when
+// An envelope is a sealed text that needs the app private key, and also an opening password when
 // it was sealed with one, and that gives its content back once opened: what it holds (a config, a
 // subscription link, another sealed text) is then used as if it had been pasted.
 //
@@ -36,10 +35,6 @@ const (
 	envelopeKindSeal  = 1
 )
 
-// ErrOtherRecipient means an envelope without an opening password was sealed for a public key whose
-// private key is not here.
-var ErrOtherRecipient = errors.New("this text is encrypted for another device or key, and cannot be opened here")
-
 // ErrNeedOpeningPassword means an envelope needs its opening password, or the one given is wrong.
 var ErrNeedOpeningPassword = errors.New("this text needs its opening password, or the password is wrong")
 
@@ -62,15 +57,14 @@ func SealEnvelope(publicKey, password string, plaintext []byte) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	var salt, passKey []byte
+	var salt []byte
 	if password != "" {
 		salt = make([]byte, argonSaltLen)
 		if _, err := rand.Read(salt); err != nil {
 			return "", err
 		}
-		passKey = passwordKey(password, salt)
 	}
-	k, err := envelopeKey(eph, pub, eph.PublicKey().Bytes(), pubRaw, passKey)
+	k, err := envelopeKey(eph, pub, eph.PublicKey().Bytes(), pubRaw, password, salt)
 	if err != nil {
 		return "", err
 	}
@@ -121,10 +115,9 @@ func envelopeBytes(value string) ([]byte, error) {
 	return raw, nil
 }
 
-// OpenEnvelope opens an envelope with the app private key, or the first of keys that fits (private
-// keys of other recipients, such as one device's own), and password when it has one (the password is
-// ignored when it has none). An envelope does not say which key it was sealed for.
-func OpenEnvelope(value, password string, keys ...*ecdh.PrivateKey) ([]byte, error) {
+// OpenEnvelope opens an envelope with the app private key, and password when it has one (the
+// password is ignored when it has none).
+func OpenEnvelope(value, password string) ([]byte, error) {
 	raw, err := envelopeBytes(value)
 	if err != nil {
 		return nil, err
@@ -141,12 +134,8 @@ func OpenEnvelope(value, password string, keys ...*ecdh.PrivateKey) ([]byte, err
 	if len(raw) < headerLen {
 		return nil, ErrCorrupt
 	}
-	app, err := appPrivateKey()
-	hasApp := err == nil && app != nil
-	if hasApp {
-		keys = append([]*ecdh.PrivateKey{app}, keys...)
-	}
-	if len(keys) == 0 {
+	priv, err := appPrivateKey()
+	if err != nil || priv == nil {
 		return nil, ErrNoPrivateKey
 	}
 	h := raw[:headerLen]
@@ -155,30 +144,16 @@ func OpenEnvelope(value, password string, keys ...*ecdh.PrivateKey) ([]byte, err
 	if err != nil {
 		return nil, ErrCorrupt
 	}
-	var passKey []byte
-	if password != "" {
-		passKey = passwordKey(password, h[HeaderLen:])
+	k, err := envelopeKey(priv, eph, ephRaw, priv.PublicKey().Bytes(), password, h[HeaderLen:])
+	if err != nil {
+		return nil, err
 	}
-	var body []byte
-	opened := false
-	for _, priv := range keys {
-		k, err := envelopeKey(priv, eph, ephRaw, priv.PublicKey().Bytes(), passKey)
-		if err != nil {
-			return nil, err
+	body, err := open(k, raw[headerLen:], h)
+	if err != nil {
+		if password == "" {
+			return nil, ErrNoPrivateKey // sealed for another app key
 		}
-		if body, err = open(k, raw[headerLen:], h); err == nil {
-			opened = true
-			break
-		}
-	}
-	if !opened {
-		switch {
-		case password != "":
-			return nil, ErrNeedOpeningPassword
-		case !hasApp:
-			return nil, ErrNoPrivateKey // it may be sealed for the app key, which this build lacks
-		}
-		return nil, ErrOtherRecipient
+		return nil, ErrNeedOpeningPassword
 	}
 	payload, err := decompress(body, h[0]&compMask)
 	if err != nil || len(payload) == 0 {
@@ -193,13 +168,17 @@ func OpenEnvelope(value, password string, keys ...*ecdh.PrivateKey) ([]byte, err
 	return nil, ErrCorrupt
 }
 
-func envelopeKey(priv *ecdh.PrivateKey, pub *ecdh.PublicKey, ephPub, recipientPub, passKey []byte) ([]byte, error) {
+func envelopeKey(priv *ecdh.PrivateKey, pub *ecdh.PublicKey, ephPub, appPub []byte, password string, salt []byte) ([]byte, error) {
 	shared, err := priv.ECDH(pub)
 	if err != nil {
 		return nil, ErrCorrupt
 	}
-	hkdfSalt := append(append([]byte{}, ephPub...), recipientPub...)
-	return hkdf.Key(sha256.New, append(shared, passKey...), hkdfSalt, envelopeKeyInfo, contentKeyLen)
+	ikm := shared
+	if password != "" {
+		ikm = append(ikm, passwordKey(password, salt)...)
+	}
+	hkdfSalt := append(append([]byte{}, ephPub...), appPub...)
+	return hkdf.Key(sha256.New, ikm, hkdfSalt, envelopeKeyInfo, contentKeyLen)
 }
 
 // sealedBytes returns the bytes of a sealed text, when writing them back gives the same text.
