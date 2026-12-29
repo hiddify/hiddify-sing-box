@@ -1059,7 +1059,7 @@ func (m *OutboundMonitoring) collectCycleTargets() []string {
 			state.mu.Unlock()
 			continue
 		}
-		if state.invalid || time.Since(state.history.Time) >= m.interval() { //H
+		if state.invalid || m.due(state.history.Time) { //H
 			tags = append(tags, tag)
 			delays[tag] = state.history.Delay
 		}

@@ -1,14 +1,19 @@
 package monitoring
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/htest"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common/json/badoption"
+	M "github.com/sagernet/sing/common/metadata"
 
 	"github.com/stretchr/testify/require"
 )
@@ -91,4 +96,46 @@ func TestH_CycleTestsTheUntestedInConfigOrder(t *testing.T) {
 		m.reg().outbounds[tag].invalid = true
 	}
 	require.Equal(t, tags, m.collectCycleTargets())
+}
+
+// A result has the time its test ended, a little after its cycle started, so at the next cycle it
+// was a little younger than the interval and the outbound was left out: every outbound that
+// answered was tested in every other cycle (hiddify-app #3151).
+func TestH_CycleTestsWhatThePreviousCycleTested(t *testing.T) {
+	previous, asked := &fakeOutbound{tag: "previous"}, &fakeOutbound{tag: "asked"}
+	m := newTestMonitor(t, nil, option.MonitoringOptions{Interval: badoption.Duration(time.Minute)}, previous, asked)
+	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
+	for tag, age := range map[string]time.Duration{"previous": 59500 * time.Millisecond, "asked": 10 * time.Second} {
+		state := m.reg().outbounds[tag]
+		state.invalid = false
+		state.history.Delay = 50
+		state.history.Time = time.Now().Add(-age)
+	}
+	require.Equal(t, []string{"previous"}, m.collectCycleTargets(), "one tested on request just now is left out")
+}
+
+// The schedule itself: an outbound that answers is tested in every cycle, not in every other one.
+func TestH_ScheduleTestsAWorkingOutboundEveryInterval(t *testing.T) {
+	url, addr := noContentServer(t)
+	var tests atomic.Int32
+	dial := dialTo(addr, nil)
+	a := &fakeOutbound{tag: "a", dial: func(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+		if destination.Addr.IsLoopback() { // the test URL, not the lookup of its exit IP
+			tests.Add(1)
+		}
+		return dial(ctx, network, destination)
+	}}
+	const interval = 500 * time.Millisecond
+	m := newTestMonitor(t, nil, option.MonitoringOptions{
+		Interval:       badoption.Duration(interval),
+		Workers:        1,
+		URLs:           []string{url},
+		URLTestTimeout: badoption.Duration(time.Second),
+	}, a)
+	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
+	require.NoError(t, htest.Start(m, adapter.StartStatePostStart))
+	time.Sleep(interval / 2) // the tests of the start are over
+	before := tests.Load()
+	time.Sleep(8 * interval)
+	require.GreaterOrEqual(t, tests.Load()-before, int32(7), "8 cycles")
 }
