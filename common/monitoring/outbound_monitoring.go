@@ -118,6 +118,7 @@ type OutboundMonitoring struct {
 	earlyObservers map[string]*Broadcaster[GroupEvent] //H
 
 	cacheDirty atomic.Bool
+	remembered *rememberedResults // H: the results of outbounds the config no longer has, see h_remembered.go
 
 	failureCheck atomic.Pointer[failureCheck] // H: nil is off; a hot reload sets it, see h_failure_check.go
 	dialFailures sync.Map                     // H: *dialFailures by outbound tag, see h_failure_check.go
@@ -357,8 +358,9 @@ func NewOutboundMonitoring(ctx context.Context, logger log.ContextLogger, option
 		workersCount:   options.Workers,
 		urlTestTimeout: options.URLTestTimeout.Build(),
 		debounceWindow: options.DebounceWindow.Build(),
-		onDemand:       onDemand,  //H
-		retestGap:      retestGap, //H
+		onDemand:       onDemand,                                 //H
+		retestGap:      retestGap,                                //H
+		remembered:     newRememberedResults(options.Remembered), //H: see h_remembered.go
 
 		normalQueue: make(chan *testTask, 10000),
 		silentTests: make(chan struct{}, (silentFactor-1)*options.Workers), //H
@@ -1044,7 +1046,7 @@ func (m *OutboundMonitoring) collectCycleTargets() []string {
 	registry := m.reg()                                //H
 	tags := make([]string, 0, len(registry.outbounds)) //H
 
-	delays := make(map[string]uint16, len(tags))
+	results := make(map[string]*topPing, len(registry.outbounds)) //H
 
 	for _, tag := range registry.order { //H: in the order of the config: the first members of a subscription are tested first, not those a map happens to put first
 		state := registry.outbounds[tag]       //H
@@ -1061,12 +1063,12 @@ func (m *OutboundMonitoring) collectCycleTargets() []string {
 		}
 		if state.invalid || m.due(state.history.Time) { //H
 			tags = append(tags, tag)
-			delays[tag] = state.history.Delay
+			results[tag] = lastPing(&state.history) //H
 		}
 		state.mu.Unlock()
 	}
 
-	return cycleOrder(tags, delays) //H: untested members from the 10th, see cycleOrder
+	return testOrder(tags, results) //H
 }
 
 func (m *OutboundMonitoring) Touch() {
@@ -1355,6 +1357,7 @@ func (m *OutboundMonitoring) saveHistory() error {
 		state.mu.Unlock()
 		history.OutboundData[tag] = &h
 	}
+	m.remembered.putInto(history.OutboundData) //H
 	content, err := json.Marshal(history)
 	if err != nil {
 		m.logger.Error("failed to marshal outbound monitoring history: ", err)
@@ -1380,21 +1383,23 @@ func (m *OutboundMonitoring) loadHistory() *History {
 		m.logger.Error("failed to unmarshal outbound monitoring history: ", err)
 		return history
 	}
+	others := make(map[string]adapter.URLTestHistory) //H
 	for tag, his := range history.OutboundData {
 		if state, ok := m.reg().outbounds[tag]; ok && his != nil {
 			if _, ok := m.reg().groups[tag]; ok {
 				continue
 			}
-			// H: a cached timeout stays one, so the cycle tests it last (cycleOrder)
+			// H: a cached timeout stays one, so the cycle tests it last (testOrder)
 			state.mu.Lock()
 			state.history = *his
-			state.history.IpInfoFromCache = his.IpInfo != nil             //H
-			state.history.IPv6FromCache = his.IPv6 != nil                 //H
-			state.history.ServerIpInfoFromCache = his.ServerIpInfo != nil //H
-			state.fillRegionFromName(tag)                                 //H: a flag in its name, when the cache has no IP info
+			markCached(&state.history)    //H
+			state.fillRegionFromName(tag) //H: a flag in its name, when the cache has no IP info
 			state.from_cache = true
 			state.mu.Unlock()
+		} else if his != nil { //H
+			others[tag] = *his //H: of another profile
 		}
 	}
+	m.remembered.add(others) //H
 	return history
 }

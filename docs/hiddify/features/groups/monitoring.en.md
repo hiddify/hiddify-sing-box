@@ -53,7 +53,8 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
   tested, but not one tested on request just before) or marked for testing, fastest
   first (by the last result, cached or not), `workers` at a time. The members never tested take
   every other place among the ones that answered (10 ms, new, 12 ms, new, ...), and the ones
-  that failed, in this run or the last one, come last. So the first cycle tests last run's fastest member first, and a group on that member confirms it before the others arrive,
+  that failed, in this run or the last one, come last; of those, the ones that worked before come first, by their last ping
+  that answered. So the first cycle tests last run's fastest member first, and a group on that member confirms it before the others arrive,
   and a large subscription's new members are not left until after a cycle of timeouts.
 - While no outbound works, a test that has been silent for 1.5 s keeps running to its deadline but no
   longer holds its worker: the next one starts beside it, up to three times `workers` tests at once.
@@ -143,6 +144,11 @@ Results are saved in the cache file and loaded at the next start. A loaded resul
 "from cache" until the outbound is tested again. The balancer adds 20,000 ms to such results,
 so a fresh test wins.
 
+The results of outbounds that worked and are no longer in the config are kept too, the newest
+`remembered` of them: when the user goes to another profile and back, by a restart or a hot
+reload, the first profile's outbounds have their last results again, and the ones that worked are
+tested first. They are found by their tag.
+
 The IP information is loaded too, so the app can show the last run's exit IP and country before
 any test. It stays marked as from the cache (`IpInfoFromCache`) until an IP lookup of this run
 succeeds; a failed test does not change it. The exit IP of WARP, Psiphon or a rotating proxy can
@@ -231,6 +237,7 @@ through the outbound itself. The answer is `URLTestHistory.ServerIpInfo`, beside
 | `ipinfo_url` | string | `""` | An IP information service to try first, for example from your subscription. |
 | `verify_ipv6` | bool | `false` | After each outbound's URL test, the same URL is fetched once more over the host's IPv6 address through it, once per run, to learn whether the outbound carries IPv6; see [IPv6 by outbound](../dns/ipv6-by-outbound.en.md). |
 | `ipv6_declared` | object, tag to bool | | Outbounds whose IPv6 the link declared (`ipv6=1`, `ipv6=0`); known from the start. |
+| `remembered` | int | `1000` | How many results of outbounds that worked and are no longer in the config are saved, the newest. Below 0, none. |
 | `measure_jitter` | bool | `false` | After each outbound's URL test answers, one more connection through it carries six HEAD requests to the same URL one after another; the mean difference between consecutive round trips, the first left out for its handshake, is the outbound's jitter (saved with its results), for a [balancer](balancer.en.md) with `jitter_weight`. When it cannot be measured (the server closes the connection), the last jitter stays. Off by default: a connection and a few requests more per test. |
 | `transfer_check` | object | | After each cycle in which an outbound answered, the fastest few working members of every group, and the one its selection leads to, must carry an upload, a download or both, of the sizes set, through an endpoint (a real speed test); see [transfer check](#transfer-check). Off when unset, without endpoints, or with both sizes `0`. |
 | `failure_check` | object | | Test an outbound at once, with the sites that failed through it, when its connections to several sites fail, and mark it failed if they still do; see [failure check](#failure-check). Off when unset. |

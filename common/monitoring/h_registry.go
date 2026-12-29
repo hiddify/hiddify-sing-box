@@ -53,6 +53,10 @@ func (m *OutboundMonitoring) buildRegistry(previous *monitoringRegistry) (*monit
 				state.history.TransferTime = 0
 			}
 			old.mu.Unlock()
+		} else if _, isGroup := outbound.(adapter.OutboundGroup); !isGroup {
+			if result, remembered := m.remembered.get(outbound.Tag()); remembered { // a profile used before
+				state.history, state.from_cache = result, true
+			}
 		}
 		state.fillRegionFromName(outbound.Tag())
 		if _, exists := registry.outbounds[outbound.Tag()]; !exists {
@@ -150,6 +154,7 @@ func (m *OutboundMonitoring) Reload() error {
 	}
 	m.registry.Store(registry)
 	carryLate(previous, registry)
+	m.rememberRemoved(previous, registry)
 	m.keepTopReload(registry) // before the changed ones are tested: the ones that rest are not
 	if m.started {
 		for tag, grp := range registry.groups {
@@ -176,13 +181,17 @@ func (m *OutboundMonitoring) Reload() error {
 // else: the others keep their result until their regular time. A whole cycle here used to test
 // every outbound whose result was older than the interval, which after a profile update was all
 // of them, and the changed ones waited behind them, or for the next tick when a cycle was
-// already running. Before the first cycle there is nothing to do: it tests everything.
+// already running. They are tested in the order of a cycle: after a change of profile they are all
+// of its outbounds. Before the first cycle there is nothing to do: it tests everything.
 func (m *OutboundMonitoring) testChanged(previous, registry *monitoringRegistry) {
 	cycleID := m.cycleSeq.Load()
 	if cycleID == 0 {
 		return
 	}
-	for tag, state := range registry.outbounds {
+	var tags []string
+	results := make(map[string]*topPing)
+	for _, tag := range registry.order {
+		state := registry.outbounds[tag]
 		if _, isGroup := registry.groups[tag]; isGroup {
 			continue
 		}
@@ -192,6 +201,12 @@ func (m *OutboundMonitoring) testChanged(previous, registry *monitoringRegistry)
 		if m.parked(tag, state) { // tested when it is taken out of rest
 			continue
 		}
+		state.mu.Lock()
+		results[tag] = lastPing(&state.history)
+		state.mu.Unlock()
+		tags = append(tags, tag)
+	}
+	for _, tag := range testOrder(tags, results) {
 		m.enqueueTask(&testTask{outboundTag: tag, cycleID: cycleID, reason: "replaced by a reload"})
 	}
 }

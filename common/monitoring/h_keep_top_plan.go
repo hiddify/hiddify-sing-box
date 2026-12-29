@@ -71,11 +71,18 @@ const (
 	previousMaxAge = 24 * time.Hour
 )
 
-// testOrder is the order to test tags in, as the cycles do (cycleOrder): the ones that answered
+// lastPing is what testOrder needs of an outbound's last test.
+func lastPing(history *adapter.URLTestHistory) *topPing {
+	return &topPing{Delay: int32(history.Delay), Good: int32(history.LastGood)}
+}
+
+// testOrder is the order to test tags in, for keep top and the cycles: the ones that answered
 // the last time, fastest first, with the ones never tested taking every other place among them,
-// then the ones that failed. Of those, the ones that answered before come first, fastest first:
-// after a while without network every proxy has failed, and the ones that worked are still the
-// ones to try. Ties keep the config's order.
+// then the ones that failed. With 10, 12 and 15 ms, a failed one and four untested: 10, new, 12,
+// new, 15, new, new, failed. The fastest of the last run are tested first, and a large
+// subscription's new members do not wait for all of them, nor for a cycle of timeouts. Of
+// the failed, the ones that answered before come first, fastest first: after a while without
+// network every proxy has failed, and the ones that worked are still the ones to try. Ties keep the config's order.
 func testOrder(tags []string, pings map[string]*topPing) []string {
 	var answered, untested, failed []string
 	for _, tag := range tags {

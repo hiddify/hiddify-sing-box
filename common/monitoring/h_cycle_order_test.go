@@ -38,14 +38,14 @@ func TestH_MonitoringCycleTestsCachedFastestFirst(t *testing.T) {
 // the ones that failed come last.
 func TestH_CycleOrderInterleavesUntested(t *testing.T) {
 	t.Parallel()
-	delays := map[string]uint16{"A": 10, "B": 12, "C": 15, "D": TimeoutDelay, "E": 0, "F": 0, "G": 0, "H": 0}
+	results := map[string]*topPing{"A": {Delay: 10}, "B": {Delay: 12}, "C": {Delay: 15}, "D": {Delay: timeoutPing}, "E": {}, "F": {}, "G": {}, "H": {}}
 	require.Equal(t,
 		[]string{"A", "E", "B", "F", "C", "G", "H", "D"},
-		cycleOrder([]string{"D", "C", "E", "B", "F", "A", "G", "H"}, delays))
+		testOrder([]string{"D", "C", "E", "B", "F", "A", "G", "H"}, results))
 	require.Equal(t,
 		[]string{"A", "E", "B", "C", "D"},
-		cycleOrder([]string{"D", "C", "E", "B", "A"}, delays), "more answered than untested")
-	require.Equal(t, []string{"x", "y"}, cycleOrder([]string{"x", "y"}, map[string]uint16{}), "all untested keep their order")
+		testOrder([]string{"D", "C", "E", "B", "A"}, results), "more answered than untested")
+	require.Equal(t, []string{"x", "y"}, testOrder([]string{"x", "y"}, nil), "all untested keep their order")
 }
 
 // The last run's timeouts loaded as untested, Delay 0, and with the untested members between the

@@ -1,0 +1,92 @@
+package monitoring
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/adapter/htest"
+	"github.com/sagernet/sing-box/option"
+
+	"github.com/stretchr/testify/require"
+)
+
+func startedMonitor(t *testing.T, cache adapter.CacheFile, options option.MonitoringOptions, tags ...string) *OutboundMonitoring {
+	t.Helper()
+	var outbounds []adapter.Outbound
+	for _, tag := range tags {
+		outbounds = append(outbounds, &fakeOutbound{tag: tag})
+	}
+	m := newTestMonitor(t, cache, options, outbounds...)
+	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
+	return m
+}
+
+// Running another profile saved only its own results over those of the first (hiddify-app#3149).
+func TestH_AnotherProfileKeepsTheResults(t *testing.T) {
+	cache := &fakeCache{data: map[string]*adapter.SavedBinary{}}
+	first := startedMonitor(t, cache, option.MonitoringOptions{}, "a", "b", "never")
+	setHistory(first, "a", 300, false, nil)
+	setHistory(first, "b", 40, false, nil)
+	setHistory(first, "never", TimeoutDelay, false, nil)
+	require.NoError(t, first.saveHistory())
+
+	second := startedMonitor(t, cache, option.MonitoringOptions{}, "c")
+	setHistory(second, "c", 90, false, nil)
+	require.NoError(t, second.saveHistory())
+
+	again := startedMonitor(t, cache, option.MonitoringOptions{}, "never", "new", "a", "b")
+	require.EqualValues(t, 40, again.getUrlTest("b").Delay)
+	require.True(t, again.getUrlTest("b").IsFromCache)
+	require.Equal(t, []string{"b", "never", "a", "new"}, again.collectCycleTargets(), "one that never worked is as an untested one")
+}
+
+// A change of profile while connected is a hot reload: no cache file in between.
+func TestH_ReloadToAnotherProfileAndBackKeepsTheResults(t *testing.T) {
+	cache := &fakeCache{data: map[string]*adapter.SavedBinary{}}
+	m := startedMonitor(t, cache, option.MonitoringOptions{}, "a")
+	setHistory(m, "a", 40, false, nil)
+	carried := true
+	m.reg().outbounds["a"].history.IPv6 = &carried
+
+	first := m.reg()
+	empty := newMonitoringRegistry()
+	m.registry.Store(empty)
+	m.rememberRemoved(first, empty)
+	require.True(t, m.cacheDirty.Load())
+	require.NoError(t, m.saveHistory())
+	require.EqualValues(t, 40, startedMonitor(t, cache, option.MonitoringOptions{}, "a").getUrlTest("a").Delay, "saved while another profile runs")
+
+	require.NoError(t, m.Reload())
+	require.EqualValues(t, 40, m.getUrlTest("a").Delay)
+	require.True(t, m.getUrlTest("a").IsFromCache)
+	require.True(t, m.getUrlTest("a").IPv6FromCache)
+	require.True(t, m.knowsIPv6("a"))
+	require.Empty(t, m.remembered.results, "the running ones are saved from their state")
+}
+
+func TestH_RememberedResultsAreLimitedToTheNewest(t *testing.T) {
+	results := make(map[string]adapter.URLTestHistory)
+	for i := range 10 {
+		results[fmt.Sprint(i)] = adapter.URLTestHistory{Delay: 10, Time: time.Unix(int64(i), 0)}
+	}
+	r := newRememberedResults(2)
+	r.add(results)
+	require.Len(t, r.results, 2)
+	require.Contains(t, r.results, "9")
+	require.Contains(t, r.results, "8")
+	none := newRememberedResults(-1)
+	none.add(results)
+	require.Empty(t, none.results)
+}
+
+// After an outage every member has failed: the ones that worked before are tested first.
+func TestH_CycleTestsTheOnesThatWorkedFirstAmongTheFailed(t *testing.T) {
+	m := startedMonitor(t, nil, option.MonitoringOptions{}, "dead", "slow", "fast")
+	for tag, good := range map[string]uint16{"dead": 0, "slow": 300, "fast": 40} {
+		setHistory(m, tag, TimeoutDelay, false, nil)
+		m.reg().outbounds[tag].history.LastGood = good
+	}
+	require.Equal(t, []string{"fast", "slow", "dead"}, m.collectCycleTargets())
+}

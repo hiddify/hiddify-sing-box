@@ -14114,6 +14114,9 @@
         "measure_jitter": {
           "type": "boolean"
         },
+        "remembered": {
+          "type": "integer"
+        },
         "transfer_check": {
           "$ref": "#/$defs/TransferCheckOptions"
         },
