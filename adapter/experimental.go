@@ -58,6 +58,9 @@ type URLTestHistory struct {
 	// TransferTime: how long the transfer check's upload and download took through the
 	// outbound, in ms, when it passed that check; 0 otherwise. Never stored. //H
 	TransferTime uint32 `json:"-"` //H
+	// TransferAt: when the transfer check told Transfer, the last time also when it told the same
+	// again; zero when Transfer is nil. Never stored. //H
+	TransferAt time.Time `json:"-"` //H
 }
 
 type URLTestHistoryStorage interface {

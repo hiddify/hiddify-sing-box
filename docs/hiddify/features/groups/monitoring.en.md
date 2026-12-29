@@ -302,7 +302,8 @@ saved across runs; an outbound replaced by a hot reload is unchecked.
 
 The time a candidate that passed took for its transfers is kept with its result
 (`URLTestHistory.TransferTime`, in ms, not saved), for a [balancer](balancer.en.md) with
-`transfer_weight`.
+`transfer_weight`. When the check last told the result is in `URLTestHistory.TransferAt`, renewed by
+every check, also one that tells the same.
 
 It costs data: about `upload_bytes + download_bytes` per candidate per cycle, the candidates of
 all groups counted once. The endpoint sees a request from the exit IP address of each candidate.

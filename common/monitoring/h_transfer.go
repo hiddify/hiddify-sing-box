@@ -291,7 +291,8 @@ func (m *OutboundMonitoring) transferOf(tag string, plan *transferPlan) (transfe
 }
 
 // setTransfer records the transfer check's result of tag, with how long its transfers took in
-// ms when it passed (0 otherwise), and tells its groups when either changed.
+// ms when it passed (0 otherwise), and when it did, and tells its groups. A result that is the
+// same as the one before is recorded too, with its new time: the app shows when it last ran.
 // through is the instance the check went through, nil for whichever is there: when a reload
 // replaced it meanwhile the result is dropped, as the new instance is unchecked.
 func (m *OutboundMonitoring) setTransfer(tag string, transfer *bool, transferTime uint32, through adapter.Outbound) {
@@ -301,23 +302,29 @@ func (m *OutboundMonitoring) setTransfer(tag string, transfer *bool, transferTim
 	}
 	state.mu.Lock()
 	known := state.history.Transfer
-	if (known == nil) == (transfer == nil) && (known == nil || *known == *transfer) && state.history.TransferTime == transferTime {
+	if known == nil && transfer == nil {
 		state.mu.Unlock()
 		return
 	}
+	var at time.Time
+	if transfer != nil {
+		at = time.Now()
+	}
 	state.history.Transfer = transfer
 	state.history.TransferTime = transferTime
+	state.history.TransferAt = at
 	if state.tentative {
 		// a staged test of it shows a notice: history is that miss, not a result, and is not
 		// stored (see applyInterim); the groups read confirmed meanwhile, which takes the result
 		state.confirmed.Transfer = transfer
 		state.confirmed.TransferTime = transferTime
+		state.confirmed.TransferAt = at
 	} else {
 		m.storeHistory(tag, state.history)
 	}
 	groupTags := state.groupTags
 	state.mu.Unlock()
-	if transfer != nil && !*transfer {
+	if transfer != nil && !*transfer && (known == nil || *known) {
 		m.logger.Info("MONITORING transfer ", tag, ": failed, ranked behind the members that did not fail")
 	}
 	m.emitGroupEvent(groupTags)

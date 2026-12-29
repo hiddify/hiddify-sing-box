@@ -381,6 +381,27 @@ func TestH_MonitoringTransferTime(t *testing.T) {
 	require.Zero(t, m.getUrlTest("fast").TransferTime, "forgotten with the result")
 }
 
+// A check that tells the same again renews its time, and forgetting a result forgets its time.
+func TestH_MonitoringTransferAt(t *testing.T) {
+	url, endpoint, addr := transferServer(t, false)
+	good := &fakeOutbound{tag: "good", dial: dialTo(addr, nil)}
+	choked := &fakeOutbound{tag: "choked", dial: stallingDial(addr)}
+	grp := &fakeGroup{fakeOutbound: fakeOutbound{tag: "grp"}, all: []string{"good", "choked"}}
+	m := startTransferMonitor(t, url, endpoint, []string{"good", "choked"}, good, choked, grp)
+
+	for _, tag := range []string{"good", "choked"} {
+		his := m.getUrlTest(tag)
+		require.False(t, his.TransferAt.IsZero(), tag)
+		time.Sleep(5 * time.Millisecond)
+		m.setTransfer(tag, his.Transfer, his.TransferTime, nil)
+		again := m.getUrlTest(tag)
+		require.Equal(t, *his.Transfer, *again.Transfer, tag)
+		require.True(t, again.TransferAt.After(his.TransferAt), tag)
+	}
+	m.forgetTransfers(nil)
+	require.True(t, m.getUrlTest("good").TransferAt.IsZero(), "forgotten with the result")
+}
+
 // With concurrency 1 the members are checked one at a time, so they do not share the bandwidth
 // and their times compare; by default several run at once.
 func TestH_MonitoringTransferConcurrency(t *testing.T) {

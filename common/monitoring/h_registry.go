@@ -2,6 +2,7 @@ package monitoring
 
 import (
 	"errors"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 )
@@ -51,6 +52,7 @@ func (m *OutboundMonitoring) buildRegistry(previous *monitoringRegistry) (*monit
 				state.history.Transfer = nil                                            // the transfer check went through the old instance
 				state.history.ServerIpInfoFromCache = state.history.ServerIpInfo != nil // its server may be another
 				state.history.TransferTime = 0
+				state.history.TransferAt = time.Time{}
 			}
 			old.mu.Unlock()
 		} else if _, isGroup := outbound.(adapter.OutboundGroup); !isGroup {

@@ -301,7 +301,8 @@ ipinfo.io، ipapi.co، api.ip.sb، api.country.is، freeipapi.com، reallyfreege
 
 زمانی که انتقال‌های نامزدِ قبول‌شده طول کشیده، با نتیجه‌اش نگه داشته می‌شود
 (`URLTestHistory.TransferTime`، به میلی‌ثانیه، ذخیره نمی‌شود)، برای [balancer](balancer.fa.md) با
-`transfer_weight`.
+`transfer_weight`. زمان آخرین اعلام نتیجه در `URLTestHistory.TransferAt` است و هر آزمون آن را تازه
+می‌کند، حتی وقتی نتیجه همان قبلی باشد.
 
 این آزمون داده مصرف می‌کند: حدود `upload_bytes + download_bytes` برای هر نامزد در هر دوره، با
 شمردن یک‌بارهٔ نامزدهای همهٔ گروه‌ها. endpoint درخواستی از نشانی IP خروجی هر نامزد می‌بیند.

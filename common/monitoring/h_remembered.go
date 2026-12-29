@@ -3,6 +3,7 @@ package monitoring
 import (
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 )
@@ -34,7 +35,7 @@ func (r *rememberedResults) add(results map[string]adapter.URLTestHistory) {
 	defer r.access.Unlock()
 	for tag, result := range results {
 		if result.LastGood > 0 || pingAlive(int32(result.Delay)) {
-			result.Transfer, result.TransferTime = nil, 0 // of the run that checked it
+			result.Transfer, result.TransferTime, result.TransferAt = nil, 0, time.Time{} // of the run that checked it
 			r.results[tag] = result
 		}
 	}

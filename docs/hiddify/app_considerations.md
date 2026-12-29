@@ -340,7 +340,8 @@ do about it. Items marked **Required** break or misbehave until they are handled
   members of each group carry them after each cycle (the sizes have no default: 0 skips that
   direction, both 0 is off); a balancer then ranks a member that failed behind the others, once
   one member passed. It costs data on every cycle, so an app should offer it as the user's
-  choice. The result is in `URLTestHistory.Transfer` (not saved, not in the clash API).
+  choice. The result is in `URLTestHistory.Transfer` and its time in `TransferAt` (not saved, not in the
+  clash API); hiddify-core sends both to the app in `OutboundInfo.transfer_check`.
 - **Ranking by transfer speed.** With the transfer check's `concurrency: 1` and a balancer's
   `transfer_weight`, the member that moves the check's sizes fastest is chosen; the time is in
   `URLTestHistory.TransferTime` (ms, not saved). The sizes must be large enough to measure (about
