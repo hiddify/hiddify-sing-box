@@ -28,6 +28,8 @@ do about it. Items marked **Required** break or misbehave until they are handled
   for a lazy endpoint and for OpenVPN; `adapter.SubscribeAuthChallenge` tells when it changes; `adapter.HoldAuthEndpoint` gives the
   endpoint to answer with `CompleteAuthChallenge`. hiddify-core sends it to the app as `OutboundInfo.auth_challenge`, answered by the
   `AnswerAuthChallenge` RPC; a VPN that the proxy in use goes through is in `OutboundGroupList.detours` of the main list. While the error is a refused user name and password, ask for those instead.
+- A challenge with a `Browser` (single sign-on) is a page to show the user: `AuthChallenge.browser`, answered with `AuthBrowserResult`. The page
+  must not go into the VPN that waits for it: load it through the HTTP proxy of the `SignInProxy` RPC, open while the call is.
 
 ## Clock
 

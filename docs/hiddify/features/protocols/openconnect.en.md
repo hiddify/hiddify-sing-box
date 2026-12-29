@@ -29,6 +29,9 @@ filter that blocks by IP, or that knows the TLS client or the requests of these 
   again as a code, not as a wrong password, and a `lazy` endpoint is not closed while it waits.
 - A code from an authenticator app needs no question with `token` (`totp`, `hotp`, `stoken`).
 - A confirmation on the phone (push) with no form needs nothing: the client waits for the server's answer.
+- Sign-in on a web page (SAML, single sign-on) of AnyConnect, GlobalProtect, Fortinet and F5: the pending challenge has a
+  `Browser` instead of a form, with the page and what of it answers the gateway: cookies, response headers or the
+  address of a callback. The app shows the page and gives them to `CompleteAuthChallenge`.
 
 ## Configuration
 
@@ -79,7 +82,9 @@ way, with `peer fingerprint mismatch` and the new fingerprint.
 
 ## Limits
 
-- The app does not answer a sign-in in a browser yet; it only shows the error.
+- A sign-in on a web page works only where a browser can show it: see "How it works". A gateway that wants the
+  user's own browser (AnyConnect `sso-v2-browser-mode` external) is not supported, nor a page whose certificate the
+  system does not trust.
 - There is no server side. L2TP is not supported.
 
 ## See also

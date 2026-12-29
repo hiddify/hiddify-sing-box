@@ -334,3 +334,45 @@ func TestH_OpenConnectAsksForCode(t *testing.T) {
 		require.Equal(t, test.code, asksForCode(challenge, "alice", "pw"), name)
 	}
 }
+
+// A gateway with single sign-on: the page's cookie goes to the login that waits for it, and the gateway gets it.
+func TestH_OpenConnectSignInOnAWebPage(t *testing.T) {
+	const token = "ab+/=="
+	accepted := make(chan string, 1)
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if submitted := regexp.MustCompile(`<sso-token>([^<]*)</`).FindStringSubmatch(string(body)); submitted != nil {
+			select {
+			case accepted <- submitted[1]:
+			default:
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><config-auth client="vpn" type="auth-request"><auth id="main">
+<sso-v2-login>https://%[1]s/saml</sso-v2-login><sso-v2-login-final>https://%[1]s/done</sso-v2-login-final>
+<sso-v2-token-cookie-name>token</sso-v2-token-cookie-name><sso-v2-error-cookie-name>error</sso-v2-error-cookie-name>
+<form method="post" action="/auth"><input type="sso" name="sso-token"/></form></auth></config-auth>`, r.Host)
+	}))
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	e := hStart(t, server, openconnect.ClientOptions{TLSConfig: hPinned(t, hPin(server))})
+
+	require.Contains(t, hStatusError(t, e), "sign in with a browser")
+	pending := adapter.PendingAuthChallenge(e)
+	require.Equal(t, server.URL+"/saml", pending.Browser.URL)
+	require.Equal(t, []string{"token"}, pending.Browser.Cookies.Names)
+	answer := func(finalURL string) error {
+		return e.CompleteAuthChallenge(pending.ID, adapter.VPNAuthResponse{Browser: &adapter.VPNBrowserResult{
+			FinalURL: finalURL, Cookies: []adapter.VPNBrowserCookie{{Name: "token", Value: token}},
+		}})
+	}
+	require.Error(t, answer(server.URL+"/elsewhere"))
+	require.NoError(t, answer(pending.Browser.Cookies.FinalURL))
+	select {
+	case got := <-accepted:
+		require.Equal(t, token, got)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the token did not reach the server")
+	}
+}
