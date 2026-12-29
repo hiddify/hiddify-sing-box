@@ -44,16 +44,23 @@ const (
 	probeRound    = 12 // probes at once
 	probePause    = 40 * time.Millisecond
 	probeMost     = 240                    // without any answer; then it rests
-	probeRest     = 5 * time.Second        // the filter may have had enough, or the site has too many machines
 	flowsMost     = 6000                   // that one local port tries: then it has seen half of the addresses
 	socketRest    = 10 * time.Second       // what is on the way to a local port that was left
 	silentLimit   = 2 * time.Second        // nothing came: a handshake goes to a new address
 	deadPackets   = 4                      // that a flow sent and got nothing for: it was cut early, as some are
 	deadAfter     = 300 * time.Millisecond // nothing at all came: all flows were cut, or the last packet was lost with one
 	initiationLen = 148
+	keepaliveLen  = 32 // a data packet with nothing in it, which nobody answers
 
 	receiveBacklog = 256
 	packetMost     = 2048
+)
+
+// Variables for the tests.
+var (
+	probeRest = 5 * time.Second // the filter may have had enough, or the site has too many machines
+	// restAfter is how long nothing must have come for the tunnel to rest: then a keepalive keeps one flow open.
+	restAfter = 20 * time.Second
 )
 
 // Roamer steers the connections of one tunnel. It is put into the context the tunnel is made with.
@@ -116,7 +123,7 @@ func (d *roamDialer) ListenPacket(ctx context.Context, destination M.Socksaddr) 
 		c.cancel()
 		return nil, err
 	}
-	c.last = &flow{socket: c.socket, server: c.server, heard: true}
+	c.last = &flow{socket: c.socket, server: c.server, heard: true, heardAt: time.Now()}
 	c.flows[c.server] = c.last
 	c.lastHeard = time.Now()
 	go c.search()
@@ -141,7 +148,10 @@ type conn struct {
 	last      *flow // the one to use when the pool is empty
 	awaited   int   // probes that were asked for and did not come by yet
 	lastHeard time.Time
-	unheard   int // packets sent since
+	unheard   int    // packets sent since that want an answer
+	asked     uint64 // all of those
+	gaveUp    uint64 // of asked, when the last probes were in vain
+	looking   bool   // search looks again by itself
 }
 
 type flow struct {
@@ -150,6 +160,7 @@ type flow struct {
 	bytes   int // both ways
 	unheard int // packets sent since the last one came
 	heard   bool
+	heardAt time.Time
 }
 
 type packet struct {
@@ -205,7 +216,7 @@ func (c *conn) receive(socket net.PacketConn, flows map[netip.AddrPort]*flow) {
 		c.lastHeard, c.unheard = time.Now(), 0
 		if f := flows[server]; f != nil {
 			f.bytes += n
-			f.unheard = 0
+			f.unheard, f.heardAt = 0, c.lastHeard
 			if !f.heard {
 				f.heard = true
 				c.roamer.hits.Add(1)
@@ -246,9 +257,12 @@ func (c *conn) WriteTo(p []byte, _ net.Addr) (int, error) {
 	if c.ctx.Err() != nil {
 		return 0, net.ErrClosed
 	}
+	keepalive := len(p) == keepaliveLen
 	c.access.Lock()
 	var f *flow
 	switch {
+	case keepalive:
+		f = c.restingFlow()
 	case c.awaited > 0 && len(p) == probeWire:
 		c.awaited--
 		c.roamer.probes.Add(1)
@@ -256,23 +270,26 @@ func (c *conn) WriteTo(p []byte, _ net.Addr) (int, error) {
 	case len(p) == initiationLen && p[0] == 1 && c.unheard > 2 && time.Since(c.lastHeard) > silentLimit:
 		// the session is dead, or was cut off: it is made again, on a flow that is not
 		if f = c.newFlow(); f != nil {
-			f.heard = true
+			f.heard, f.heardAt = true, time.Now()
 			c.last, c.pool = f, nil
 		}
 	}
 	if f == nil {
 		f = c.nextFlow()
 	}
-	if c.wanting() {
-		select {
-		case c.wake <- struct{}{}:
-		default:
-		}
-	}
 	f.bytes += len(p)
-	f.unheard++
-	if len(p) != probeWire { // a probe is not answered more often than not
-		c.unheard++
+	if !keepalive {
+		f.unheard++
+		if len(p) != probeWire { // a probe is not answered more often than not
+			c.unheard++
+			c.asked++
+		}
+		if c.wanting() || c.unheard > 0 && !c.looking {
+			select {
+			case c.wake <- struct{}{}:
+			default:
+			}
+		}
 	}
 	c.access.Unlock()
 	return f.socket.WriteTo(p, net.UDPAddrFromAddrPort(f.server))
@@ -293,24 +310,46 @@ func (c *conn) nextFlow() *flow {
 	return c.last
 }
 
+// restingFlow is the flow for a keepalive of a tunnel at rest: the one heard last, which it keeps open. The others
+// are left, as a mobile network forgets them soon. It is nil while the tunnel is in use. Called with access held.
+//
+// A keepalive counted as a packet that got no answer, so each had all flows left and twelve others looked for: some
+// 180 packets every 25 seconds on a phone nobody used, and 34 a second for good where none was found
+// (hiddify-app#3147).
+func (c *conn) restingFlow() *flow {
+	if time.Since(c.lastHeard) < restAfter {
+		return nil
+	}
+	for _, f := range c.pool {
+		if f.heardAt.After(c.last.heardAt) {
+			c.last = f
+		}
+	}
+	c.pool = nil
+	return c.last
+}
+
 // wanting reports whether more flows are needed: from half of what the first one carries on.
 func (c *conn) wanting() bool {
 	return len(c.pool) < poolSize && (len(c.pool) > 0 || c.last.bytes >= flowBytes/2)
 }
 
-// search looks for flows as long as fewer than spares wait.
+// search looks for flows as long as fewer than spares wait. It looks again by itself only while an answer is
+// awaited, as the tunnel may have nothing to send meanwhile: it waits for what the flow would bring. A tunnel at rest
+// is not woken for it, nor are probes sent for one that asked for nothing since the last ones were in vain.
 func (c *conn) search() {
-	ticker := time.NewTicker(deadAfter / 2)
-	defer ticker.Stop()
+	again := time.NewTimer(deadAfter / 2)
+	defer again.Stop()
 	for {
 		select {
 		case <-c.ctx.Done():
 			return
 		case <-c.wake:
-		case <-ticker.C: // the tunnel may have nothing to send: it waits for what the flow would bring
+		case <-again.C:
 		}
 		probe := c.roamer.probe.Load()
-		if probe == nil {
+		if probe == nil { // it is set right after the start
+			again.Reset(deadAfter / 2)
 			continue
 		}
 		c.access.Lock()
@@ -319,17 +358,26 @@ func (c *conn) search() {
 			c.pool = nil
 		}
 		active := time.Since(c.lastHeard) < time.Second
-		needed := silent || c.wanting() && active
+		inVain := c.roamer.without.Load() && c.asked == c.gaveUp
+		needed := !inVain && (silent || c.wanting() && active)
+		looking := !inVain && (needed || c.unheard > 0)
+		c.looking = looking
 		if needed { // those of the rounds before may still wait in the tunnel's queue
 			c.awaited = min(c.awaited+probeRound, 8*probeRound)
 		}
 		c.access.Unlock()
 		if !needed {
+			if looking {
+				again.Reset(deadAfter / 2)
+			}
 			continue
 		}
 		pause := probePause
 		if c.roamer.tried.Add(probeRound) > probeMost {
 			c.roamer.tried.Store(0)
+			c.access.Lock()
+			c.gaveUp = c.asked
+			c.access.Unlock()
 			c.roamer.without.Store(true)
 			pause = probeRest
 		}
@@ -343,6 +391,7 @@ func (c *conn) search() {
 			return
 		case <-time.After(pause):
 		}
+		again.Reset(deadAfter / 2)
 	}
 }
 

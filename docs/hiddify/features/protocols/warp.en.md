@@ -39,8 +39,8 @@ checks the whole flow can still find it.
 
 On a line that cuts every connection to WARP off after some 100 KB, a WireGuard or AmneziaWG session moves between many of WARP's
 addresses while it is in use, when the `scanner` is on. That is kept for the network for a day, and dropped when a tunnel passes on one address. It finds them with small questions through the tunnel, a few hundred a second
-during a fast transfer, each of them an entry in the router for some seconds. MASQUE over HTTP/3 needs none of this, so `auto`
-prefers it.
+during a fast transfer, each of them an entry in the router for some seconds. While nothing goes through the tunnel its keepalives keep one
+address open, and no others are looked for. MASQUE over HTTP/3 needs none of this, so `auto` prefers it.
 
 ## How it works
 

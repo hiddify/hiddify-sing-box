@@ -129,6 +129,7 @@ type adaptiveTimer struct {
 	stalled         stalledConnections //H: nil unless they may be closed
 	goLimit         goLimit            //H
 	warnings        systemWarnings     //H
+	hRest                              //H
 
 	access          sync.Mutex
 	timer           *time.Timer
@@ -196,6 +197,7 @@ func (t *adaptiveTimer) poll() {
 	var triggered bool
 	var rateTriggered bool
 	sample := readMemorySample(t.policyMode)
+	goMemory, needed := t.hSeen(sample) //H
 
 	t.access.Lock()
 	if t.timer == nil {
@@ -208,7 +210,7 @@ func (t *adaptiveTimer) poll() {
 		t.pendingPressureBaseline = false
 	}
 	previousState := t.state
-	t.state = t.nextState(sample)
+	t.state = t.hState(t.nextState(sample), sample, needed) //H
 	if t.hasReset {
 		t.bestSinceReset.usage = min(t.bestSinceReset.usage, sample.usage)
 		t.bestSinceReset.available = max(t.bestSinceReset.available, sample.available)
@@ -219,7 +221,7 @@ func (t *adaptiveTimer) poll() {
 			t.pressureBaselineTime = time.Time{}
 		}
 	}
-	interval := t.intervalForState()
+	interval := t.hRested(t.intervalForState(), sample.usage, needed) //H
 	t.timer.Reset(interval)
 	triggered = t.state == pressureStateTriggered && t.resetDue(sample)
 	if !triggered && !t.pressureBaselineTime.IsZero() && t.memoryLimit > 0 &&
@@ -244,8 +246,8 @@ func (t *adaptiveTimer) poll() {
 	}
 	state := t.state
 	t.access.Unlock()
-	t.hSetPressure(state)    //H
-	t.hUpdateGoLimit(sample) //H
+	t.hTellPressure(state, needed)     //H
+	t.hUpdateGoLimit(sample, goMemory) //H
 	var connections int
 	if t.connections != nil {
 		connections = t.connections.Count()

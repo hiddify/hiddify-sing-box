@@ -288,7 +288,9 @@ do about it. Items marked **Required** break or misbehave until they are handled
   killer's limit (40 MB of 50). `oom_reports/` go in the diagnostics zip. In low-memory builds
   (iOS) a busy relayed connection no longer switches to batches of 64 KB buffers, and an idle one
   holds none. The OOM killer looks at the memory every 10 s while there is enough, and at once when dynbuf, which
-  reads it while data moves, or a warning of iOS finds it nearly full.
+  reads it while data moves, or a warning of iOS finds it nearly full. From 40 MB on it looks ten times a second while the
+  memory grows and twice a second while it does not. The Go runtime always has 2 MB of room for garbage there, so the
+  process may hold up to 47.5 MB.
 - **HTTP/2 receive windows on iOS and on devices with up to 512 MB of memory (routers, containers).** They
   follow what is read and the OOM killer's memory pressure (`hiddify/h2window`), also gRPC's. Nothing to set.
 - **Paused downloads are closed when they hold up the others.** On iOS and on devices with up to 512 MB, the windows of

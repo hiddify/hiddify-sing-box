@@ -55,7 +55,7 @@ func TestH_NearlyFullMemoryWakesTheTimer(t *testing.T) {
 		moves func(*adaptiveTimer) // what goes on meanwhile
 	}{
 		{"data moves", func(*adaptiveTimer) { dynbuf.Shared.Check() }},
-		{"iOS warns", (*adaptiveTimer).hWake},
+		{"iOS warns", func(timer *adaptiveTimer) { timer.hWarned(MemoryUsage()) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			timer, network := hSleepingTimer(t)

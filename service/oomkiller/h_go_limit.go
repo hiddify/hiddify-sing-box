@@ -11,6 +11,8 @@ const (
 	goLimitStep     = 256 * 1024
 	goLimitInterval = time.Second
 	goLimitRoom     = 4 * 1024 * 1024
+	// goLimitLeastRoom is what the runtime gets for garbage in any case. It keeps 1 MB of it back itself.
+	goLimitLeastRoom = 2 * 1024 * 1024
 )
 
 // goLimit keeps the limit of the Go runtime in step with what the process holds besides it: the
@@ -85,21 +87,33 @@ func (l *goLimit) stop() {
 // up to the trigger when it needs that to have some room for garbage: close to its limit it collects
 // all the time, 70 times a second with a profile of 1,500 proxies. It is never under half of the
 // memory limit: then closing connections, which the timer does, is the better way out.
+//
+// Some room it gets in any case, goLimitLeastRoom, also above the trigger. Without any it collected up to 240
+// times a second, at most of a processor's time, and never came to an end: that alone kept the memory just
+// under the trigger, so no connection was closed (hiddify-app#3147). Half of the safety margin stays
+// free for the rest of the process.
 func goLimitFor(memoryLimit uint64, thresholds pressureThresholds, usage uint64, runtime hMemory, initial uint64) int64 {
 	outside := usage - min(usage, runtime.goHeld)
+	needed := runtime.goHeld - runtime.garbage
 	target := (thresholds.armed + thresholds.trigger) / 2
-	limit := max(target-min(target, outside), runtime.goHeld-runtime.garbage+goLimitRoom)
+	limit := max(target-min(target, outside), needed+goLimitRoom)
 	limit = min(limit, thresholds.trigger-min(thresholds.trigger, outside))
-	return int64(min(initial, max(memoryLimit/2, limit)))
+	limit = min(initial, max(memoryLimit/2, limit))
+	most := hGarbageMost(memoryLimit, thresholds)
+	return int64(max(limit, min(needed+goLimitLeastRoom, most-min(most, outside))))
+}
+
+// hGarbageMost is how much the process may hold with the garbage that the runtime collects by itself.
+func hGarbageMost(memoryLimit uint64, thresholds pressureThresholds) uint64 {
+	return thresholds.trigger + (memoryLimit-thresholds.trigger)/2
 }
 
 // hUpdateGoLimit runs at each look at the memory. After a change the next look is soon: the rest of
 // the process grows most while a profile starts.
-func (t *adaptiveTimer) hUpdateGoLimit(sample memorySample) {
+func (t *adaptiveTimer) hUpdateGoLimit(sample memorySample, runtime hMemory) {
 	if t.limitThresholds.trigger == 0 {
 		return
 	}
-	runtime := hReadMemory()
 	t.access.Lock()
 	defer t.access.Unlock()
 	if t.timer == nil {

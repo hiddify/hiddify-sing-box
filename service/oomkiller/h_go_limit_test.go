@@ -23,6 +23,8 @@ func TestH_GoLimitLeavesRoomForTheRest(t *testing.T) {
 	require.EqualValues(t, 30*mb, goLimitFor(50*mb, thresholds, 43*mb, hMemory{goHeld: 29 * mb, garbage: 3 * mb}, thresholds.armed),
 		"a runtime that needs more gets room for garbage")
 	require.EqualValues(t, 31*mb, goLimitFor(50*mb, thresholds, 43*mb, hMemory{goHeld: 29 * mb}, thresholds.armed), "up to the trigger")
+	require.EqualValues(t, 32.5*mb, goLimitFor(50*mb, thresholds, 44.5*mb, hMemory{goHeld: 30.5 * mb}, thresholds.armed), "above it only for the least room")
+	require.EqualValues(t, 33.5*mb, goLimitFor(50*mb, thresholds, 47*mb, hMemory{goHeld: 33 * mb}, thresholds.armed), "and never all of what is left")
 	require.EqualValues(t, 40*mb, limit(20*mb, 20*mb), "never more than was set")
 	require.EqualValues(t, 40*mb, limit(20*mb, 25*mb), "read at two moments")
 	require.EqualValues(t, 25*mb, limit(80*mb, 20*mb), "and never too little to work with")

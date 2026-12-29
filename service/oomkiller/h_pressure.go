@@ -22,8 +22,9 @@ func (t *adaptiveTimer) hShareLimit() {
 	}
 	dynbuf.Shared.SetLimit(min(limit, hReadMemory().goLimit), func() (free, spare uint64) {
 		now, usage := hReadMemory(), MemoryUsage()
-		t.hNotice(usage)
-		free = limit - min(limit, now.needed(usage, limit))
+		needed := now.needed(usage, limit)
+		t.hNotice(usage, needed)
+		free = limit - min(limit, needed)
 		if now.goLimit >= limit {
 			return free, free
 		}
@@ -92,23 +93,58 @@ func (t *adaptiveTimer) hCollect(before memorySample, byRate bool) bool {
 	return true
 }
 
-// hSetPressure tells the rest of the process how short of memory it is. A poll may end after the
+// hSeen is what a look at the memory finds in the runtime: what it tells, and what the process needs of
+// sample. Without a memory limit nothing asks for it, and it is not read.
+func (t *adaptiveTimer) hSeen(sample memorySample) (runtime hMemory, needed uint64) {
+	if t.limitThresholds.trigger == 0 {
+		return hMemory{}, sample.usage
+	}
+	runtime = hReadMemory()
+	return runtime, runtime.needed(sample.usage, t.memoryLimit)
+}
+
+// hState is state, but not triggered for garbage that the runtime collects by itself, see goLimitFor. Another
+// collection would only come on top, and closing connections would not help.
+func (t *adaptiveTimer) hState(state pressureState, sample memorySample, needed uint64) pressureState {
+	if state == pressureStateTriggered && t.limitThresholds.trigger > needed && sample.usage < hGarbageMost(t.memoryLimit, t.limitThresholds) {
+		return pressureStateArmed
+	}
+	return state
+}
+
+// hTellPressure tells the rest of the process how short of memory it is, which is by what it needs: buffers
+// that shrink do not make garbage less. The TUN's own stack gives its buffers back to the system after
+// every packet under pressure.
+func (t *adaptiveTimer) hTellPressure(state pressureState, needed uint64) {
+	if t.limitThresholds.armed > 0 {
+		state = min(state, nextPressureState(needed >= t.limitThresholds.trigger, needed >= t.limitThresholds.armed))
+	}
+	t.hStorePressure(state, state)
+}
+
+// hSetPressure is for a cleanup that has begun: the TUN lets go of what it can, whatever is needed.
+func (t *adaptiveTimer) hSetPressure(state pressureState) {
+	windows := state
+	if t.limitThresholds.armed > 0 && hMemoryNeeded(t.memoryLimit) < t.limitThresholds.armed {
+		windows = pressureStateNormal // only garbage: the windows have no part in that
+	}
+	t.hStorePressure(state, windows)
+}
+
+// hStorePressure sets the pressure for the TUN and for the windows of the connections. A poll may end after the
 // timer was stopped: then it says nothing, or the pressure would stay until the next start.
 //
 // Armed is still 5 MB away from the reset. With the smallest windows already there, a download ran
 // at a few Mbit/s for as long as the memory stayed high; no growth, and back to the first size, is
 // enough.
-func (t *adaptiveTimer) hSetPressure(state pressureState) {
+func (t *adaptiveTimer) hStorePressure(state, windows pressureState) {
 	t.access.Lock()
 	defer t.access.Unlock()
 	if t.timer == nil {
 		return
 	}
 	t.pressure.Store(uint32(state.memoryPressure()))
-	if t.limitThresholds.armed > 0 && hMemoryNeeded(t.memoryLimit) < t.limitThresholds.armed {
-		state = pressureStateNormal // only garbage: the windows have no part in that
-	}
-	switch state {
+	switch windows {
 	case pressureStateArmed:
 		h2window.SetMemoryPressure(h2window.PressureWarning)
 	case pressureStateTriggered:
