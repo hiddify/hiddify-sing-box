@@ -132,6 +132,10 @@ hiddify-core shows a `round-robin` group in the app as its fastest member, and k
 until another one is faster by more than the larger of 50 ms and a tenth of its delay, or it
 stops answering; during a regular cycle, until it stops answering.
 
+`Balancer.InUse` names the members that carry the group's connections now: the one member of `lowest-delay` or of a `pool`
+of one slot, or the working slots of a larger `pool`. It is empty for the other strategies, which choose among all the
+members for each connection. hiddify-core sends it to the app, which marks these servers in its list.
+
 ### Strategies
 
 - **`round-robin`** (default): members are sorted by delay, and connections take turns among
