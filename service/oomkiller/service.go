@@ -72,7 +72,7 @@ func (s *Service) startTimer() error {
 	if s.recorder != nil {
 		carriedState = s.recorder.instanceStarted(s.timerConfig, s.adaptiveTimer.limitThresholds)
 	}
-	hShareLimit(s.timerConfig) //H
+	s.adaptiveTimer.hShareLimit() //H
 	s.adaptiveTimer.start(carriedState)
 	return nil
 }

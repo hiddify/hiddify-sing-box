@@ -7,6 +7,7 @@ import (
 
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/sing-box/hiddify/h2window"
+	"github.com/sagernet/sing-box/hiddify/quicsend"
 )
 
 func init() {
@@ -17,7 +18,18 @@ func init() {
 		}
 		return quicWindows{streams}, first
 	}
+	quic.HNewSendMemory = func() quic.HSendMemory {
+		if !h2window.Enabled {
+			return nil
+		}
+		return quicSends{quicsend.New()}
+	}
 }
+
+// quicSends has what a QUIC connection sends share the memory with all other protocols.
+type quicSends struct{ *quicsend.Window }
+
+func (s quicSends) Round(r quic.HSendRound) { s.Window.Round(r.Most, r.Limited, r.Carried, r.Took) }
 
 // quicWindows has the streams of a QUIC connection share the memory with all other protocols.
 type quicWindows struct{ streams *h2window.Streams }

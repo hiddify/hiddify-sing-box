@@ -15,14 +15,15 @@ import (
 // The Go runtime's own limit counts too, when it is lower. Near it the runtime collects garbage all
 // the time, which empties its pools of buffers, and they are garbage again: on a limit of 36 MB that
 // took most of the CPU time.
-func hShareLimit(config timerConfig) {
-	limit := config.memoryLimit
+func (t *adaptiveTimer) hShareLimit() {
+	limit := t.memoryLimit
 	if limit == 0 {
 		return
 	}
 	dynbuf.Shared.SetLimit(min(limit, hReadMemory().goLimit), func() (free, spare uint64) {
-		now := hReadMemory()
-		free = limit - min(limit, now.needed(limit))
+		now, usage := hReadMemory(), MemoryUsage()
+		t.hNotice(usage)
+		free = limit - min(limit, now.needed(usage, limit))
 		if now.goLimit >= limit {
 			return free, free
 		}
@@ -51,18 +52,17 @@ func hReadMemory() hMemory {
 	return hMemory{value(0), held, min(held, value(3)-min(value(3), value(4))+value(5))}
 }
 
-// needed is MemoryUsage without the garbage. The runtime lets it pile up to its own limit, a few MB
+// needed is usage without the garbage. The runtime lets it pile up to its own limit, a few MB
 // below, so with that counted the memory always looked almost full, and the buffers shrank for
 // nothing. Where the runtime has no limit below this one, garbage does take the memory, and counts.
-func (m hMemory) needed(limit uint64) uint64 {
-	usage := MemoryUsage()
+func (m hMemory) needed(usage, limit uint64) uint64 {
 	if m.goLimit > limit {
 		return usage
 	}
 	return usage - min(usage, m.garbage)
 }
 
-func hMemoryNeeded(limit uint64) uint64 { return hReadMemory().needed(limit) }
+func hMemoryNeeded(limit uint64) uint64 { return hReadMemory().needed(MemoryUsage(), limit) }
 
 // hCollect is tried first when connections are about to be closed for memory: it frees the garbage,
 // and says whether that was enough. The runtime does so only at its own limit, which leaves out what

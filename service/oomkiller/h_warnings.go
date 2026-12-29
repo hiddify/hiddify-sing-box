@@ -24,8 +24,7 @@ type systemWarnings struct {
 }
 
 // due says whether to clean up now: at the first warning, when the memory grew since the last
-// cleanup, or when that was long ago. Memory near the limit does not wait for a warning, the timer
-// looks at that itself.
+// cleanup, or when that was long ago. At the others the timer looks at the memory, see hWake.
 func (w *systemWarnings) due(now time.Time, usage uint64) bool {
 	w.access.Lock()
 	defer w.access.Unlock()

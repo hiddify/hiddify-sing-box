@@ -21,6 +21,7 @@ import (
 	"github.com/hiddify/dynbuf"
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/sing-box/hiddify/h2window"
+	"github.com/sagernet/sing-quic/hysteria/congestion"
 	"github.com/sagernet/sing/common/memory"
 
 	"github.com/stretchr/testify/require"
@@ -134,8 +135,8 @@ func quicSmallMemory(t *testing.T, free int64) {
 	}, 20*time.Second, 50*time.Millisecond)
 }
 
-// quicSender answers every stream with as many bytes as the client asks for, and ends it.
-func quicSender(t *testing.T, ctx context.Context) (*quic.Listener, *quic.Config) {
+// quicListen has a server with the windows of Hysteria, and the client's config for it.
+func quicListen(t *testing.T) (*quic.Listener, *quic.Config) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	template := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"a.test"}, NotAfter: time.Now().Add(time.Hour)}
@@ -150,6 +151,14 @@ func quicSender(t *testing.T, ctx context.Context) (*quic.Listener, *quic.Config
 	}, config)
 	require.NoError(t, err)
 	t.Cleanup(func() { listener.Close() })
+	config = config.Clone()
+	config.ChromeParrot = true
+	return listener, config
+}
+
+// quicSender answers every stream with as many bytes as the client asks for, and ends it.
+func quicSender(t *testing.T, ctx context.Context) (*quic.Listener, *quic.Config) {
+	listener, config := quicListen(t)
 	go func() {
 		for {
 			conn, err := listener.Accept(ctx)
@@ -174,8 +183,6 @@ func quicSender(t *testing.T, ctx context.Context) (*quic.Listener, *quic.Config
 			}()
 		}
 	}()
-	config = config.Clone()
-	config.ChromeParrot = true
 	return listener, config
 }
 
@@ -286,6 +293,117 @@ func quicOutage(t *testing.T, server *net.UDPAddr) string {
 			case !out():
 				line <- packet{bytes.Clone(buffer[:n]), time.Now().Add(50 * time.Millisecond)}
 			}
+		}
+	}()
+	return front.LocalAddr().String()
+}
+
+// Hysteria sends at a fixed speed, however little the line takes. What is on its way is kept until it is
+// acknowledged: on a phone's LTE that was all of its memory within two seconds.
+func TestH_QUICUploadsShareTheMemory(t *testing.T) {
+	quicSmallMemory(t, 16<<20)
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	const size = 16 << 20
+	listener, config := quicListen(t)
+	var arrived atomic.Int64
+	done := make(chan struct{})
+	go func() {
+		conn, err := listener.Accept(ctx)
+		if err != nil {
+			return
+		}
+		stream, err := conn.AcceptStream(ctx)
+		if err != nil {
+			return
+		}
+		for buffer := make([]byte, 32<<10); arrived.Load() < size; {
+			n, err := stream.Read(buffer)
+			arrived.Add(int64(n))
+			if err != nil {
+				return
+			}
+		}
+		close(done)
+	}()
+	conn, err := quic.DialAddr(ctx, quicSlowUplink(t, listener.Addr().(*net.UDPAddr), 40e6/8), &tls.Config{InsecureSkipVerify: true, ServerName: "a.test", NextProtos: []string{"t"}}, config)
+	require.NoError(t, err)
+	defer conn.CloseWithError(0, "")
+	conn.SetCongestionControl(congestion.NewBrutalSender(150e6/8, conn.InitialPacketSize(), false, nil))
+	stream, err := conn.OpenStreamSync(ctx)
+	require.NoError(t, err)
+	var kept, taken int64
+	for written := 0; written < size; {
+		n, err := stream.Write(make([]byte, 32<<10))
+		require.NoError(t, err)
+		written += n
+		kept = max(kept, int64(written)-arrived.Load())
+		taken = max(taken, dynbuf.Shared.Used())
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("only ", arrived.Load()>>20, " MB arrived")
+	}
+	t.Log("kept at most ", kept>>10, " KB")
+	require.Less(t, kept, int64(4<<20), "it keeps more than this line has use for")
+	require.Greater(t, taken, int64(0), "the others do not see what it keeps")
+	require.NoError(t, conn.CloseWithError(0, ""))
+	require.Eventually(t, func() bool { return dynbuf.Shared.Used() == 0 }, 3*time.Second, 10*time.Millisecond)
+}
+
+// quicSlowUplink takes so many bytes a second to the server, 80 ms late, with up to 1.5 s of them waiting. What
+// comes back is only late.
+func quicSlowUplink(t *testing.T, server *net.UDPAddr, speed float64) string {
+	front, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+	back, err := net.DialUDP("udp", nil, server)
+	require.NoError(t, err)
+	_ = front.SetReadBuffer(8 << 20)
+	t.Cleanup(func() { front.Close(); back.Close() })
+	type packet struct {
+		data []byte
+		at   time.Time
+	}
+	carry := func(line chan packet, write func([]byte)) {
+		for p := range line {
+			time.Sleep(time.Until(p.at))
+			write(p.data)
+		}
+	}
+	const late = 80 * time.Millisecond
+	var client atomic.Pointer[net.UDPAddr]
+	up, down := make(chan packet, 1<<16), make(chan packet, 1<<16)
+	go carry(up, func(p []byte) { _, _ = back.Write(p) })
+	go carry(down, func(p []byte) { _, _ = front.WriteToUDP(p, client.Load()) })
+	go func() {
+		defer close(up)
+		free := time.Now()
+		for buffer := make([]byte, 2048); ; {
+			n, addr, err := front.ReadFromUDP(buffer)
+			if err != nil {
+				return
+			}
+			client.Store(addr)
+			now := time.Now()
+			if free.Before(now) {
+				free = now
+			}
+			if free.Sub(now) > 1500*time.Millisecond {
+				continue
+			}
+			free = free.Add(time.Duration(float64(n) / speed * float64(time.Second)))
+			up <- packet{bytes.Clone(buffer[:n]), free.Add(late)}
+		}
+	}()
+	go func() {
+		defer close(down)
+		for buffer := make([]byte, 2048); ; {
+			n, err := back.Read(buffer)
+			if err != nil {
+				return
+			}
+			down <- packet{bytes.Clone(buffer[:n]), time.Now().Add(late)}
 		}
 	}()
 	return front.LocalAddr().String()

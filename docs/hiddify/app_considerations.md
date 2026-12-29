@@ -287,13 +287,18 @@ do about it. Items marked **Required** break or misbehave until they are handled
   `OomKillerEnabled` and the app's version in `SetupOptions`. `SetMemoryLimit` then keeps the OOM
   killer's limit (40 MB of 50). `oom_reports/` go in the diagnostics zip. In low-memory builds
   (iOS) a busy relayed connection no longer switches to batches of 64 KB buffers, and an idle one
-  holds none.
+  holds none. The OOM killer looks at the memory every 10 s while there is enough, and at once when dynbuf, which
+  reads it while data moves, or a warning of iOS finds it nearly full.
 - **HTTP/2 receive windows on iOS and on devices with up to 512 MB of memory (routers, containers).** They
   follow what is read and the OOM killer's memory pressure (`hiddify/h2window`), also gRPC's. Nothing to set.
 - **Paused downloads are closed when they hold up the others.** On iOS and on devices with up to 512 MB, the windows of
   QUIC protocols, yamux and WireGuard follow what is read too. A stream nobody reads is closed after 1 s when the memory is
   short, or 5 s when it only holds up the others (smux: on every device). The app sees a closed connection, and players
   open a new one. Nothing to set.
+- **Uploads over QUIC follow the memory.** On the same devices, what a QUIC client sent and the server did not acknowledge yet has a
+  window in dynbuf (`hiddify/quicsend`): from 512 KB, twice as large as long as that makes the upload faster, up to 8 MB. So a
+  Hysteria2 `up_mbps` far above what the line takes no longer fills the memory. ShadowQUIC, Naive and Psiphon have a QUIC of
+  their own and are not changed. Nothing to set.
 - **Buffers follow the free memory.** Buffers that use [dynbuf](https://github.com/hiddify/dynbuf) start at 256 KB, or at 64 KB when many
   share the memory, double while they hold a connection back, are halved on a slow network, and share half of the
   memory that is free (64 MB at most). When they pass that by a quarter, all are halved; with almost none free

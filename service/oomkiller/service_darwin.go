@@ -96,7 +96,8 @@ func goMemoryPressureCallback(status C.ulong) {
 	sample := readMemorySample(policyModeNetworkExtension)
 	for _, s := range services {
 		if !s.adaptiveTimer.warnings.due(time.Now(), sample.usage) { //H
-			continue //H
+			s.adaptiveTimer.hWake() //H
+			continue                //H
 		} //H
 		s.logger.Warn("memory pressure: critical, usage: ", byteformats.FormatMemoryBytes(sample.usage))
 		if s.recorder != nil {
