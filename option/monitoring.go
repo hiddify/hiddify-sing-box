@@ -19,7 +19,7 @@ type MonitoringOptions struct {
 	RetestGap badoption.Duration `json:"retest_gap,omitempty"` //H
 	// H: how many results of outbounds that worked and are no longer in the config are kept with
 	// the saved ones, the newest: a profile used again starts from what worked in it, not from
-	// nothing. 1000 when 0; below 0, none.
+	// nothing. 1000 when 0; below 0, none. Kept without the names and addresses of the servers.
 	Remembered int `json:"remembered,omitempty"` //H
 	// H: retired, no effect. The monitoring no longer probes an IPv6 address through the
 	// outbounds: it learns their IPv6 from the connections the router carries, see the route

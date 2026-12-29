@@ -147,7 +147,10 @@ so a fresh test wins.
 The results of outbounds that worked and are no longer in the config are kept too, the newest
 `remembered` of them: when the user goes to another profile and back, by a restart or a hot
 reload, the first profile's outbounds have their last results again, and the ones that worked are
-tested first. They are found by their tag.
+tested first. They are found by a hash of their tag.
+
+The profile of such a result may be deleted by now, so these are kept without what tells its servers: a hash instead of the tag, no
+IP address, and of the IP information only the country. While an encrypted profile runs, its own results are saved this way too.
 
 The IP information is loaded too, so the app can show the last run's exit IP and country before
 any test. It stays marked as from the cache (`IpInfoFromCache`) until an IP lookup of this run

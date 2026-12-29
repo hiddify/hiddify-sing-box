@@ -1357,7 +1357,8 @@ func (m *OutboundMonitoring) saveHistory() error {
 		state.mu.Unlock()
 		history.OutboundData[tag] = &h
 	}
-	m.remembered.putInto(history.OutboundData) //H
+	history.OutboundData = savedResults(history.OutboundData) //H: of an encrypted profile, without its servers
+	m.remembered.putInto(history.OutboundData)                //H
 	content, err := json.Marshal(history)
 	if err != nil {
 		m.logger.Error("failed to marshal outbound monitoring history: ", err)
@@ -1384,8 +1385,8 @@ func (m *OutboundMonitoring) loadHistory() *History {
 		return history
 	}
 	others := make(map[string]adapter.URLTestHistory) //H
-	for tag, his := range history.OutboundData {
-		if state, ok := m.reg().outbounds[tag]; ok && his != nil {
+	for tag, state := range m.reg().outbounds {       //H: by the outbound, whose result may be saved by its hiddenKey
+		if his := takeSaved(history.OutboundData, tag); his != nil { //H
 			if _, ok := m.reg().groups[tag]; ok {
 				continue
 			}
@@ -1396,10 +1397,13 @@ func (m *OutboundMonitoring) loadHistory() *History {
 			state.fillRegionFromName(tag) //H: a flag in its name, when the cache has no IP info
 			state.from_cache = true
 			state.mu.Unlock()
-		} else if his != nil { //H
-			others[tag] = *his //H: of another profile
 		}
 	}
+	for tag, his := range history.OutboundData { //H
+		if his != nil { //H
+			others[tag] = *his //H: of another profile
+		} //H
+	} //H
 	m.remembered.add(others) //H
 	return history
 }

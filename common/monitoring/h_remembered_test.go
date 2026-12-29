@@ -7,6 +7,8 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/htest"
+	"github.com/sagernet/sing-box/hiddify/ipinfo"
+	"github.com/sagernet/sing-box/hiddify/redact"
 	"github.com/sagernet/sing-box/option"
 
 	"github.com/stretchr/testify/require"
@@ -74,8 +76,8 @@ func TestH_RememberedResultsAreLimitedToTheNewest(t *testing.T) {
 	r := newRememberedResults(2)
 	r.add(results)
 	require.Len(t, r.results, 2)
-	require.Contains(t, r.results, "9")
-	require.Contains(t, r.results, "8")
+	require.Contains(t, r.results, hiddenKey("9"))
+	require.Contains(t, r.results, hiddenKey("8"))
 	none := newRememberedResults(-1)
 	none.add(results)
 	require.Empty(t, none.results)
@@ -89,4 +91,41 @@ func TestH_CycleTestsTheOnesThatWorkedFirstAmongTheFailed(t *testing.T) {
 		m.reg().outbounds[tag].history.LastGood = good
 	}
 	require.Equal(t, []string{"fast", "slow", "dead"}, m.collectCycleTargets())
+}
+
+// The profile of the remembered results may be deleted, and a running one may be encrypted: the cache file
+// does not tell their servers.
+func TestH_SavedResultsDoNotTellTheServers(t *testing.T) {
+	result := func(m *OutboundMonitoring, tag string) {
+		setHistory(m, tag, 40, false, nil)
+		history := &m.reg().outbounds[tag].history
+		history.IpInfo = &ipinfo.IpInfo{IP: "192.0.2.1", CountryCode: "DE", City: "Berlin"}
+		history.ServerIpInfo = &ipinfo.IpInfo{IP: "192.0.2.2", CountryCode: "NL"}
+	}
+	saved := func(cache *fakeCache) string { return string(cache.data["outbound_monitoring_history"].Content) }
+
+	cache := &fakeCache{data: map[string]*adapter.SavedBinary{}}
+	first := startedMonitor(t, cache, option.MonitoringOptions{}, "private server")
+	result(first, "private server")
+	require.NoError(t, first.saveHistory())
+	require.Contains(t, saved(cache), "192.0.2.1", "of the profile that runs")
+	second := startedMonitor(t, cache, option.MonitoringOptions{}, "c")
+	require.NoError(t, second.saveHistory())
+	for _, secret := range []string{"private server", "192.0.2", "Berlin"} {
+		require.NotContains(t, saved(cache), secret)
+	}
+
+	redact.Set(redact.New(nil))
+	defer redact.Set(nil)
+	encrypted := startedMonitor(t, cache, option.MonitoringOptions{}, "private server")
+	require.EqualValues(t, 40, encrypted.getUrlTest("private server").Delay)
+	require.Equal(t, "DE", encrypted.getUrlTest("private server").IpInfo.CountryCode)
+	result(encrypted, "private server")
+	require.NoError(t, encrypted.saveHistory())
+	for _, secret := range []string{"private server", "192.0.2", "Berlin"} {
+		require.NotContains(t, saved(cache), secret)
+	}
+	again := startedMonitor(t, cache, option.MonitoringOptions{}, "private server")
+	require.EqualValues(t, 40, again.getUrlTest("private server").Delay)
+	require.True(t, again.getUrlTest("private server").IsFromCache)
 }
