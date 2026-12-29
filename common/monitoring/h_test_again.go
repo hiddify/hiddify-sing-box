@@ -10,21 +10,21 @@ const testAgainWait = time.Second
 // an outbound that worked, by its last test or by a connection through it that was answered, and
 // that carries a group's connections, which the group closes when the test fails. One ping of
 // url_test_timeout decided until then, so a few lost packets cut every download and call through a
-// server that was carrying them. One that carries nothing has nothing to lose, and a second test of
-// each would double a cycle of timeouts. A test that was asked for has its own longer time
-// (stagedURLTest), and a failure check of sites known to work comes after failures
-// that were seen already.
+// server that was carrying them. A hop that everything goes through counts as well (nothingInItsPlace).
+// One that carries nothing has nothing to lose, and a second test of each would double a cycle of
+// timeouts. A test that was asked for has its own longer time (stagedURLTest), and a failure check of
+// sites known to work comes after failures that were seen already.
 func (m *OutboundMonitoring) asksAgain(task *testTask, state *outboundState, worked bool) bool {
 	if task.staged || len(task.sites) > 0 && !task.needProof || !worked && !state.answeredConn.Load() {
 		return false
 	}
-	return m.carriesConnections(task.outboundTag)
+	return m.carriesConnections(task.outboundTag) || m.nothingInItsPlace(task.outboundTag, state)
 }
 
 // missedOnce waits testAgainWait before the second test; false when the monitoring closed meanwhile.
 // The outbound keeps its last result, for the app and the groups: it has not failed yet.
 func (m *OutboundMonitoring) missedOnce(task *testTask, missed error) bool {
-	m.logger.Info("MONITORING ", task.outboundTag, ": missed a test (", missed, ") and carries connections: testing it again")
+	m.logger.Info("MONITORING ", task.outboundTag, ": missed a test (", missed, "), and connections go through it: testing it again")
 	select {
 	case <-m.ctx.Done():
 		return false

@@ -996,6 +996,7 @@ func (m *OutboundMonitoring) applyResult(outcome testOutcome) *adapter.URLTestHi
 	}
 	if outcome.err == nil && outcome.history.Delay > 0 && outcome.history.Delay < TimeoutDelay { //H
 		state.history.LastGood = outcome.history.Delay //H
+		state.wayRetests = 0                           //H
 	} //H
 	state.history.Delay = outcome.history.Delay
 	state.history.Time = outcome.history.Time
@@ -1277,6 +1278,8 @@ type testTask struct {
 
 	sites     []string // H: hosts that failed through it, which must answer too, see h_failure_check.go
 	needProof bool     // H: they may be down themselves, see h_failure_proof.go
+
+	workedSince time.Time // H: it is thought to have worked all along since this failed test, see h_way.go
 }
 
 type testOutcome struct {
@@ -1312,6 +1315,8 @@ type outboundState struct {
 	confirmed adapter.URLTestHistory
 	testedAt  time.Time    // H: when its last test ended, see h_retest_gap.go
 	waiting   *waitingTest // H: the test failed connections asked for, until its turn
+	// H: the tests made since it last answered because something was answered through it, see h_way.go
+	wayRetests int //H
 
 	history adapter.URLTestHistory
 }

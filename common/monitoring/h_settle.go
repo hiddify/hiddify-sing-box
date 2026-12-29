@@ -86,8 +86,15 @@ func (m *OutboundMonitoring) settle(task *testTask, state *outboundState, histor
 	if task.priority { // asked for, so wanted now: past the debounce, as a selection is
 		m.flushSelectionEvents(task.outboundTag)
 	}
-	if err == nil && !worked { // it works now; what was measured through it did not
+	switch {
+	case err != nil || worked:
+	case !task.workedSince.IsZero(): // only its test had failed: what answered through it stands
+		m.Reconnected(task.outboundTag, task.workedSince)
+	default: // it works now; what was measured through it did not
 		m.retestDependents(task.outboundTag, make(map[string]bool))
+	}
+	if err == nil {
+		m.wayAnswered(state)
 	}
 	m.handResult(task, outcome)
 }

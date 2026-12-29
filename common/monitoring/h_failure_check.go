@@ -94,8 +94,11 @@ type dialFailures struct {
 // any outbound.
 func (m *OutboundMonitoring) ObserveDial(outboundTag string, destination string, err error) {
 	if err == nil {
-		if state := m.getState(outboundTag); state != nil && !state.answeredConn.Load() {
-			state.answeredConn.Store(true) // see asksAgain
+		if state := m.getState(outboundTag); state != nil {
+			if !state.answeredConn.Load() {
+				state.answeredConn.Store(true) // see asksAgain
+			}
+			m.wayAnswered(state)
 		}
 		m.outageAnswered(outboundTag)
 	}

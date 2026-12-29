@@ -115,6 +115,11 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
   connections through it, it is made a second time, 1 second later, before it counts: the
   balancer closes those connections when the test fails, and one lost ping is no reason to. The
   outbound keeps its result meanwhile. One without open connections is not tested twice.
+  So is an outbound that nothing can take the place of: one in no group, as a hop that a whole profile goes through (`detour`), or the hop that the selected
+  outbound goes through now.
+- When something is answered through a hop whose last test failed, the test of an outbound behind it or a connection,
+  the hop is tested again, `retest_gap` after its last test. While it keeps failing, the wait doubles each time, up to 16 times
+  `retest_gap`: the test URL may be blocked for the hop alone. When it answers, only what failed since is tested again.
 - A test that has not returned after five times `url_test_timeout` plus 4 seconds (an outbound
   whose dial ignores its deadline, as one into a native library may) counts as failed, and its
   worker goes on. Otherwise a few such outbounds would hold every worker, and the cycle, for
