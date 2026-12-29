@@ -46,8 +46,9 @@ that one does no better: `failover_members` in all, its own included. The first 
 carries the connection and counts as its member; the others are given up. TCP and UDP connections alike.
 
 - The next member is the fastest of those whose last test, of this run, answered; one on another server goes before one
-  that shares the server of a member already tried. Without any, one that answered in the previous run, and then one that
-  is invalid (below).
+  that shares the server of a member already tried. Without any, one that answered in the previous run, then one that
+  is invalid (below), and then one that was not tested yet: right after a start none was, and the first member may be
+  down. One whose last test failed is not tried.
 - A member that was only slow keeps its chance to open first.
 - One connection does not move the group's selection. The member that failed is tested (at most every `retest_gap`), and the result decides.
 - With no other member to try, the connection waits for its own, as without the option.

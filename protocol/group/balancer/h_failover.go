@@ -59,10 +59,13 @@ func (s *Balancer) failoverMembers() int {
 	return s.options.FailoverMembers
 }
 
-// failoverMember is the member to try after those tried; nil when none is known to have worked. The
+// failoverMember is the member to try after those tried; nil when none is left that may work. The
 // members whose last test, of this run, answered come first, then those that answered in the
-// previous run and were not tested yet, then those set aside (h_set_aside.go): at worst a connection
-// goes to one that may not carry it, and not nowhere. Among equals, one on another server than those
+// previous run and were not tested yet, then those set aside (h_set_aside.go), then those not tested
+// at all: at worst a connection goes to one that may not carry it, and not nowhere. Right after a start
+// no member has a result, and the group is on its first one: when its server was down, every connection
+// until the first test failed, with working members beside it. A member whose last test failed, and one
+// that rests, are not tried. Among equals, one on another server than those
 // tried goes before one that shares it, as several proxies of a subscription often do, and
 // then the fastest.
 func (s *Balancer) failoverMember(tried []adapter.Outbound, network string) adapter.Outbound {
@@ -89,10 +92,15 @@ func (s *Balancer) failoverMember(tried []adapter.Outbound, network string) adap
 		case answered(his): // cached
 			rank = 2
 		default:
-			if his = results.all[member.Tag()]; !answers(his) {
+			his = results.all[member.Tag()]
+			switch {
+			case answers(his):
+				rank = 4 // set aside
+			case his != nil && his.Delay == 0:
+				rank = 6 // not tested yet; one that rests has no result at all
+			default:
 				continue
 			}
-			rank = 4 // set aside
 		}
 		if servers[adapter.ServerAddress(s.outbound, member.Tag())] {
 			rank++

@@ -195,7 +195,26 @@ func TestH_BalancerFailoverCanceled(t *testing.T) {
 	require.Equal(t, int32(0), b.dialed.Load())
 }
 
-// Only a member whose last test answered is tried, and nothing changes without the option.
+// Right after a start no member was tested: a connection the first one fails goes to the next all the same.
+func TestH_BalancerFailoverUntested(t *testing.T) {
+	a, b, c := newFake("a"), newFake("b"), newFake("c")
+	a.dial = func(context.Context, string, M.Socksaddr) (net.Conn, error) { return nil, errors.New("broken a") }
+	lb, ctx := newFailoverBalancer(t, time.Minute, a, b, c)
+	lb.update(map[string]*adapter.URLTestHistory{"a": {}, "b": {}, "c": {}})
+	conn, err := lb.DialContext(ctx, N.NetworkTCP, testDestination)
+	require.NoError(t, err)
+	conn.Close()
+	require.Equal(t, int32(1), a.dialed.Load())
+	require.Equal(t, int32(1), b.dialed.Load()+c.dialed.Load())
+
+	lb.update(map[string]*adapter.URLTestHistory{"a": his(50), "b": {}, "c": his(500)})
+	require.Equal(t, "c", lb.failoverMember([]adapter.Outbound{a}, N.NetworkTCP).Tag(), "one that answered goes first")
+	lb.update(map[string]*adapter.URLTestHistory{"a": {}, "b": his(65535), "c": {}})
+	require.Equal(t, "c", lb.failoverMember([]adapter.Outbound{a}, N.NetworkTCP).Tag())
+	require.Nil(t, lb.failoverMember([]adapter.Outbound{a, c}, N.NetworkTCP), "b failed its test")
+}
+
+// A member whose last test failed, and one that rests, are not tried, and nothing changes without the option.
 func TestH_BalancerFailoverMember(t *testing.T) {
 	a, b, c := newFake("a"), newFake("b"), newFake("c", N.NetworkTCP)
 	lb, ctx := newFailoverBalancer(t, testFailoverDelay, a, b, c)
