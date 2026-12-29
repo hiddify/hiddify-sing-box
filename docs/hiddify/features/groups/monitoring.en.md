@@ -294,6 +294,15 @@ The time a candidate that passed took for its transfers is kept with its result
 It costs data: about `upload_bytes + download_bytes` per candidate per cycle, the candidates of
 all groups counted once. The endpoint sees a request from the exit IP address of each candidate.
 
+### No proxy works
+
+When the last test of every proxy failed, it is mostly the internet that is gone, and when only the modem lost
+its line no network change tells that it is back. The proxies are then not left to their next cycle: up to five of
+them are tested after 5, 10, 15, 20 and then every 30 seconds, others each time, the ones that answered fastest
+before going first, and one through which a connection is answered is tested too. The first test that answers has every
+one that failed tested again at once. Nothing is tested while the device sleeps, has no network or does not use the
+proxies.
+
 ### Failure check
 
 An outbound is tested every `interval`, minutes apart, but when its server goes down the sites
@@ -304,7 +313,9 @@ carried it (a balancer's or fallback's member, not the group) and the destinatio
 - **answered** when the destination's first byte came back through it;
 - **failed** when it could not be opened, or when the outbound closed it before any byte came
   back, after the app had sent something and before the app ended its side, or when no byte came
-  back within 6 seconds of the app's first one (an answer that comes later still counts).
+  back within 6 seconds of the app's first one (an answer that comes later still counts), or when the
+  app ended it itself after 4 seconds or more without one: many apps give up after 5. What an app ends
+  sooner says nothing.
 
 An open alone tells nothing: VLESS, VMess, Trojan, Shadowsocks and many other proxies open a
 connection at once, before their server has seen the request, so a server that takes every

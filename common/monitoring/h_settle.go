@@ -82,6 +82,7 @@ func (m *OutboundMonitoring) settle(task *testTask, state *outboundState, histor
 		return
 	}
 	m.keepTopNoted(task.outboundTag)
+	m.outageNoted(task.outboundTag, state, err)
 	if task.priority { // asked for, so wanted now: past the debounce, as a selection is
 		m.flushSelectionEvents(task.outboundTag)
 	}

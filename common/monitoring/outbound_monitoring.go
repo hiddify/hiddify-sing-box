@@ -122,6 +122,7 @@ type OutboundMonitoring struct {
 	failureCheck atomic.Pointer[failureCheck] // H: nil is off; a hot reload sets it, see h_failure_check.go
 	dialFailures sync.Map                     // H: *dialFailures by outbound tag, see h_failure_check.go
 	siteFailures siteFailures                 // H: the sites that fail through an outbound, see h_site_failures.go
+	outage       outageState                  // H: whether no proxy works, see h_outage.go
 	answered     answeredHosts                // H: the hosts that answered through any outbound, see h_failure_check.go
 
 	cycleSeq     atomic.Uint64 // H: a typed atomic, 8-byte aligned also on 32-bit ARM, where a bare uint64 used with atomic.AddUint64 panics
@@ -605,6 +606,7 @@ func (m *OutboundMonitoring) Close() error {
 		}
 		m.access.Unlock()
 		m.keepTopClose()                          //H
+		m.outageStop()                            //H
 		for _, state := range m.reg().outbounds { //H
 			state.dropWaiting() //H
 		} //H

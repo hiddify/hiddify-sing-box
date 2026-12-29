@@ -216,6 +216,21 @@ func TestH_DialObserverLeavesAloneWhatTheAppEnded(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 		require.Empty(t, recorder.all())
 	})
+	t.Run("ended after an answer, or by the core", func(t *testing.T) {
+		for _, tc := range []struct {
+			answered bool
+			err      error
+			counted  int
+		}{{false, nil, 1}, {false, errors.New("connection reset by peer"), 1}, {true, nil, 0}, {false, net.ErrClosed, 0}} {
+			recorder := &hDialRecorder{}
+			watch := &hAnswerWatch{m: &ConnectionManager{hDial: recorder}, this: &hDialOutbound{}, metadata: &adapter.InboundContext{}, sentAt: time.Now().Add(-hGivenUpWait)}
+			watch.sent.Store(true)
+			watch.answered.Store(tc.answered)
+			watch.uploadEnded(tc.err)
+			watch.downloadEnded(io.ErrUnexpectedEOF)
+			require.Len(t, recorder.all(), tc.counted)
+		}
+	})
 	t.Run("app said nothing", func(t *testing.T) {
 		ctx, manager, recorder := hDialManager(t)
 		hRunConnection(t, ctx, manager, &hDialOutbound{server: func(remote net.Conn) {
@@ -229,6 +244,27 @@ func TestH_DialObserverLeavesAloneWhatTheAppEnded(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 		require.Empty(t, recorder.all())
 	})
+}
+
+// An app that waits 5 seconds and gives up, before the 6 a silent connection takes to count, tells of the
+// silent server as well (hiddify-app #3145), and once.
+func TestH_DialObserverHearsAnAppThatGaveUp(t *testing.T) {
+	ctx, manager, recorder := hDialManager(t)
+	hRunConnection(t, ctx, manager, &hDialOutbound{server: func(remote net.Conn) {
+		io.Copy(io.Discard, remote)
+		remote.Close()
+	}}, func(conn net.Conn) {
+		conn.Write([]byte("hello"))
+		conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		conn.Read(make([]byte, 64))
+		conn.Close()
+	})
+	time.Sleep(hAnswerWait - 5*time.Second + 500*time.Millisecond) // past the silent count
+	dials := recorder.all()
+	require.Len(t, dials, 1)
+	require.Equal(t, "proxy", dials[0].tag)
+	require.Equal(t, "site.example", dials[0].destination)
+	require.Error(t, dials[0].err)
 }
 
 // The IPv6 carry-over reports the same: answered at the first byte, over either family, and

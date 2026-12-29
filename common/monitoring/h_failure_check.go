@@ -97,6 +97,7 @@ func (m *OutboundMonitoring) ObserveDial(outboundTag string, destination string,
 		if state := m.getState(outboundTag); state != nil && !state.answeredConn.Load() {
 			state.answeredConn.Store(true) // see asksAgain
 		}
+		m.outageAnswered(outboundTag)
 	}
 	m.siteFailures.observe(outboundTag, destination, err, time.Now())
 	if err == nil && !m.answersOnlyPing(destination) {

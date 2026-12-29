@@ -208,7 +208,7 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
 	relay := m.hNewRelay(conn, remoteConn, onClose) //H: a half-closed connection has an idle limit, see h_half_close.go
 	remoteConn = relay.remote                       //H
 	if sourceEOF {
-		answer.uploadEnded() //H
+		answer.uploadEnded(nil) //H
 		go m.finishConnectionCopy(ctx, nil, false, relay)
 	} else {
 		go m.hUploadCopy(ctx, conn, remoteConn, answer, relay) //H
