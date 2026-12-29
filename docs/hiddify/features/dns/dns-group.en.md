@@ -31,7 +31,7 @@ The group has four modes:
 | Mode | What it does |
 |---|---|
 | `parallel` (default) | Asks every server at once and returns the first good answer. |
-| `sequential` | Asks the servers in order until one gives a good answer, the best scored first: the next one at once when a server fails, and after 500 ms when it is silent (counted from when the proxy it is behind has connected), while it goes on. A server that answers moves up and one that fails moves down, and each server gets a bounded share of the query's time. |
+| `sequential` | Asks the servers in order until one gives a good answer, the best scored first: the next one at once when a server fails, and after 500 ms when it is silent (counted from when the proxy it is behind has connected; longer behind a DNS tunnel), while it goes on. A server that answers moves up and one that fails moves down, and each server gets a bounded share of the query's time. |
 | `stable` | Asks only its current server. When that server fails, asks the others at once; the first to answer becomes the current server. |
 | `fastest` | Like `stable`, but keeps the current server only for `win_ttl`. Then it asks every server at once again and the fastest becomes the current server. |
 
@@ -72,6 +72,12 @@ In `sequential` mode:
   left shared among the servers still to ask, at least 2 s each. A server that hangs, as a
   TCP or TLS server behind a port that drops packets does, no longer spends the whole query
   on its own and leaves the servers behind it unasked.
+- Behind a DNS tunnel ([Soar](../protocols/soar.en.md), [DNSTT](../protocols/dnstt.en.md),
+  [MasterDNS](../protocols/masterdns.en.md)) the servers are asked an even share of the query's time
+  apart, at least 2 s, and each goes on to the end of the query, unless `member_timeout` is set. Such a
+  tunnel carries some forty bytes in a query. Connections to several servers half a second apart, each
+  with a TLS handshake, filled it, and none was answered. Put first the servers the tunnel's own server
+  reaches: a Soar server allows only ports 80 and 443 unless told otherwise, so DoH.
 
 - The servers in `last_resort` are asked only after all the others, however often they answered, and
   have no score. It is for a server that may answer wrong, such as the resolver of a network that
@@ -118,7 +124,7 @@ In `stable` and `fastest` mode:
 | `mode` | string | `parallel` | `parallel`, `sequential`, `stable` or `fastest`. |
 | `ignore_ranges` | list of IP prefixes | | A and AAAA records in these ranges are dropped from answers. |
 | `error_ttl` | duration | `1m` | `stable` and `fastest`: how long a failed server is skipped. `sequential` orders its servers by score and does not use it. |
-| `member_timeout` | duration | | `sequential`: the longest one server is waited for. Unset shares the query's time left among the servers still to ask, at least 2 s each. |
+| `member_timeout` | duration | | `sequential`: the longest one server is waited for. Unset shares the query's time left among the servers still to ask, at least 2 s each; behind a DNS tunnel it is all the time left. |
 | `last_resort` | list of strings | | `sequential`: the servers of the group that are asked only after all the others. |
 | `last_resort_ttl` | duration | `5m` | `sequential`: how long the answer of a `last_resort` server is kept in the cache before it is asked for again. |
 | `win_ttl` | duration | `10m` | `fastest`: how long the fastest server stays current. |

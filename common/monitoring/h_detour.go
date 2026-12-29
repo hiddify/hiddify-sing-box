@@ -8,9 +8,6 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 )
 
-// maxGroupDepth bounds the walk through nested groups, in case of a cycle.
-const maxGroupDepth = 16
-
 // ResolveDetour returns the tag of the outbound that detour sends network traffic through now,
 // following the selection of nested groups.
 func ResolveDetour(detour adapter.Outbound, network string) string {

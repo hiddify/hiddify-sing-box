@@ -52,6 +52,7 @@ type HTTPSTransport struct {
 	transportAccess  sync.Mutex
 	transport        *HTTPSTransportWrapper
 	transportResetAt time.Time
+	answeredAt       time.Time //H: the last answer, of any query
 }
 
 func NewHTTPS(ctx context.Context, logger log.ContextLogger, tag string, options option.RemoteHTTPSDNSServerOptions) (adapter.DNSTransport, error) {
@@ -189,13 +190,16 @@ func (t *HTTPSTransport) Exchange(ctx context.Context, message *mDNS.Msg) (*mDNS
 		if errors.Is(err, context.DeadlineExceeded) {
 			t.transportAccess.Lock()
 			defer t.transportAccess.Unlock()
-			if t.transportResetAt.After(startAt) {
+			if t.transportResetAt.After(startAt) || t.answeredAt.After(startAt) { //H: the connection answers others, which closing it would interrupt
 				return nil, err
 			}
 			t.resetTransportLocked()
 		}
 		return nil, err
 	}
+	t.transportAccess.Lock()   //H
+	t.answeredAt = time.Now()  //H
+	t.transportAccess.Unlock() //H
 	return response, nil
 }
 

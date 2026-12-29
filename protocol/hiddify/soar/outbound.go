@@ -312,11 +312,18 @@ func (h *Outbound) PostStart() error {
 	h.runDone = done
 	h.mu.Unlock()
 	close(h.ready)
+	var work sync.WaitGroup
+	if h.pool != nil {
+		work.Go(func() { h.fillPool(runCtx) })
+	}
+	if h.pool == nil || h.discover {
+		// The client's own paths, those its discovery finds too, are tested by its handshake, which
+		// otherwise waits for a connection. While no resolver works there may be none, see Status.
+		work.Go(func() { _ = client.Connect(runCtx) })
+	}
 	go func() {
-		defer close(done)
-		if h.pool != nil {
-			h.fillPool(runCtx)
-		}
+		work.Wait()
+		close(done)
 	}()
 	return nil
 }
@@ -364,20 +371,24 @@ func (h *Outbound) currentClient() *soar.Client {
 	return h.client
 }
 
-// Status is ready once the session with the server is up; the client opens it at the first
-// connection and again after it ends, so it never reports failed.
+// Status is ready while a connection can be made: the session with the server is up, or a resolver
+// that brought the server's answer back works, through which the next connection opens one. The
+// client opens its session at a connection, the first and the one after it ended. While only an open
+// session counted as ready, the DNS group asked no server through the outbound and its test waited
+// half a minute, so with no app that connects by address nothing opened it (hiddify-app#3136).
 func (h *Outbound) Status() adapter.Status {
-	if client := h.currentClient(); client != nil && client.Established() {
+	if client := h.currentClient(); client != nil && (client.Established() || h.pool.Working() > 0 || h.verifiedPaths(client) > 0) {
 		return adapter.StatusReady
 	}
 	return adapter.StatusConnecting
 }
 
-// verifiedPaths is the number of resolvers that carried an authenticated answer.
-func verifiedPaths(client *soar.Client) int {
+// verifiedPaths is the number of the client's own resolvers, beside the pool's, that carried an
+// authenticated answer.
+func (h *Outbound) verifiedPaths(client *soar.Client) int {
 	n := 0
 	for _, stat := range client.PathStats() {
-		if stat.Verified && !stat.Suspended {
+		if stat.Verified && !stat.Suspended && (h.pool == nil || stat.Resolver != h.pool.Addr()) {
 			n++
 		}
 	}
@@ -453,7 +464,7 @@ func (h *Outbound) DisplayType() string {
 	str := C.ProxyDisplayName(h.Type())
 	active := h.PoolResolvers()
 	if client := h.currentClient(); client != nil {
-		active += verifiedPaths(client)
+		active += h.verifiedPaths(client)
 	}
 	if active == 0 {
 		return str

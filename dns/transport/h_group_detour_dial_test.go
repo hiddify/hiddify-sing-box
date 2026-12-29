@@ -32,6 +32,7 @@ type hSlowOutbound struct {
 func (o *hSlowOutbound) Tag() string            { return o.tag }
 func (o *hSlowOutbound) Type() string           { return o.typ }
 func (o *hSlowOutbound) Status() adapter.Status { return adapter.StatusReady }
+func (o *hSlowOutbound) Dependencies() []string { return nil }
 
 func (o *hSlowOutbound) DialContext(ctx context.Context, _ string, _ M.Socksaddr) (net.Conn, error) {
 	o.dials.Add(1)
@@ -134,4 +135,59 @@ func TestH_GroupSequentialWaitStartsOnceConnected(t *testing.T) {
 	_, took, err := hTimedExchange(group, 5*time.Second)
 	require.NoError(t, err)
 	require.InDelta(t, 1300, took.Milliseconds(), 200)
+}
+
+// A DNS tunnel gives a connection at once and carries a few bytes a query: its servers are asked
+// spread over the time of the lookup, not half a second apart, and the one asked first is not cut
+// off after its share. Each lookup used to open a connection to every server, five of them with a
+// TLS hello, which filled the tunnel, and none was ever answered (hiddify-app#3136).
+func TestH_GroupSequentialThroughADNSTunnel(t *testing.T) {
+	t.Parallel()
+	for _, outboundType := range []string{C.TypeSoar, C.TypeDNSTT, C.TypeMasterDNS} {
+		t.Run(outboundType, func(t *testing.T) {
+			t.Parallel()
+			tunnel := &hSlowOutbound{tag: "tunnel", typ: outboundType}
+			selected := &hGroupOutbound{tag: "select", selected: tunnel}
+			group, members := hDetourGroup(t, map[string]adapter.Outbound{"select": selected, "tunnel": tunnel}, "select", "select", "select", "select")
+			for _, member := range members {
+				connect := member.exchange
+				member.exchange = func(ctx context.Context, message *mDNS.Msg) (*mDNS.Msg, error) {
+					connect(ctx, message)
+					return hDelayed(2500*time.Millisecond, hReply("5.5.5.5"))(ctx, message)
+				}
+			}
+			response, took, err := hTimedExchange(group, 6*time.Second)
+			require.NoError(t, err)
+			require.Equal(t, []string{"5.5.5.5"}, hAnswerIPs(response))
+			require.InDelta(t, 2500, took.Milliseconds(), 300, "the first server asked was cut off")
+			require.EqualValues(t, 2, tunnel.dials.Load(), "connections of one lookup")
+		})
+	}
+}
+
+// Through any other proxy the next server is still asked after half a second.
+func TestH_GroupSequentialThroughAProxyThatConnectsAtOnce(t *testing.T) {
+	t.Parallel()
+	proxy := &hSlowOutbound{tag: "proxy", typ: C.TypeTUIC}
+	group, members := hDetourGroup(t, map[string]adapter.Outbound{"proxy": proxy}, "proxy", "proxy")
+	connect := members[0].exchange
+	members[0].exchange = func(ctx context.Context, message *mDNS.Msg) (*mDNS.Msg, error) {
+		connect(ctx, message)
+		return hHang(ctx, message)
+	}
+	_, took, err := hTimedExchange(group, 6*time.Second)
+	require.NoError(t, err)
+	require.InDelta(t, 500, took.Milliseconds(), 200)
+}
+
+// A server that cannot be reached through the tunnel, as behind a SOCKS proxy at its other end, holds
+// the next one back only for its share.
+func TestH_GroupSequentialDeadServerBehindADNSTunnel(t *testing.T) {
+	t.Parallel()
+	tunnel := &hSlowOutbound{tag: "tunnel", typ: C.TypeDNSTT, connect: time.Hour}
+	group, members := hDetourGroup(t, map[string]adapter.Outbound{"tunnel": tunnel}, "tunnel", "tunnel")
+	members[1].exchange = hReply("5.5.5.5")
+	_, took, err := hTimedExchange(group, 5*time.Second)
+	require.NoError(t, err)
+	require.InDelta(t, 2500, took.Milliseconds(), 300)
 }

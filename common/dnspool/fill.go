@@ -57,6 +57,9 @@ type FillOptions struct {
 
 // Working is the number of resolvers in the pool that are not down: healthy or rate-limited.
 func (p *Pool) Working() int {
+	if p == nil {
+		return 0
+	}
 	working := 0
 	for _, stat := range p.manager.Stats() {
 		if stat.State != "down" {

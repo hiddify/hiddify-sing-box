@@ -38,9 +38,11 @@ It does not help when no resolver you can reach forwards queries for your zone.
 
 ## How it works
 
-- **Session.** The client handshakes at the first connection, then carries every connection as
-  a stream of one session. A session without connections ends after `session_idle`, and the next
-  connection opens a new one.
+- **Session.** The client handshakes at the first connection, or at the start when it has resolvers
+  of its own to test (`auto`, or `smart_pool` off), then carries every connection as a stream of one
+  session. A session without connections ends after `session_idle`, and the next connection opens a
+  new one. The outbound is `ready` while a resolver that brought the server's answer back works, also
+  between two sessions: what waits for a ready proxy, such as a DNS group, may be what opens the next.
 - **Resolvers written in the config.** They go through the outbound's own
   [smart resolver pool](../dns/smart-dns-pool.en.md), on unless `smart_pool` is `false`: each is
   first sent the tunnel's own handshake, and the ones that bring the server's signed answer back

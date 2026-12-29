@@ -12,6 +12,9 @@ do about it. Items marked **Required** break or misbehave until they are handled
 
 - **`last_resort` of a DNS group.** hiddify-core puts the system resolver there, at the end of the direct group: it is asked after
   every other server, and its answers are asked for again after 5 minutes, in the background. Nothing to do in the app. See [DNS group](features/dns/dns-group.en.md).
+- **A DNS tunnel in the profile (hiddify-app#3136).** A Soar server reaches only ports 80 and 443 by default, and such a tunnel is too
+  slow to try several servers. With one in the profile (`C.IsDNSTunnel`) hiddify-core puts the DoH servers of the remote group right
+  behind the user's own server. Nothing to do in the app. See [DNS group](features/dns/dns-group.en.md).
 
 ## DNS tunnels
 

@@ -16,6 +16,7 @@ import (
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json"
 	"github.com/sagernet/sing/common/json/badoption"
+	M "github.com/sagernet/sing/common/metadata"
 	"github.com/sagernet/sing/service"
 
 	mDNS "github.com/miekg/dns"
@@ -57,6 +58,9 @@ func (o *hStatusOutbound) Status() adapter.Status {
 	return o.status
 }
 
+func (o *hStatusOutbound) Type() string           { return C.TypeVLESS }
+func (o *hStatusOutbound) Dependencies() []string { return nil }
+
 // hGroupOutbound is a ready group (a selector) using selected.
 type hGroupOutbound struct {
 	adapter.OutboundGroup
@@ -66,6 +70,14 @@ type hGroupOutbound struct {
 
 func (g *hGroupOutbound) Tag() string {
 	return g.tag
+}
+
+func (g *hGroupOutbound) Type() string {
+	return C.TypeSelector
+}
+
+func (g *hGroupOutbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	return g.selected.DialContext(ctx, network, destination)
 }
 
 func (g *hGroupOutbound) Status() adapter.Status {
