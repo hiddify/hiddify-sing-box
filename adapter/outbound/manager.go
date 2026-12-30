@@ -69,7 +69,9 @@ func (m *Manager) Initialize(defaultOutboundFallback func() (adapter.Outbound, e
 		m.defaultOutbound = directOutbound
 	}
 	if len(m.pending) > 0 {
-		err := m.resolveReferences()
+		m.access.Unlock()         //H: see resolvePending
+		err := m.resolvePending() //H
+		m.access.Lock()           //H
 		if err != nil {
 			return err
 		}

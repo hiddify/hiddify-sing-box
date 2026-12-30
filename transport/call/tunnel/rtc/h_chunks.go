@@ -25,16 +25,21 @@ type chunkBufs struct {
 }
 
 // add takes part idx of the total ones of message id, and returns the message once it is whole. When the unfinished
-// ones hold too much they are all given up: their parts were lost, or are not from a tunnel.
+// ones would hold too much with it they are all given up, those of its own message too: their parts were lost, or
+// are not from a tunnel.
 func (c *chunkBufs) add(id uint16, idx, total int, payload []byte) []byte {
 	c.access.Lock()
 	defer c.access.Unlock()
 	buffer := c.unfinished[id]
+	more := len(payload)
+	if buffer == nil {
+		more += total * chunkCost
+	}
+	if c.unfinished == nil || c.held+more > maxUnfinished {
+		c.unfinished, c.held, buffer = make(map[uint16]*chunkBuf), 0, nil
+	}
 	if buffer == nil {
 		buffer = &chunkBuf{chunks: make([][]byte, total)}
-		if c.unfinished == nil || c.held+buffer.cost()+len(payload) > maxUnfinished {
-			c.unfinished, c.held = make(map[uint16]*chunkBuf), 0
-		}
 		c.unfinished[id] = buffer
 		c.held += buffer.cost()
 	}

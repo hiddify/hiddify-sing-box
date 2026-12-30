@@ -164,6 +164,7 @@ func (w *WARPEndpoint) adopt(candidate *WARPEndpoint) error {
 		w.failover, w.profile, w.scanStatusOf = failover, profile, scanStatusOf
 		w.peerPlan = plan // the port rotation makes its endpoints with it
 		session.failover = failover
+		w.unconfirmed.Store(false) // it is moved to once it is ready
 	})
 	w.replaceAccess.Unlock()
 	if !adopted { // closed meanwhile
@@ -176,7 +177,6 @@ func (w *WARPEndpoint) adopt(candidate *WARPEndpoint) error {
 	if mode := candidate.activeMode(); w.mode == modeAuto {
 		w.active.Store(mode)
 	}
-	w.unconfirmed.Store(false) // it is moved to once it is ready
 	if failover != nil && failover.current.IsValid() {
 		w.scanStatus.Found(failover.current)
 	}

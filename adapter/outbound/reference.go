@@ -25,21 +25,19 @@ func (m *Manager) BindReference(reference option.OutboundReference, tag *string)
 		return nil
 	}
 	m.access.Lock()
-	defer m.access.Unlock()
 	if !m.initialized { //H: was m.sortedOutbounds == nil
+		defer m.access.Unlock() //H
 		m.registerReference(reference, tag)
 		return nil
 	}
 	binding := m.references[referenceKey{reference.Tag, string(reference.Parameters)}]
+	m.access.Unlock()   //H: was deferred
 	if binding == nil { //H: of something created late (a lazy outbound, a WARP tunnel): upstream refuses it
-		m.registerReference(reference, tag)
-		err := m.resolveReferences()
-		if err != nil {
-			m.pending = nil
-			delete(m.references, referenceKey{reference.Tag, string(reference.Parameters)})
-		}
-		m.sortedStale = m.sortedStale || !m.started
-		return err
+		var err error                        //H
+		binding, err = m.bindLate(reference) //H
+		if err != nil {                      //H
+			return err //H
+		} //H
 	}
 	if tag != nil {
 		*tag = binding.resolved
@@ -56,34 +54,21 @@ func (m *Manager) registerReference(reference option.OutboundReference, tag *str
 		m.pending = append(m.pending, binding)
 	}
 	if tag != nil {
+		if binding.resolved != "" { //H: named again by what was created for another reference
+			*tag = binding.resolved //H
+			return                  //H
+		} //H
 		binding.targets = append(binding.targets, tag)
 	}
 }
 
-func (m *Manager) resolveReferences() error {
-	derived := make([]adapter.Outbound, 0, len(m.pending))
-	names := make(map[string]bool, len(m.pending))
-	for _, binding := range m.pending {
-		reference := binding.reference
-		base, loaded := m.lookup(reference.Tag)
-		if !loaded {
-			return E.New("outbound not found: ", reference.Tag)
-		}
-		if _, isGroup := base.(adapter.OutboundGroup); isGroup {
-			return E.New("outbound group[", reference.Tag, "] does not support parameters")
-		}
-		provider, supported := base.(adapter.ParameterizedOutbound)
-		if !supported {
-			return E.New("outbound/", base.Type(), "[", reference.Tag, "] does not support parameters")
-		}
-		outbound, err := provider.DeriveOutbound(reference.Parameters)
-		if err != nil {
-			return E.Cause(err, "derive outbound/", base.Type(), "[", reference.Tag, "]")
-		}
+// resolveReferences registers what derive made of the references of pending; call with access held. //H
+func (m *Manager) resolveReferences(pending []*referenceBinding, made []derivedOutbound) error { //H
+	derived := make([]adapter.Outbound, 0, len(pending)) //H
+	names := make(map[string]bool, len(pending))         //H
+	for i, binding := range pending {                    //H
+		outbound, base := made[i].outbound, made[i].base //H
 		tag := outbound.Tag()
-		if tag == "" {
-			return E.New("empty derived outbound tag for ", reference.Tag)
-		}
 		if outbound != base && tag != base.Tag() { //H: a lazy base gives itself, not its wrapper
 			if _, exists := m.lookup(tag); exists || names[tag] {
 				return E.New("duplicate derived outbound tag: ", tag)
@@ -97,7 +82,6 @@ func (m *Manager) resolveReferences() error {
 		}
 		binding.targets = nil
 	}
-	m.pending = nil
 	for _, outbound := range m.outbounds {
 		group, isGroup := outbound.(adapter.OutboundGroup)
 		if !isGroup {

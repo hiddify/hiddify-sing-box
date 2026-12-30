@@ -200,7 +200,9 @@ func (w *WARPEndpoint) start() {
 		<-previous.finished
 	}
 	mode := w.mode
-	w.unconfirmed.Store(mode == modeAuto || mode != modeMASQUE && w.scannerEnabled())
+	w.publish(done, func() {
+		w.unconfirmed.Store(mode == modeAuto || mode != modeMASQUE && w.scannerEnabled())
+	})
 	if mode == modeAuto {
 		w.selecting.Store(true)
 		mode = w.chooseMode(session)
@@ -266,7 +268,7 @@ func (w *WARPEndpoint) confirmAuto(session *warpSession, mode string) {
 			return
 		}
 		if err == nil || w.paused() {
-			w.unconfirmed.Store(false)
+			w.confirmed(session)
 			if err == nil {
 				w.fruitless.Store(0)
 				w.withoutData.clear()

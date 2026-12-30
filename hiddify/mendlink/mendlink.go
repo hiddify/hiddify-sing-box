@@ -406,6 +406,13 @@ func (c *Client) DialTCP(ctx context.Context) (net.Conn, error) {
 			}()
 		}
 	}
+	closeLate := func(pending int) { // what comes when nobody waits for it any more
+		for ; pending > 0; pending-- {
+			if late := <-results; late.conn != nil {
+				late.conn.Close()
+			}
+		}
+	}
 	var errors []error
 	for {
 		select {
@@ -414,13 +421,7 @@ func (c *Client) DialTCP(ctx context.Context) (net.Conn, error) {
 		case r := <-results:
 			pending--
 			if r.err == nil {
-				go func(pending int) { // the other one comes too late
-					for ; pending > 0; pending-- {
-						if late := <-results; late.conn != nil {
-							late.conn.Close()
-						}
-					}
-				}(pending)
+				go closeLate(pending)
 				return r.conn, nil
 			}
 			errors = append(errors, r.err)
@@ -429,6 +430,7 @@ func (c *Client) DialTCP(ctx context.Context) (net.Conn, error) {
 				return nil, E.Errors(errors...)
 			}
 		case <-ctx.Done():
+			go closeLate(pending)
 			return nil, ctx.Err()
 		}
 	}

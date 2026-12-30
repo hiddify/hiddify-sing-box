@@ -289,11 +289,17 @@ func (w *WARPEndpoint) awaitTunnel(done <-chan struct{}, mode string, wait time.
 // detour is down.
 func (w *WARPEndpoint) blameless() bool { return w.paused() || !w.detourReady() }
 
+// confirmed ends the wait for data (see Status), unless another start took the place of session's: that one waits
+// for data through its own tunnel, and the end of an old check made it ready without any.
+func (w *WARPEndpoint) confirmed(session *warpSession) {
+	w.publish(session.done, func() { w.unconfirmed.Store(false) })
+}
+
 // confirmEndpoint checks the endpoint the scanner chose for a start of one mode, and has it look for another
 // while no data passes. When none of dataCheckEndpoints does, the last one stays, as before: the target of the
 // check may be what is blocked.
 func (w *WARPEndpoint) confirmEndpoint(session *warpSession, mode string) {
-	defer w.unconfirmed.Store(false)
+	defer w.confirmed(session)
 	for range dataCheckEndpoints {
 		inner := w.awaitTunnel(session.done, mode, 0)
 		if inner == nil {

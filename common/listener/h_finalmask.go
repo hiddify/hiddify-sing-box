@@ -7,6 +7,7 @@ import (
 	"github.com/sagernet/sing-box/common/proxyproto"
 	"github.com/sagernet/sing-box/hiddify/finalmask"
 	E "github.com/sagernet/sing/common/exceptions"
+	"github.com/sagernet/sing/common/logger"
 )
 
 // hMask puts the udp masks of the inbound on its socket.
@@ -56,19 +57,36 @@ func (l *Listener) hMaskTCP(listener net.Listener) (net.Listener, error) {
 	if !masks.HasTCP() {
 		return listener, nil
 	}
-	return &hMaskedListener{listener, masks}, nil
+	// some settings are read only when a connection comes: a wrong one fails the start, not every client
+	probe, other := net.Pipe()
+	defer other.Close()
+	masked, err := masks.WrapConnServer(probe)
+	if err != nil {
+		listener.Close()
+		return nil, E.Cause(err, "finalmask")
+	}
+	masked.Close()
+	return &hMaskedListener{listener, masks, l.logger}, nil
 }
 
 type hMaskedListener struct {
 	net.Listener
-	masks *finalmask.Masks
+	masks  *finalmask.Masks
+	logger logger.Logger
 }
 
-// Accept does not wait for the client: the masks read what they need with the first Read.
+// Accept does not wait for the client: the masks read what they need with the first Read. One the masks refuse is
+// closed, and the next is waited for: an error of Accept ends the listener.
 func (l *hMaskedListener) Accept() (net.Conn, error) {
-	conn, err := l.Listener.Accept()
-	if err != nil {
-		return nil, err
+	for {
+		conn, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		masked, err := l.masks.WrapConnServer(conn)
+		if err == nil {
+			return masked, nil
+		}
+		l.logger.Error(E.Cause(err, "finalmask: connection from ", conn.RemoteAddr()))
 	}
-	return l.masks.WrapConnServer(conn)
 }

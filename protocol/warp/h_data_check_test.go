@@ -198,3 +198,20 @@ func TestH_CutOffIsNoticed(t *testing.T) {
 	require.ErrorContains(t, look(210_000, 1_900_092), "nothing came")
 	require.NotZero(t, checks.Load())
 }
+
+// The check of a start that another one replaced may end after that one began to wait for data: it does not call the
+// new tunnel ready.
+func TestH_OldCheckLeavesTheNewStartUnconfirmed(t *testing.T) {
+	hFastDataCheck(t)
+	ep := hNewWARP(t, hTestContext(t), option.WARPEndpointOptions{Mode: modeWireGuard, Scanner: &option.WARPScannerOptions{Enabled: true}})
+	old := ep.session()
+	session, _ := ep.beginSession()
+	close(session.finished) // no start runs in it
+	ep.unconfirmed.Store(true)
+	ep.confirmEndpoint(old, modeWireGuard)
+	require.True(t, ep.unconfirmed.Load())
+
+	ep.endpoint = hNewDataTunnel(hServes("200 OK", dataCheckDownload, dataCheckDownload))
+	ep.confirmEndpoint(session, modeWireGuard)
+	require.False(t, ep.unconfirmed.Load(), "its own check ends it")
+}
