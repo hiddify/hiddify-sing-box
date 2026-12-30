@@ -96,7 +96,7 @@ func (m *OutboundMonitoring) outageNoted(tag string, state *outboundState, err e
 	state.mu.Unlock()
 	m.periodicCycle.Store(false) // the groups take the results as they come
 	if !m.startCycleOnce() {
-		m.cycleAgain.Store(true)
+		m.runAgain()
 	}
 }
 

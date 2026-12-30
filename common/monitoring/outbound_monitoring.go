@@ -127,6 +127,8 @@ type OutboundMonitoring struct {
 	outage       outageState                  // H: whether no proxy works, see h_outage.go
 	answered     answeredHosts                // H: the hosts that answered through any outbound, see h_failure_check.go
 
+	transferStop atomic.Pointer[context.CancelFunc] // H: ends the transfer check that runs; nil when none does, see h_transfer_rest.go
+
 	cycleSeq     atomic.Uint64 // H: a typed atomic, 8-byte aligned also on 32-bit ARM, where a bare uint64 used with atomic.AddUint64 panics
 	cycleRunning atomic.Bool
 	networkSeq   atomic.Uint64 //H: counts network resets, see executeTask
@@ -147,6 +149,7 @@ type OutboundMonitoring struct {
 // which closes every connection, the running URL tests included.
 func (m *OutboundMonitoring) InterfaceUpdated(ctx context.Context) {
 	m.networkSeq.Add(1)
+	m.stopTransfers() //H
 }
 
 // NetworkChanged makes every outbound be tested again once the network has settled: what was
@@ -190,7 +193,7 @@ func (m *OutboundMonitoring) retestAll() {
 	m.periodicCycle.Store(false) //H: the results are of the old network; the groups take the new ones at once
 	if !m.startCycleOnce() {
 		// a cycle is running: its results may predate the change, so it runs once more
-		m.cycleAgain.Store(true)
+		m.runAgain() //H
 	}
 }
 

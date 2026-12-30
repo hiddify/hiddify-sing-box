@@ -350,7 +350,9 @@ do about it. Items marked **Required** break or misbehave until they are handled
 - **Ranking by transfer speed.** With the transfer check's `concurrency: 1` and a balancer's
   `transfer_weight`, the member that moves the check's sizes fastest is chosen; the time is in
   `URLTestHistory.TransferTime` (ms, not saved). The sizes must be large enough to measure (about
-  512 KiB down), which costs that much data per candidate per cycle (hiddify-app #2939).
+  512 KiB down), which costs that much data per candidate per cycle (hiddify-app #2939). With `rest` the check leaves
+  the line to the user between two of them; hiddify-core sends `2` for its speed goal, nothing to change in the app
+  (hiddify-app #3178).
 - **The failure check is a monitoring option, off unless sent.** `experimental.monitoring.
   failure_check` (`failures`, `window`, `min_interval`; 5, 30s, 30s when 0) makes the router
   report how every connection through an outbound went to the monitoring (`adapter.DialObserver`):

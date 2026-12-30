@@ -1,3 +1,4 @@
+| `rest` | number | `0` | After the transfers of an outbound the next one waits this many times as long as they kept the line busy. `0` does not wait. |
 # Monitoring
 
 [فارسی](monitoring.fa.md) · [All Hiddify features](../../index.md)
@@ -277,9 +278,9 @@ dead. When none passed, the endpoint may be what failed: the check tells nothing
 candidates are unchecked again, and the groups rank as without it. A member that failed is still
 a candidate by its delay, so it is checked again at the next cycle. A result is of the last check
 only: an outbound that is no candidate any more is unchecked again, so a failure does not rank it
-last with nothing checking it again. A check that a network reset broke records nothing, and a
-retest asked for during the check (a network change) runs when it is over. The results are not
-saved across runs; an outbound replaced by a hot reload is unchecked.
+last with nothing checking it again. The check stops at once, and records nothing, when the network
+changes, when the outbounds are to be tested again, which does not wait for it, and when it is turned
+off. The results are not saved across runs; an outbound replaced by a hot reload is unchecked.
 
 ```json
 {
@@ -311,6 +312,14 @@ every check, also one that tells the same.
 
 It costs data: about `upload_bytes + download_bytes` per candidate per cycle, the candidates of
 all groups counted once. The endpoint sees a request from the exit IP address of each candidate.
+
+It also takes the line. On a weak one, several downloads after each other take half of it until the last is over, and
+a video stops at every check (hiddify-app #3178). With `rest` the line is left to the user's connections after each of them, and what an app has
+in store fills up again. A line is busy no longer than the fastest candidate of the check took, as all move the same amount: a
+slower one is held up by its server, and one that stalled was over with its last byte. All the waits of a check take one
+`interval` at most. The check takes longer that way, so a server that became slow is left later, and on a weak line a cycle
+that comes due during the check is left out. It is for `concurrency` `1`: checks that run at once do not wait for each
+other. hiddify-core sends `2` for its highest speed goal.
 
 ### No proxy works
 

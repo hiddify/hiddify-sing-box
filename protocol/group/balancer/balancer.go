@@ -175,6 +175,8 @@ func (s *Balancer) worker() {
 			s.update(s.monitor.OutboundsHistory(s.Tag())) //H
 		case <-back: //H
 			s.update(s.monitor.OutboundsHistory(s.Tag())) //H
+		case <-s.stayOver(): //H: the best known takes the selection
+			s.update(s.monitor.OutboundsHistory(s.Tag())) //H
 
 		case <-s.ctx.Done():
 			return

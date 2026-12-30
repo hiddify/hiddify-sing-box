@@ -72,6 +72,7 @@ func (m *OutboundMonitoring) SetSchedule(options option.MonitoringOptions) {
 	m.logger.Info("MONITORING schedule: every ", m.interval(), ", idle after ", m.idle(), ", jitter ", options.MeasureJitter, ", transfer check ", m.measures().transfer != nil, ", failure check ", m.failureCheck.Load() != nil)
 	m.keepTopEvaluate() // a longer idle timeout may let it go on
 	if transferChecked && m.measures().transfer == nil {
+		m.stopTransfers()
 		m.forgetTransfers(nil)
 	}
 	if jitterOn && running {
@@ -96,6 +97,6 @@ func (m *OutboundMonitoring) retestEvery(reason string) {
 	m.periodicCycle.Store(false)
 	if !m.startCycleOnce() {
 		// a cycle is running: it may have tested some before jitter was on, so it runs once more
-		m.cycleAgain.Store(true)
+		m.runAgain()
 	}
 }

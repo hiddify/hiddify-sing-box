@@ -148,8 +148,9 @@ members for each connection. hiddify-core sends it to the app, which marks these
   delay, whichever is larger, so the jitter between two close servers does not move the
   group. A member that failed its test is left at once for the fastest live one; when no
   member is live, the selection stays. A member that took the selection with a real ping stays
-  for 30 s while it answers, whatever faster result comes in, then the best known takes it: the
-  first cycle's results arrive one by one, and the selection hopped at each faster one. A ping
+  for 30 s while it answers, whatever faster result comes in, then the best known takes it, for TCP and
+  UDP, also when no new result comes in at that time: the first cycle's results arrive one by one, and
+  the selection hopped at each faster one. A ping
   cached from the previous run decides nothing and is not shown: it only orders the members
   until the real pings arrive (the first choice at start, and the order the cycle tests them
   in). A cached pick is left for a better cached one and for the first real ping that works,

@@ -26856,6 +26856,9 @@
         },
         "concurrency": {
           "type": "integer"
+        },
+        "rest": {
+          "type": "number"
         }
       },
       "additionalProperties": false

@@ -92,6 +92,12 @@ type TransferCheckOptions struct {
 	// With 1 each is checked alone: the checks do not share the device's bandwidth, so their
 	// transfer times compare (a balancer's transfer_weight).
 	Concurrency int `json:"concurrency,omitempty"`
+	// Rest is how many times as long as the transfers of an outbound kept the line busy the next one waits, so
+	// the check leaves most of the line to the user's own connections. Without it a check of several downloads
+	// takes half of a weak line until the last is over, and a video stops. The line is taken to be busy no longer
+	// than the fastest outbound of the check took, and all the waits take one interval at most. No wait when
+	// 0; it needs a concurrency below the number of outbounds checked, as those that run at once wait for no other.
+	Rest float64 `json:"rest,omitempty"`
 }
 
 // KeepTopOptions are the options of keep top (common/monitoring/h_keep_top.go). //H
