@@ -17,8 +17,8 @@ import (
 // internet sees. They differ for a relay, a tunnel through a CDN, a chain: the exit is in one
 // country, the server the user connects to in another. Next to the exit's IP info (IpInfo) the
 // monitoring keeps the entry's (ServerIpInfo): the server address of the outbound's options,
-// resolved as its dialer resolves it, looked up through the outbound itself, so neither the
-// network the device is on nor the provider learns which servers it uses.
+// resolved as its dialer resolves it. The request goes through the outbound itself. The IP
+// service receives the server address being looked up and sees the exit as the source.
 
 // serverIpInfos is what this run learned of each server IP: many proxies of a profile share a
 // server, which is looked up once.
@@ -28,6 +28,7 @@ type serverIpInfos struct {
 }
 
 type serverIpInfoLookup struct {
+	ctx  context.Context // nil once cached
 	done chan struct{}
 	info *ipinfo.IpInfo // nil when the lookup failed
 }
@@ -37,10 +38,14 @@ type serverIpInfoLookup struct {
 // asks again.
 func (s *serverIpInfos) lookup(ctx context.Context, ip netip.Addr, look func() *ipinfo.IpInfo) *ipinfo.IpInfo {
 	s.access.Lock()
+	if ctx.Err() != nil {
+		s.access.Unlock()
+		return nil
+	}
 	if s.byIP == nil {
 		s.byIP = make(map[netip.Addr]*serverIpInfoLookup)
 	}
-	if running, found := s.byIP[ip]; found {
+	if running, found := s.byIP[ip]; found && (running.ctx == nil || running.ctx.Err() == nil) {
 		s.access.Unlock()
 		select {
 		case <-running.done:
@@ -49,16 +54,20 @@ func (s *serverIpInfos) lookup(ctx context.Context, ip netip.Addr, look func() *
 			return nil
 		}
 	}
-	running := &serverIpInfoLookup{done: make(chan struct{})}
+	running := &serverIpInfoLookup{ctx: ctx, done: make(chan struct{})}
 	s.byIP[ip] = running
 	s.access.Unlock()
 
 	running.info = look()
-	if running.info == nil {
-		s.access.Lock()
-		delete(s.byIP, ip)
-		s.access.Unlock()
+	s.access.Lock()
+	if ctx.Err() != nil {
+		running.info = nil
 	}
+	if running.info == nil && s.byIP[ip] == running {
+		delete(s.byIP, ip)
+	}
+	running.ctx = nil
+	s.access.Unlock()
 	close(running.done)
 	return running.info
 }
@@ -140,8 +149,8 @@ func (m *OutboundMonitoring) resolveServer(ctx context.Context, domain string) (
 // not in it: the ping and the exit's IP show as soon as they are known, and the test's hard limit
 // (testHardLimit) does not have to wait for a second lookup. exit is the exit's IP info this test
 // looked up, nil when it looked up none.
-func (m *OutboundMonitoring) learnServerIpInfo(tag string, out *outboundState, exit *ipinfo.IpInfo) {
-	if adapter.ServerAddress(m.outboundManager, tag) == "" {
+func (m *OutboundMonitoring) learnServerIpInfo(parent context.Context, tag string, out *outboundState, exit *ipinfo.IpInfo) {
+	if parent.Err() != nil || adapter.ServerAddress(m.outboundManager, tag) == "" {
 		return // no single server, so nothing to learn: no goroutine and no hold for it
 	}
 	out.mu.Lock()
@@ -156,8 +165,11 @@ func (m *OutboundMonitoring) learnServerIpInfo(tag string, out *outboundState, e
 	go func() {
 		defer release()
 		// as long as the exit's lookup may take: time for a few services that do not answer
-		ctx, cancel := context.WithTimeout(m.ctx, ipinfo.LookupTries*m.timeoutFactor(out.outbound)*m.urlTestTimeout)
+		ctx, cancel := context.WithTimeout(parent, ipinfo.LookupTries*m.timeoutFactor(out.outbound)*m.urlTestTimeout)
 		defer cancel()
+		if ctx.Err() != nil {
+			return
+		}
 		info := m.serverIpInfoOf(ctx, tag, out.outbound, exit, known, knownFromCache)
 		if info == nil {
 			return
@@ -169,6 +181,10 @@ func (m *OutboundMonitoring) learnServerIpInfo(tag string, out *outboundState, e
 			return // removed or replaced meanwhile: the answer is about the old one's server
 		}
 		state.mu.Lock()
+		if parent.Err() != nil {
+			state.mu.Unlock()
+			return
+		}
 		state.history.ServerIpInfo = info
 		state.history.ServerIpInfoFromCache = false
 		// under a staged test's early miss the delay is no result yet (applyInterim): the storage

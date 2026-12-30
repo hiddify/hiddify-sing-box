@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -135,10 +136,10 @@ func TestH_MonitoringLateIpOfAReplacedOutboundDropped(t *testing.T) {
 	m := newTestMonitor(t, nil, option.MonitoringOptions{Interval: badoption.Duration(time.Hour)}, old)
 	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
 	previous := &outboundState{outbound: &fakeOutbound{tag: "node"}}
-	m.recordExitIpInfo("node", previous, &ipinfo.IpInfo{IP: "198.51.100.9", CountryCode: "FR"})
+	m.recordExitIpInfo(t.Context(), "node", previous, &ipinfo.IpInfo{IP: "198.51.100.9", CountryCode: "FR"})
 	require.Nil(t, m.getUrlTest("node").IpInfo, "the answer of a replaced outbound was written to the new one")
 
-	m.recordExitIpInfo("node", m.reg().outbounds["node"], &ipinfo.IpInfo{IP: "203.0.113.7", CountryCode: "DE"})
+	m.recordExitIpInfo(t.Context(), "node", m.reg().outbounds["node"], &ipinfo.IpInfo{IP: "203.0.113.7", CountryCode: "DE"})
 	require.Equal(t, "DE", m.getUrlTest("node").IpInfo.CountryCode)
 }
 
@@ -203,6 +204,102 @@ func TestH_MonitoringSilentIpServiceDoesNotEndTheLookup(t *testing.T) {
 	options.URLTestTimeout = badoption.Duration(300 * time.Millisecond)
 	m := newTestMonitor(t, nil, options, out)
 	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
-	info := m.lookUpExit("node", m.reg().outbounds["node"])
+	info := m.lookUpExit(t.Context(), "node", m.reg().outbounds["node"])
 	require.NotNil(t, info, "the silent service ended the lookup")
+}
+
+func TestH_MonitoringSleepCancelsIpLookup(t *testing.T) {
+	release := make(chan struct{})
+	var lookups, dials atomic.Int32
+	server, dial := exitServer(t, release, &lookups)
+	out := &fakeLazy{fakeOutbound: fakeOutbound{tag: "node", dial: func(ctx context.Context, network string, to M.Socksaddr) (net.Conn, error) {
+		dials.Add(1)
+		return dial(ctx, network, to)
+	}}}
+	cache := &fakeCache{data: map[string]*adapter.SavedBinary{}}
+	previous := newTestMonitor(t, cache, exitOptions(server), out)
+	require.NoError(t, htest.Start(previous, adapter.StartStateInitialize))
+	setHistory(previous, "node", 77, false, &ipinfo.IpInfo{IP: "198.51.100.7", CountryCode: "NL"})
+	require.NoError(t, previous.saveHistory())
+	m := newServerTestMonitor(t, cache, exitOptions(server), map[string]string{"node": "203.0.113.7"}, out)
+	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
+	require.NoError(t, htest.Start(m, adapter.StartStatePostStart))
+	require.Eventually(t, func() bool { return lookups.Load() == 1 }, 2*time.Second, 5*time.Millisecond)
+
+	m.pause.DevicePause()
+	require.Eventually(t, func() bool { return !out.Loaded() }, time.Second, 5*time.Millisecond, "sleep left the IP lookup holding the proxy")
+	require.EqualValues(t, 2, dials.Load(), "only the URL test and the first IP request")
+	cached := m.OutboundHistory("node")
+	require.True(t, cached.IpInfoFromCache)
+	require.Equal(t, "198.51.100.7", cached.IpInfo.IP)
+
+	close(release)
+	m.pause.DeviceWake()
+	require.NoError(t, m.TestNow("node"))
+	require.Eventually(t, func() bool {
+		his := m.OutboundHistory("node")
+		return lookups.Load() == 2 && !out.Loaded() && !his.IpInfoFromCache && his.IpInfo != nil && his.IpInfo.IP == "203.0.113.7" && his.IpInfo.CountryCode == "DE"
+	}, 2*time.Second, 5*time.Millisecond, "the next test did not retry the cancelled lookup")
+}
+
+func TestH_MonitoringWakeBeforeIpLookupsRelease(t *testing.T) {
+	ready := make(chan struct{})
+	close(ready)
+	var answers atomic.Int32
+	server, dial := exitServer(t, ready, &answers)
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	var outbounds []adapter.Outbound
+	var blocked atomic.Int32
+	var retry atomic.Pointer[fakeLazy]
+	var nodes []*fakeLazy
+	for i := 0; i < ipLookupSlots+1; i++ {
+		out := &fakeLazy{fakeOutbound: fakeOutbound{tag: fmt.Sprint("node", i)}}
+		var dials atomic.Int32
+		out.dial = func(ctx context.Context, network string, to M.Socksaddr) (net.Conn, error) {
+			if dials.Add(1) == 2 && blocked.Add(1) <= ipLookupSlots {
+				retry.Store(out)
+				<-ctx.Done()
+				<-release // the old dial is still unwinding when the device wakes
+				return nil, ctx.Err()
+			}
+			return dial(ctx, network, to)
+		}
+		nodes = append(nodes, out)
+		outbounds = append(outbounds, out)
+	}
+	m := newTestMonitor(t, nil, exitOptions(server), outbounds...)
+	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
+	require.NoError(t, htest.Start(m, adapter.StartStatePostStart))
+	require.Eventually(t, func() bool {
+		held := 0
+		for _, out := range nodes {
+			if out.Loaded() {
+				held++
+			}
+			if his := m.OutboundHistory(out.Tag()); his == nil || !Worked(his.Delay, his.IsFromCache) {
+				return false
+			}
+		}
+		return held == ipLookupSlots && blocked.Load() == ipLookupSlots && retry.Load() != nil
+	}, 2*time.Second, 5*time.Millisecond)
+
+	m.pause.DevicePause()
+	m.pause.DeviceWake()
+	tag := retry.Load().Tag()
+	require.NoError(t, m.TestNow(tag))
+	require.Eventually(t, func() bool { return retry.Load().peak.Load() > 1 && retry.Load().held.Load() == 1 }, time.Second, 5*time.Millisecond)
+	unblock()
+	require.Eventually(t, func() bool {
+		for _, out := range nodes {
+			if out.Loaded() {
+				return false
+			}
+		}
+		his := m.OutboundHistory(tag)
+		return his.IpInfo != nil && his.IpInfo.IP == "203.0.113.7" && his.IpInfo.CountryCode == "DE"
+	}, 2*time.Second, 5*time.Millisecond, "the fresh test lost its lookup")
+	require.EqualValues(t, ipLookupSlots, blocked.Load(), "a pre-sleep queue entry ran after wake")
+	require.EqualValues(t, 1, answers.Load())
 }

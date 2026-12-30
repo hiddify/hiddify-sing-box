@@ -6,6 +6,7 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/hiddify/ipinfo"
+	"github.com/sagernet/sing/service/pause"
 )
 
 // ipLookupSlots is how many exit IP lookups run at once. Each is a handshake through a proxy;
@@ -30,24 +31,72 @@ const ipLookupSlots = 4
 // and is not let go between them, so the lookup never creates it again. Only a lookup that has to
 // wait for a slot lets it go, see ipLookupQueue.
 func (m *OutboundMonitoring) learnIpInfo(tag string, out *outboundState, due bool, hold func()) {
+	q := &m.ipWaiting
+	if m.pause != nil && m.pause.IsDevicePaused() {
+		hold()
+		return
+	}
+	q.access.Lock()
+	if q.asleep || m.ctx.Err() != nil {
+		q.access.Unlock()
+		hold()
+		return
+	}
+	if q.awake == nil {
+		q.awake, q.cancel = context.WithCancel(m.ctx)
+	}
+	ctx := q.awake
 	if !due {
-		m.learnServerIpInfo(tag, out, nil) // holds it on its own, before the test lets it go
+		q.access.Unlock()
+		m.learnServerIpInfo(ctx, tag, out, nil)
 		hold()
 		return
 	}
-	if _, running := m.ipLookingUp.LoadOrStore(out.outbound, struct{}{}); running {
-		hold()
-		return // its end learns the server too
-	}
-	if m.ipWaiting.add(m.ipLookups, ipLookup{tag, out}) {
+	lookup := ipLookup{ctx, tag, out}
+	_, running := m.ipLookingUp.LoadOrStore(out.outbound, ctx)
+	queued := !running && q.add(m.ipLookups, lookup)
+	q.access.Unlock()
+	if running || queued {
 		hold()
 		return
 	}
-	go m.runIpLookup(ipLookup{tag, out}, hold)
+	go m.runIpLookup(lookup, hold)
+}
+
+// A wake can arrive before cancelled dials release their slots. Drop the queue
+// on sleep and let later tests use a fresh context even while those dials unwind.
+func (m *OutboundMonitoring) ipLookupsFollowPause(scope *adapter.Scope) {
+	if m.pause == nil {
+		return
+	}
+	element := m.pause.RegisterCallback(func(event int) {
+		if event != pause.EventDevicePaused && event != pause.EventDeviceWake {
+			return
+		}
+		q := &m.ipWaiting
+		q.access.Lock()
+		q.asleep = event == pause.EventDevicePaused
+		if !q.asleep {
+			q.access.Unlock()
+			return
+		}
+		cancel := q.cancel
+		q.awake, q.cancel, q.waiting = nil, nil, nil
+		m.ipLookingUp.Clear()
+		q.access.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+	})
+	scope.Add(func() error {
+		m.pause.UnregisterCallback(element)
+		return nil
+	})
 }
 
 // ipLookup is an exit IP lookup to run.
 type ipLookup struct {
+	ctx context.Context
 	tag string
 	out *outboundState
 }
@@ -58,13 +107,14 @@ type ipLookup struct {
 // ended the VPN at its 50 MB. The price is that a lazy outbound may be created again for its lookup.
 type ipLookupQueue struct {
 	access  sync.Mutex
+	asleep  bool
+	awake   context.Context
+	cancel  context.CancelFunc
 	waiting []ipLookup
 }
 
-// add queues lookup when no slot is free; else it takes the slot, and the caller runs the lookup.
+// With access held, add queues lookup when no slot is free; else it takes the slot, and the caller runs the lookup.
 func (q *ipLookupQueue) add(slots chan struct{}, lookup ipLookup) (queued bool) {
-	q.access.Lock()
-	defer q.access.Unlock()
 	select {
 	case slots <- struct{}{}:
 		return false
@@ -94,22 +144,25 @@ func (q *ipLookupQueue) next(slots chan struct{}) (lookup ipLookup, found bool) 
 func (m *OutboundMonitoring) runIpLookup(lookup ipLookup, hold func()) {
 	defer hold()
 	tag, out := lookup.tag, lookup.out
-	info := m.lookUpExit(tag, out)
-	m.ipLookingUp.Delete(out.outbound)
+	info := m.lookUpExit(lookup.ctx, tag, out)
+	m.ipLookingUp.CompareAndDelete(out.outbound, lookup.ctx)
+	if lookup.ctx.Err() != nil {
+		info = nil
+	}
 	if info != nil {
-		m.recordExitIpInfo(tag, out, info)
+		m.recordExitIpInfo(lookup.ctx, tag, out, info)
 	}
 	m.nextIpLookup()
 	if info != nil {
 		m.saveLateIpInfo()
 	}
-	if m.ctx.Err() != nil {
+	if lookup.ctx.Err() != nil {
 		return
 	}
 	if !m.registeredNow(tag, out) {
 		return // a hot reload meanwhile replaced it: the server to learn is the new one's
 	}
-	m.learnServerIpInfo(tag, out, info) // the exit tells whether the server is it; held still
+	m.learnServerIpInfo(lookup.ctx, tag, out, info) // the exit tells whether the server is it; held still
 }
 
 // nextIpLookup starts the next lookup that is still wanted in the slot of one that ended.
@@ -119,11 +172,11 @@ func (m *OutboundMonitoring) nextIpLookup() {
 		if !found {
 			return
 		}
-		if m.ctx.Err() == nil && m.registeredNow(lookup.tag, lookup.out) {
+		if lookup.ctx.Err() == nil && m.registeredNow(lookup.tag, lookup.out) {
 			go m.runIpLookup(lookup, adapter.AcquireOutbound(lookup.out.outbound))
 			return
 		}
-		m.ipLookingUp.Delete(lookup.out.outbound) // closed, or replaced while it waited
+		m.ipLookingUp.CompareAndDelete(lookup.out.outbound, lookup.ctx) // closed, asleep or replaced while it waited
 	}
 }
 
@@ -136,9 +189,12 @@ func (m *OutboundMonitoring) registeredNow(tag string, out *outboundState) bool 
 // lookUpExit asks, through the outbound, where its exit is; nil when the lookup failed or the
 // monitoring was closed. Each service may take as long as a URL test: with that as the time of the
 // whole lookup, the first one that did not answer ended it, and no other was asked.
-func (m *OutboundMonitoring) lookUpExit(tag string, out *outboundState) *ipinfo.IpInfo {
-	ctx, cancel := context.WithTimeout(m.ctx, ipinfo.LookupTries*m.timeoutFactor(out.outbound)*m.urlTestTimeout)
+func (m *OutboundMonitoring) lookUpExit(parent context.Context, tag string, out *outboundState) *ipinfo.IpInfo {
+	ctx, cancel := context.WithTimeout(parent, ipinfo.LookupTries*m.timeoutFactor(out.outbound)*m.urlTestTimeout)
 	defer cancel()
+	if ctx.Err() != nil {
+		return nil
+	}
 	info, _, err := ipinfo.GetIpInfo(m.logger, ctx, out.outbound, m.ipInfoURL)
 	if err != nil {
 		m.logger.Info("MONITORING IP of ", tag, ": unknown: ", err)
@@ -154,7 +210,7 @@ func (m *OutboundMonitoring) lookUpExit(tag string, out *outboundState) *ipinfo.
 // recordExitIpInfo stores the exit's IP info looked up through out, merged into what is known.
 // The delay of the test is not touched: it is already the result, and a later test's result is
 // left as it is.
-func (m *OutboundMonitoring) recordExitIpInfo(tag string, out *outboundState, info *ipinfo.IpInfo) {
+func (m *OutboundMonitoring) recordExitIpInfo(ctx context.Context, tag string, out *outboundState, info *ipinfo.IpInfo) {
 	// the state of now: a hot reload meanwhile gave every outbound a new one (buildRegistry), and
 	// what is written to the old one is lost
 	state, registered := m.reg().outbounds[tag]
@@ -162,6 +218,11 @@ func (m *OutboundMonitoring) recordExitIpInfo(tag string, out *outboundState, in
 		return // removed or replaced meanwhile: the answer is about the old one's exit
 	}
 	state.mu.Lock()
+	// Sleep cancels this context before wake can start a newer lookup.
+	if ctx.Err() != nil {
+		state.mu.Unlock()
+		return
+	}
 	state.history.IpInfo = mergeIpInfo(state.history.IpInfo, info)
 	state.history.IpInfoFromCache = false
 	// under a staged test's early miss the delay is no result yet (applyInterim): the storage

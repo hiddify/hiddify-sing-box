@@ -111,6 +111,7 @@ It does not. It finds out which outbounds work, so groups can avoid the blocked 
   lookups run at once, and one per outbound: a test that answers while its lookup runs starts no
   other. A lookup that waits for its turn does not keep a lazy outbound loaded. A failed lookup
   leaves the IP information as it was, and the next working test asks again.
+- When the device sleeps, monitoring cancels IP lookups for the exit and the server and skips queued lookups. The next successful test after wake retries any lookup still due.
 - When the network changes, every outbound is tested again 2 seconds after the last change. While the device sleeps
   nothing is tested for it: the wake has one retest, however often the network changed.
   A test broken by the network reset runs again.
