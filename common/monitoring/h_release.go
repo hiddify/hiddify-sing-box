@@ -13,7 +13,9 @@ func (m *OutboundMonitoring) HRelease() {
 	k := &m.keepTop
 	k.access.Lock()
 	defer k.access.Unlock()
-	k.on, k.closed = false, true
-	k.tags, k.loaded, k.batch, k.kept, k.guests, k.searching = nil, nil, nil, nil, nil, nil
+	k.closed.Store(true)
+	k.on = false
+	k.tellLocked()
+	k.tags, k.groups, k.loaded, k.batch, k.kept, k.guests, k.searching = nil, nil, nil, nil, nil, nil, nil
 	k.owners, k.pings = make(map[string]adapter.Outbound), make(map[string]*topPing)
 }

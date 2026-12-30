@@ -17,10 +17,10 @@ import (
 // A group's best are its answering outbounds, fastest first, then the untested, then the ones
 // that timed out; only the lazy ones keep top manages count, and a count of 0 is 1.
 func TestH_KeepTopGroupBest(t *testing.T) {
-	owners := map[string]adapter.Outbound{}
 	order := []string{"a", "b", "c", "d", "e"}
-	for _, tag := range order {
-		owners[tag] = &fakeOutbound{tag: tag}
+	places := map[string]int{}
+	for i, tag := range order {
+		places[tag] = i
 	}
 	pings := map[string]*topPing{
 		"a": {Delay: timeoutPing},
@@ -28,11 +28,12 @@ func TestH_KeepTopGroupBest(t *testing.T) {
 		"d": {Delay: 100},
 	}
 	best := func(count int, outbounds ...string) []string {
-		return groupBest(option.KeepTopGroupOptions{Outbounds: outbounds, Count: count}, order, owners, pings)
+		return newTopGroup(option.KeepTopGroupOptions{Outbounds: outbounds, Count: count}, order, places).best(pings)
 	}
 	require.Equal(t, []string{"d", "b"}, best(2, "a", "b", "c", "d", "e"))
 	require.Equal(t, []string{"d", "b", "c", "e"}, best(4, "a", "b", "c", "d", "e"))
 	require.Equal(t, []string{"c"}, best(0, "a", "c", "e"), "untested before timed out, in the config's order")
+	require.Equal(t, []string{"d", "c"}, best(2, "e", "d", "c", "d", "c"), "each once, whatever the group's order")
 	require.Equal(t, []string{"a", "b"}, best(3, "a", "b", "plain"), "only the managed ones, and all of them when they fit")
 }
 

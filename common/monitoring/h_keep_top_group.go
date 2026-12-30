@@ -2,9 +2,7 @@ package monitoring
 
 import (
 	"slices"
-	"sort"
 
-	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/option"
 )
 
@@ -16,44 +14,67 @@ import (
 // faster one takes the place of a slower one, and one that stops answering gives its place to the
 // next. Only these join the outbounds in use, not the whole group.
 
-// groupBest are the outbounds of group that keep top keeps in use for it: of the lazy ones it
-// manages (owners), the count best by their pings; order is the config's order of the lazy ones.
-func groupBest(group option.KeepTopGroupOptions, order []string, owners map[string]adapter.Outbound, pings map[string]*topPing) []string {
-	count := group.Count
-	if count <= 0 {
-		count = 1
-	}
-	var members []string
+// topGroup is a group of keep top with what does not change from one test to the next: a group can
+// be a whole subscription of ten thousand and more, and its best are looked for after every test.
+type topGroup struct {
+	members []string // the lazy ones keep top manages, each once, in the config's order
+	count   int
+}
+
+// newTopGroup is group with its members of tags, the outbounds keep top manages in the config's
+// order; places is where each of them is in tags.
+func newTopGroup(group option.KeepTopGroupOptions, tags []string, places map[string]int) topGroup {
+	var at []int
 	for _, tag := range group.Outbounds {
-		if _, managed := owners[tag]; managed && !slices.Contains(members, tag) {
-			members = append(members, tag)
+		if place, managed := places[tag]; managed {
+			at = append(at, place)
 		}
 	}
-	if len(members) <= count {
-		return members
+	slices.Sort(at)
+	at = slices.Compact(at)
+	members := make([]string, len(at))
+	for i, place := range at {
+		members[i] = tags[place]
 	}
-	rank := func(tag string) (int, int32) {
-		ping := pings[tag]
-		switch {
+	return topGroup{members: members, count: max(group.Count, 1)}
+}
+
+// best are the outbounds that keep top keeps in use for the group: the count best by their pings.
+// It goes through the members once. The result is not to be changed: it may be the members.
+func (g topGroup) best(pings map[string]*topPing) []string {
+	if len(g.members) <= g.count {
+		return g.members
+	}
+	type ranked struct {
+		tag   string
+		class int
+		delay int32
+	}
+	best := make([]ranked, 0, g.count+1)
+	for _, tag := range g.members {
+		member := ranked{tag: tag}
+		switch ping := pings[tag]; {
 		case ping == nil || ping.Delay == 0:
-			return 1, 0
+			member.class = 1
 		case pingAlive(ping.Delay):
-			return 0, ping.Delay
+			member.delay = ping.Delay
 		default:
-			return 2, 0
+			member.class = 2
 		}
+		// after the ones as good as it: they are before it in the config
+		at := len(best)
+		for at > 0 && (member.class < best[at-1].class || member.class == best[at-1].class && member.delay < best[at-1].delay) {
+			at--
+		}
+		if at == g.count {
+			continue
+		}
+		best = slices.Insert(best, at, member)
+		best = best[:min(len(best), g.count)]
 	}
-	position := func(tag string) int { return slices.Index(order, tag) }
-	sort.SliceStable(members, func(i, j int) bool {
-		ci, di := rank(members[i])
-		cj, dj := rank(members[j])
-		if ci != cj {
-			return ci < cj
-		}
-		if di != dj {
-			return di < dj
-		}
-		return position(members[i]) < position(members[j])
-	})
-	return members[:count]
+	tags := make([]string, len(best))
+	for i, member := range best {
+		tags[i] = member.tag
+	}
+	return tags
 }
