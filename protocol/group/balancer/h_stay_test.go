@@ -88,22 +88,42 @@ func TestH_BalancerLooksAgainWhenTheStayIsOver(t *testing.T) {
 func TestH_LowestDelayStayLeft(t *testing.T) {
 	s := NewLowestDelay(outs(newFake("a"), newFake("b")), option.BalancerOutboundOptions{})
 	s.stay = 100 * time.Millisecond
-	require.Zero(t, s.stayLeft(), "nothing was chosen")
+	require.False(t, looksAgain(s), "nothing was chosen")
 	s.UpdateOutboundsInfo(hHistory{"a": timeout(), "b": his(300)})
 	require.Equal(t, "b", s.Now())
-	require.Zero(t, s.stayLeft(), "no other one answers")
+	require.False(t, looksAgain(s), "no other one answers")
 	s.UpdateOutboundsInfo(hHistory{"a": his(290), "b": his(300)})
-	require.Zero(t, s.stayLeft(), "not faster by the tolerance: the stay is not what keeps b")
+	require.False(t, looksAgain(s), "not faster by the tolerance: the stay is not what keeps b")
 	s.UpdateOutboundsInfo(hHistory{"a": his(50), "b": his(300)})
 	require.Equal(t, "b", s.Now())
-	left := s.stayLeft()
+	left, turnedDown := s.stayLeft()
+	require.True(t, turnedDown)
 	require.Greater(t, left, time.Duration(0))
 	require.LessOrEqual(t, left, s.stay)
 	time.Sleep(left)
-	require.Zero(t, s.stayLeft(), "over: the group looks once, not again and again")
+	require.True(t, looksAgain(s), "over: the group looks once ...")
+	require.False(t, looksAgain(s), "... not again and again")
 	s.UpdateOutboundsInfo(hHistory{"a": his(50), "b": his(300)})
 	require.Equal(t, "a", s.Now())
-	require.Zero(t, s.stayLeft())
+	require.False(t, looksAgain(s))
+}
+
+// The stay may end after the strategy turned the faster member down and before the group sets its timer: it looks
+// again at once then. It did not, and stayed on the slow member until the next result.
+func TestH_BalancerStayOverBeforeTheTimer(t *testing.T) {
+	s := NewLowestDelay(outs(newFake("a"), newFake("b")), option.BalancerOutboundOptions{})
+	s.stay = 100 * time.Millisecond
+	s.UpdateOutboundsInfo(hHistory{"a": timeout(), "b": his(300)})
+	s.UpdateOutboundsInfo(hHistory{"a": his(50), "b": his(300)})
+	require.Equal(t, "b", s.Now())
+	time.Sleep(s.stay)
+	lb := &Balancer{strategyFn: s}
+	select {
+	case <-lb.stayOver():
+	case <-time.After(time.Second):
+		t.Fatal("the group does not look again")
+	}
+	require.Nil(t, lb.stayOver(), "once, also when a running cycle holds the selection and the strategy is not asked")
 }
 
 // Both networks move in the one round after the stay. When TCP was looked at first, its move started the stay
@@ -119,6 +139,11 @@ func TestH_LowestDelayMovesBothNetworks(t *testing.T) {
 			require.Equal(t, "a", s.Select(adapter.InboundContext{}, network, true).Tag(), network)
 		}
 	}
+}
+
+func looksAgain(s *LowestDelay) bool {
+	_, turnedDown := s.stayLeft()
+	return turnedDown
 }
 
 type slowConn struct {

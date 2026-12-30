@@ -14,25 +14,28 @@ import "time"
 
 // stayer is a strategy whose choice stays for a while.
 type stayer interface {
-	// stayLeft is how long the stay goes on for which a faster member was turned down; 0 when none was, or
-	// when it is over.
-	stayLeft() time.Duration
+	// stayLeft is how long the stay goes on for which a faster member was turned down, and whether one was.
+	// Once the stay is over it says so one time only: a running cycle may hold the selection (h_cycle_hold.go),
+	// and the strategy is not asked then.
+	stayLeft() (left time.Duration, turnedDown bool)
 }
 
-func (s *LowestDelay) stayLeft() time.Duration {
+func (s *LowestDelay) stayLeft() (left time.Duration, turnedDown bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.turnedDown {
-		return 0
+		return 0, false
 	}
-	return max(s.stay-time.Since(s.switchedAt), 0)
+	left = max(s.stay-time.Since(s.switchedAt), 0)
+	s.turnedDown = left > 0
+	return left, true
 }
 
 // stayOver tells when to look again; nil, which never does, when there is no reason to.
 func (s *Balancer) stayOver() <-chan time.Time {
 	if strategy, stays := s.strategyFn.(stayer); stays {
-		if left := strategy.stayLeft(); left > 0 {
-			return time.After(left)
+		if left, turnedDown := strategy.stayLeft(); turnedDown {
+			return time.After(left) // at once when it ended since the strategy decided
 		}
 	}
 	return nil
