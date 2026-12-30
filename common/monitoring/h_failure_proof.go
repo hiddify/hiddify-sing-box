@@ -167,6 +167,10 @@ func (m *OutboundMonitoring) siteThatAnswers(state *outboundState, sites []strin
 // member may be the same outbound, nor a direct one, which says nothing of what a proxy can carry,
 // nor one that goes through this outbound.
 func (m *OutboundMonitoring) othersWorking(state *outboundState) []adapter.Outbound {
+	// Check again when a queued comparison runs after a schedule change.
+	if check := m.failureCheck.Load(); check == nil || check.disableComparison {
+		return nil
+	}
 	type candidate struct {
 		outbound adapter.Outbound
 		carried  bool

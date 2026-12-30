@@ -54,9 +54,10 @@ const (
 
 // failureCheck is the failure check of the options; nil is off.
 type failureCheck struct {
-	failures    int
-	window      time.Duration
-	minInterval time.Duration
+	failures          int
+	window            time.Duration
+	minInterval       time.Duration
+	disableComparison bool
 }
 
 func failureCheckOf(options option.MonitoringOptions) *failureCheck {
@@ -64,9 +65,10 @@ func failureCheckOf(options option.MonitoringOptions) *failureCheck {
 		return nil
 	}
 	check := &failureCheck{
-		failures:    options.FailureCheck.Failures,
-		window:      options.FailureCheck.Window.Build(),
-		minInterval: options.FailureCheck.MinInterval.Build(),
+		failures:          options.FailureCheck.Failures,
+		window:            options.FailureCheck.Window.Build(),
+		minInterval:       options.FailureCheck.MinInterval.Build(),
+		disableComparison: options.FailureCheck.DisableComparison,
 	}
 	if check.failures <= 0 {
 		check.failures = defaultFailureCheckFailures
