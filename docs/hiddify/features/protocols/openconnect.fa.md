@@ -19,6 +19,7 @@ OpenConnect به سرورهای VPN سازمانی وصل می‌شود: Cisco A
 ورود و تونل داخل TLS و روی یک پورت HTTPS عادی است، پس فیلتر یک اتصال TLS می‌بیند. AnyConnect بعد از آن اگر بتواند
 بسته‌ها را به DTLS روی UDP می‌برد؛ `no_udp` آن‌ها را در TCP نگه می‌دارد، برای جایی که UDP بسته یا زیر نظر است. فیلتری
 که با IP مسدود کند، یا کلاینت TLS یا درخواست‌های این VPNها را بشناسد، باز هم می‌تواند آن را ببندد.
+ocserv در حالت استتار برای هر کس که بدون رمز آن (`camouflage_secret`) سراغش برود شبیه یک سایت است.
 
 ## چطور کار می‌کند
 
@@ -59,7 +60,9 @@ OpenConnect به سرورهای VPN سازمانی وصل می‌شود: Cisco A
 | `flavor` | `anyconnect` (پیش‌فرض، برای ocserv هم)، `gp`، `fortinet`، `f5`، `pulse` یا `nc` |
 | `username`، `password` | حساب |
 | `auth_group` | گروه ورود، با نام یا مقدارش، وقتی سرور چند گروه دارد |
+| `camouflage_secret` | رمز استتار ocserv با `camouflage = true`: همان که بعد از `?` در نشانی‌اش می‌آید. همان‌طور که هست، فقط به `server` و فقط با نوع `anyconnect` فرستاده می‌شود |
 | `no_udp` | بسته‌ها در TCP بمانند |
+| `base_mtu` | MTU شبکهٔ زیر تونل، پیش‌فرض ۱۴۰۶. جایی که بسته‌های بزرگ گم می‌شوند، مقدار کمتر کمک می‌کند |
 | `tls` | همیشه روشن است؛ `enabled` و `utls` ندارد. `peer_fingerprint` گواهی سرور را ثابت می‌کند |
 
 بقیهٔ فیلدها همان بالادستی است.
@@ -69,13 +72,13 @@ OpenConnect به سرورهای VPN سازمانی وصل می‌شود: Cisco A
 </div>
 
 ```
-openconnect://user:pass@host:port/path?flavor=anyconnect&group=Staff&sni=&insecure=1&pin=pin-sha256:...&no_udp=1#name
+openconnect://user:pass@host:port/path?flavor=anyconnect&group=Staff&sni=&insecure=1&pin=pin-sha256:...&no_udp=1&secret=...&bmtu=1300#name
 ```
 
 <div dir="rtl">
 
 اگر پورت نباشد ۴۴۳ است و فقط سرور لازم است. `insecure=1` بررسی گواهی را کنار می‌گذارد؛ `pin` فقط به همین گواهی‌ها
-اعتماد می‌کند.
+اعتماد می‌کند. `secret` همان `camouflage_secret` و `bmtu` همان `base_mtu` است؛ `bmtu` نامعتبر کنار گذاشته می‌شود.
 
 ## وقتی وصل نمی‌شود
 
@@ -88,6 +91,9 @@ openconnect://user:pass@host:port/path?flavor=anyconnect&group=Staff&sni=&insecu
 متن‌ها همان متن‌های کلاینت OpenVPN است. برای اعتماد به گواهی، `tls.peer_fingerprint` را `sha256:` و ۶۴ رقم بدون دونقطه
 بگذارید. بدون کاربر به چیزی اعتماد نمی‌شود.
 سروری که گواهی‌اش ثابت شده و کلید دیگری نشان می‌دهد هم با `peer fingerprint mismatch` و اثر انگشت تازه خطا می‌دهد.
+
+خطای `HTTP 401` یا `HTTP 404` در همان درخواست اول می‌تواند از ocserv در حالت استتار هم باشد که `camouflage_secret` آن نیست یا اشتباه است: در این
+حالت مثل یک سایت پاسخ می‌دهد.
 
 ## محدودیت‌ها
 

@@ -349,4 +349,6 @@ replace github.com/sagernet/sing => ../replace/sing
 
 replace github.com/sagernet/sing-openvpn => ../replace/sing-openvpn
 
+replace github.com/sagernet/sing-openconnect => ../replace/sing-openconnect
+
 replace github.com/sagernet/sing-sstp => ../replace/sing-sstp

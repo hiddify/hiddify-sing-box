@@ -17,6 +17,7 @@ connect, and hiddify-core imports `openconnect://` links. This page covers only 
 The sign-in and the tunnel run inside TLS on a normal HTTPS port, so a filter sees a TLS connection. AnyConnect then
 moves the packets to DTLS over UDP when it can; `no_udp` keeps them in TCP, where UDP is blocked or watched. A
 filter that blocks by IP, or that knows the TLS client or the requests of these VPNs, can still block it.
+An ocserv in camouflage looks like a website to anyone who probes it without its secret (`camouflage_secret`).
 
 ## How it works
 
@@ -54,7 +55,9 @@ filter that blocks by IP, or that knows the TLS client or the requests of these 
 | `flavor` | `anyconnect` (default, also ocserv), `gp`, `fortinet`, `f5`, `pulse` or `nc` |
 | `username`, `password` | the account |
 | `auth_group` | the group to sign in to, by its name or value, when the server lists several |
+| `camouflage_secret` | the `camouflage_secret` of an ocserv with `camouflage = true`: what follows `?` in its address. It is sent as it is, only to `server` and only with the `anyconnect` flavor |
 | `no_udp` | keep the packets in TCP |
+| `base_mtu` | the MTU of the network under the tunnel, 1406 by default. A lower one helps where large packets are lost |
 | `tls` | always on; it has no `enabled` and no `utls`. `peer_fingerprint` pins the server's certificate |
 
 The other fields are upstream's.
@@ -62,11 +65,12 @@ The other fields are upstream's.
 A link becomes this endpoint in hiddify-core (ray2sing):
 
 ```
-openconnect://user:pass@host:port/path?flavor=anyconnect&group=Staff&sni=&insecure=1&pin=pin-sha256:...&no_udp=1#name
+openconnect://user:pass@host:port/path?flavor=anyconnect&group=Staff&sni=&insecure=1&pin=pin-sha256:...&no_udp=1&secret=...&bmtu=1300#name
 ```
 
 The port is 443 when it is left out, and only the server is required. `insecure=1` skips the certificate check;
-`pin` trusts these certificates alone.
+`pin` trusts these certificates alone. `secret`
+is `camouflage_secret` and `bmtu` is `base_mtu`; a `bmtu` that is no MTU is left out.
 
 ## When it cannot connect
 
@@ -79,6 +83,9 @@ The port is 443 when it is left out, and only the server is required. `insecure=
 The words are those of the OpenVPN client. To trust the certificate, set `tls.peer_fingerprint` to `sha256:` and
 the 64 digits without colons. Nothing is trusted without the user. A pinned server that shows another key fails the same
 way, with `peer fingerprint mismatch` and the new fingerprint.
+
+`HTTP 401` or `HTTP 404` at the first request can also be an ocserv in camouflage whose `camouflage_secret` is missing or wrong:
+it answers as a website then.
 
 ## Limits
 

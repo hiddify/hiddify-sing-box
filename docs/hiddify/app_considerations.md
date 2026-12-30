@@ -22,6 +22,11 @@ do about it. Items marked **Required** break or misbehave until they are handled
 
 ## OpenConnect
 
+- **Required: a fork of sing-openconnect (hiddify-app#3175).** `replace/sing-openconnect` (fork `github.com/hiddify/sing-openconnect`,
+  branch `hiddify`) sends the camouflage secret of an ocserv. hiddify-core's and ray2sing's `go.mod` need
+  `replace github.com/sagernet/sing-openconnect => ./hiddify-sing-box/replace/sing-openconnect` (`../` in ray2sing), or the core does not compile.
+- **`camouflage_secret`** is a sensitive field: an app before it cannot open a protected profile that has it, and asks to be updated. Links
+  have it as `secret=`, and `base_mtu` as `bmtu=`. See [OpenConnect](features/protocols/openconnect.en.md).
 - **It says why it cannot sign in (hiddify-app#3102).** `openconnect` reports `StatusError` in the words of the OpenVPN client, so the app's
   prompt works for it: `authentication failed: ...` asks for the user name and password, `authentication failed: dynamic challenge
   required: ...` is something they do not answer (show it). `peer-fingerprint AB:CD:...` is the SHA-256 of the **public key** here, unlike

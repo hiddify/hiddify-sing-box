@@ -5818,6 +5818,10 @@
               "type": "string",
               "x-sensitive": true
             },
+            "camouflage_secret": {
+              "type": "string",
+              "x-sensitive": true
+            },
             "token": {
               "$ref": "#/$defs/OpenConnectTokenOptions",
               "x-sensitive": true

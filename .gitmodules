@@ -63,3 +63,7 @@
 	path = replace/sing-sstp
 	url = https://github.com/hiddify/sing-sstp.git
 	branch = hiddify
+[submodule "replace/sing-openconnect"]
+	path = replace/sing-openconnect
+	url = https://github.com/hiddify/sing-openconnect.git
+	branch = hiddify

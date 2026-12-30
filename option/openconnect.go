@@ -16,6 +16,7 @@ type OpenConnectEndpointOptions struct {
 	Password                       string                               `json:"password,omitempty"`
 	AuthGroup                      string                               `json:"auth_group,omitempty"`
 	Cookie                         string                               `json:"cookie,omitempty"`
+	CamouflageSecret               string                               `json:"camouflage_secret,omitempty"` //H
 	Token                          *OpenConnectTokenOptions             `json:"token,omitempty"`
 	ReportedOS                     string                               `json:"reported_os,omitempty"`
 	UserAgent                      string                               `json:"user_agent,omitempty"`

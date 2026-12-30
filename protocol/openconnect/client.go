@@ -310,6 +310,7 @@ func (e *Endpoint) buildClientOptions(options option.OpenConnectEndpointOptions,
 		Password:                       options.Password,
 		AuthGroup:                      options.AuthGroup,
 		Cookie:                         options.Cookie,
+		CamouflageSecret:               options.CamouflageSecret, //H
 		Token:                          tokenOptions,
 		ReportedOS:                     options.ReportedOS,
 		UserAgent:                      options.UserAgent,
