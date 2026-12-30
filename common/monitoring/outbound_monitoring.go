@@ -133,6 +133,7 @@ type OutboundMonitoring struct {
 
 	retestGap     time.Duration // H: see h_retest_gap.go
 	networkRetest *time.Timer   // H: the pending retest after a network change, guarded by access
+	retestOnWake  atomic.Bool   // H: a retest waits for the device to wake, see h_retest_sleep.go
 	cycleAgain    atomic.Bool   // H: a cycle that ran during a network change runs once more
 	periodicCycle atomic.Bool   // H: the running cycle is a regular one of the schedule, see h_cycle.go
 	cycleStarted  atomic.Value  // H: time.Time, see CycleStartedAt
@@ -173,6 +174,10 @@ func (m *OutboundMonitoring) retestAll() {
 		return
 	default:
 	}
+	if m.retestAsleep() { //H: see h_retest_sleep.go
+		m.logger.Info("network changed while the device sleeps: every outbound is tested once it wakes") //H
+		return                                                                                           //H
+	} //H
 	m.logger.Info("network changed, testing every outbound again")
 	m.siteFailures.clear() //H: failed on the old network, or while there was none
 	for _, state := range m.reg().outbounds {
@@ -417,6 +422,7 @@ func (m *OutboundMonitoring) Start(stage adapter.StartStage, scope *adapter.Scop
 		m.started = true            //H: read by Touch and NetworkChanged under access
 		m.access.Unlock()           //H
 		m.keepTopFollowPause(scope) //H
+		m.retestFollowPause(scope)  //H
 		m.keepTopEvaluate()         // H: the selectors have their selection now
 		m.testSelections()          // H: the selected proxies first, before the cycle Touch starts
 		m.Touch()

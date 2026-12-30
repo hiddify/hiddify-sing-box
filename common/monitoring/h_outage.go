@@ -123,6 +123,7 @@ func (m *OutboundMonitoring) outageProbe() {
 	}
 	if m.ctx.Err() != nil || m.keepTopResting() {
 		// the wake tests every outbound; after an idle time the next failed connection starts over
+		m.retestAsleep()
 		o.on.Store(false)
 		return
 	}
