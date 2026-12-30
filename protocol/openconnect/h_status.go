@@ -22,7 +22,8 @@ import (
 //   - "authentication failed: ..." when the server refuses the user name and password, or asks for
 //     them and the endpoint has none. The library does not fail then: it waits, for ever, for an
 //     answer to the server's form (the pending challenge). A form that these two do not answer (a
-//     one-time code, a group, a browser) says "authentication failed: dynamic challenge required".
+//     one-time code, a group, a browser) says "authentication failed: dynamic challenge required",
+//     and so does a server that refuses the first request, before it could see them.
 //   - "peer-fingerprint AB:CD:..." when the server certificate is not trusted: the SHA-256 of its
 //     public key, which `"tls": {"peer_fingerprint": "sha256:<hex>"}` pins in place of the authority.
 //
@@ -203,6 +204,10 @@ func terminalErrorText(err error) string {
 		if strings.Contains(text, "certificate") {
 			// a client certificate is missing or refused: another password does not answer that
 			return "authentication failed: dynamic challenge required: " + text
+		}
+		if strings.Contains(text, "initialization rejected") {
+			// the first request, which has no user name and password yet, so others do not answer it
+			return "authentication failed: dynamic challenge required: the server refused before the sign-in, check its address and camouflage secret: " + text
 		}
 		if !strings.Contains(text, openconnect.ErrAuthenticationFailed.Error()) {
 			return openconnect.ErrAuthenticationFailed.Error() + ": " + text

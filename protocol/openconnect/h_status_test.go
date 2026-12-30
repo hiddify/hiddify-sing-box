@@ -114,6 +114,29 @@ func TestH_OpenConnectSaysWhyItDoesNotSignIn(t *testing.T) {
 	}
 }
 
+// A server that refuses the first request, before any sign-in, has not seen the user name and password: an
+// ocserv in camouflage without its secret does. The user was asked for them again, for ever.
+func TestH_OpenConnectRefusedBeforeSignIn(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		for _, xmlPost := range []bool{true, false} {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !xmlPost && r.Method == http.MethodPost {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				w.WriteHeader(status)
+			}))
+			t.Cleanup(server.Close)
+			text := hStatusError(t, hStart(t, server, openconnect.ClientOptions{
+				Username: "alice", Password: "right", TLSConfig: hPinned(t, hPin(server)),
+			}))
+			require.Contains(t, text, "authentication failed: dynamic challenge required")
+			require.Contains(t, text, "camouflage secret")
+			require.Contains(t, text, fmt.Sprint("HTTP ", status))
+		}
+	}
+}
+
 func hPin(server *httptest.Server) string {
 	sum := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
 	return "sha256:" + hex.EncodeToString(sum[:])

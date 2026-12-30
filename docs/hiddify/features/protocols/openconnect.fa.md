@@ -93,7 +93,8 @@ openconnect://user:pass@host:port/path?flavor=anyconnect&group=Staff&sni=&insecu
 سروری که گواهی‌اش ثابت شده و کلید دیگری نشان می‌دهد هم با `peer fingerprint mismatch` و اثر انگشت تازه خطا می‌دهد.
 
 خطای `HTTP 401` یا `HTTP 404` در همان درخواست اول می‌تواند از ocserv در حالت استتار هم باشد که `camouflage_secret` آن نیست یا اشتباه است: در این
-حالت مثل یک سایت پاسخ می‌دهد.
+حالت مثل یک سایت پاسخ می‌دهد. رد شدن همان درخواست (401 یا 403) با `dynamic challenge required` و `check its address and camouflage secret` گفته می‌شود،
+چون سرور هنوز نام کاربری و رمز را ندیده است.
 
 ## محدودیت‌ها
 

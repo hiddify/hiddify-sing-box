@@ -85,7 +85,8 @@ the 64 digits without colons. Nothing is trusted without the user. A pinned serv
 way, with `peer fingerprint mismatch` and the new fingerprint.
 
 `HTTP 401` or `HTTP 404` at the first request can also be an ocserv in camouflage whose `camouflage_secret` is missing or wrong:
-it answers as a website then.
+it answers as a website then. A refusal (401 or 403) at that request says `dynamic challenge required` with `check its address and camouflage secret`,
+because the server has not seen the user name and password yet.
 
 ## Limits
 
