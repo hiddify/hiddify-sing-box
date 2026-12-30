@@ -20,13 +20,22 @@ import (
 func TestH_FailureCheckComparison(t *testing.T) {
 	for _, tc := range []struct{ name, setting string }{
 		{"default", ""}, {"isolated", `,"disable_comparison":true`},
+		{"reload", ""}, {"history", `,"disable_comparison":true`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var count [2]atomic.Int32
+			release := make(chan struct{})
 			proxy := func(i int) int {
 				s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if strings.HasSuffix(r.Host, ".lab.invalid:443") {
 						count[i].Add(1)
+						if i == 0 && tc.name == "reload" {
+							select {
+							case <-release:
+							case <-time.After(3 * time.Second):
+								t.Error("comparison did not resume")
+							}
+						}
 					}
 					if r.Method != "CONNECT" || r.Host != "127.0.0.1:7443" {
 						http.Error(w, "unavailable", 502)
@@ -58,26 +67,53 @@ func TestH_FailureCheckComparison(t *testing.T) {
 			b, err := box.New(box.Options{Context: ctx, Options: hParseOptions(t, ctx, raw)})
 			require.NoError(t, err)
 			defer b.Close()
+			if tc.name == "reload" {
+				defer func() {
+					select {
+					case <-release:
+					default:
+						close(release)
+					}
+				}()
+			}
 			require.NoError(t, b.Start())
 			m := monitoring.Get(ctx)
 			require.NotNil(t, m)
 			require.Eventually(t, func() bool {
 				h := m.OutboundsHistory("")
 				for _, tag := range []string{"primary", "secondary"} {
-					if h[tag] == nil || !monitoring.Worked(h[tag].Delay, h[tag].IsFromCache) {
+					if h[tag] == nil || time.Since(h[tag].Time) < 10*time.Millisecond || !monitoring.Worked(h[tag].Delay, h[tag].IsFromCache) {
 						return false
 					}
 				}
 				return true
 			}, 3*time.Second, 10*time.Millisecond)
+			if tc.name == "history" {
+				for i := 0; i < 5; i++ {
+					m.ObserveDial("primary", fmt.Sprintf("name%d.lab.invalid", i), nil)
+				}
+			}
 			for i := 0; i < 5; i++ {
-				m.ObserveLookupFailure("primary", fmt.Sprintf("name%d.lab.invalid", i), context.DeadlineExceeded)
+				host := fmt.Sprintf("name%d.lab.invalid", i)
+				if tc.name == "history" {
+					m.ObserveDial("primary", host, context.DeadlineExceeded)
+				} else {
+					m.ObserveLookupFailure("primary", host, context.DeadlineExceeded)
+				}
+			}
+			if tc.name == "reload" || tc.name == "history" {
+				require.Eventually(t, func() bool { return count[0].Load() > 0 }, 2*time.Second, 10*time.Millisecond)
+			}
+			if tc.name == "reload" {
+				updated := hParseOptions(t, ctx, strings.Replace(raw, `"failures":5`, `"failures":5,"disable_comparison":true`, 1))
+				m.SetSchedule(*updated.Experimental.Monitoring)
+				close(release)
 			}
 			leaked := func() bool { return count[1].Load() > 0 }
-			if tc.setting == "" {
+			if tc.name == "default" {
 				require.Eventually(t, leaked, 4*time.Second, 10*time.Millisecond)
 			} else {
-				require.Never(t, leaked, 500*time.Millisecond, 10*time.Millisecond)
+				require.Never(t, leaked, 4*time.Second, 10*time.Millisecond)
 			}
 		})
 	}

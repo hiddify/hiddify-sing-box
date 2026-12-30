@@ -353,6 +353,7 @@ do about it. Items marked **Required** break or misbehave until they are handled
   512 KiB down), which costs that much data per candidate per cycle (hiddify-app #2939). With `rest` the check leaves
   the line to the user between two of them; hiddify-core sends `2` for its speed goal, nothing to change in the app
   (hiddify-app #3178).
+- Set `experimental.monitoring.failure_check.disable_comparison` for routes with private names. By default a failed lookup can trigger a connection to that hostname through a different proxy. Isolation can delay detection of a proxy that has never worked. Scheduled probes still use the shared URL list. A reload does not cancel probes already in flight.
 - **The failure check is a monitoring option, off unless sent.** `experimental.monitoring.
   failure_check` (`failures`, `window`, `min_interval`; 5, 30s, 30s when 0) makes the router
   report how every connection through an outbound went to the monitoring (`adapter.DialObserver`):

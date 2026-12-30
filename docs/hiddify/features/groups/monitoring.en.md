@@ -400,6 +400,7 @@ through it, when any other connection through it does, or when they answer nowhe
 | `failures` | int | `5` | How many different hosts must fail through an outbound. |
 | `window` | duration | `30s` | How long the failures are counted for, from the first. |
 | `min_interval` | duration | `30s` | How long after its last test an outbound may be tested for its failures without a comparison, and the least time between two failure checks of it. |
+| `disable_comparison` | boolean | `false` | Skip new failure checks that compare a hostname across outbounds. Comparisons already in progress can finish after a reload. Scheduled URL tests and checks based on past answers still run. |
 
 What the app ends itself (a browser's losing Happy Eyeballs leg, a page left) does not count,
 nor does a connection the app said nothing on (a preconnect the destination dropped). The log
