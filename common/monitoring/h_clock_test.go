@@ -41,3 +41,14 @@ func TestH_ClockChangedStartsThePickOver(t *testing.T) {
 	m.ClockChanged()
 	require.Eventually(t, func() bool { return slices.Equal(keptLazies(m), []string{"p2"}) }, 10*time.Second, 5*time.Millisecond)
 }
+
+// A pick that has one that answers stays: the clock is no reason to go through all of them again.
+func TestH_ClockChangedKeepsAPickThatAnswers(t *testing.T) {
+	m, lazies := refillMonitor(t, &option.KeepTopOptions{Count: 1, Batch: 1}, []int64{10, 60, 70})
+	require.Eventually(t, keptAre(m, "p0"), 20*time.Second, 5*time.Millisecond)
+	rest := lazies[1].tests.Load() + lazies[2].tests.Load()
+	m.keepTopClockChanged(&m.keepTop)
+	require.False(t, m.KeepTopPicking())
+	time.Sleep(300 * time.Millisecond)
+	require.Equal(t, rest, lazies[1].tests.Load()+lazies[2].tests.Load(), "the ones at rest were tested again")
+}

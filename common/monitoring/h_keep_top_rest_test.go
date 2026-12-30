@@ -1,7 +1,12 @@
 package monitoring
 
 import (
+	"context"
 	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -9,6 +14,7 @@ import (
 	"github.com/sagernet/sing-box/adapter/htest"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json/badoption"
+	M "github.com/sagernet/sing/common/metadata"
 
 	"github.com/stretchr/testify/require"
 )
@@ -88,4 +94,50 @@ func TestH_KeepTopFirstPickWithoutNetwork(t *testing.T) {
 	m.pause.NetworkWake()
 	require.Eventually(t, keptAre(m, "p3"), 10*time.Second, 5*time.Millisecond, "the network is back: it does not wait")
 	require.False(t, m.KeepTopSearching())
+}
+
+// With countries, a pick keeps an outbound once its place is looked up, and a sleep cancels the
+// lookups (ipLookupsFollowPause). Every outbound answered then and none could be kept: the wake goes
+// on with the pick, and does not leave it to the next cycle.
+func TestH_KeepTopGoesOnAfterSleepCancelledThePlaces(t *testing.T) {
+	var silent atomic.Bool
+	silent.Store(true)
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(3 * time.Millisecond)
+		if r.URL.Path != "/ip" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if silent.Load() {
+			<-r.Context().Done()
+			return
+		}
+		fmt.Fprint(w, `{"ip":"198.51.100.7","country_code":"NL"}`)
+	}))
+	t.Cleanup(web.Close)
+	var outbounds []adapter.Outbound
+	for i := range 3 {
+		lazy := newTopLazy(fmt.Sprint("p", i), M.Socksaddr{}, int64(1+40*i))
+		lazy.dial = func(ctx context.Context, network string, _ M.Socksaddr) (net.Conn, error) {
+			time.Sleep(time.Duration(lazy.delay.Load()) * time.Millisecond)
+			return new(net.Dialer).DialContext(ctx, network, web.Listener.Addr().String())
+		}
+		outbounds = append(outbounds, lazy)
+	}
+	options := placeOptions(option.KeepTopOptions{Count: 1, Countries: []string{"NL"}})
+	options.URLTestTimeout = badoption.Duration(20 * time.Second) // no lookup ends by itself
+	m := newTestMonitor(t, nil, options, outbounds...)
+	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
+	require.NoError(t, htest.Start(m, adapter.StartStatePostStart))
+	require.Eventually(t, func() bool { return !m.KeepTopSearching() }, 10*time.Second, 5*time.Millisecond, "all answered, none has a place")
+	time.Sleep(500 * time.Millisecond) // the tests the next round began with
+
+	m.pause.DevicePause()
+	require.Nil(t, keptLazies(m))
+	silent.Store(false)
+	m.keepTop.access.Lock()
+	m.keepTop.hold = time.Now() // the wait between two rounds passed in the sleep
+	m.keepTop.access.Unlock()
+	m.pause.DeviceWake()
+	require.Eventually(t, func() bool { return len(keptLazies(m)) == 1 }, 10*time.Second, 5*time.Millisecond, "the pick stopped with the sleep")
 }

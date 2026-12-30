@@ -191,3 +191,42 @@ func TestH_MonitoringGroupServerIpInfoOfOneMember(t *testing.T) {
 		require.Equal(t, "FR", his.ServerIpInfo.CountryCode, "the server of the member whose exit it shows")
 	}
 }
+
+func TestH_MonitoringSleepCancelsServerIpLookup(t *testing.T) {
+	release := make(chan struct{})
+	close(release)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"status":"success","query":"203.0.113.8","ip":"203.0.113.8","country_code":"SE","countryCode":"SE"}`))
+	}))
+	t.Cleanup(provider.Close)
+	var exits, requests atomic.Int32
+	server, dial := exitServer(t, release, &exits)
+	out := &fakeLazy{fakeOutbound: fakeOutbound{tag: "node", dial: func(ctx context.Context, network string, to M.Socksaddr) (net.Conn, error) {
+		if to.String() == server.Listener.Addr().String() {
+			return dial(ctx, network, to)
+		}
+		if requests.Add(1) == 1 {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		if to.Port == 443 {
+			return nil, net.ErrClosed
+		}
+		return new(net.Dialer).DialContext(ctx, network, provider.Listener.Addr().String())
+	}}}
+	m := newServerTestMonitor(t, nil, exitOptions(server), map[string]string{"node": "203.0.113.8"}, out)
+	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
+	require.NoError(t, htest.Start(m, adapter.StartStatePostStart))
+	require.Eventually(t, func() bool { return requests.Load() == 1 }, 2*time.Second, 5*time.Millisecond)
+
+	m.pause.DevicePause()
+	require.Eventually(t, func() bool { return !out.Loaded() }, time.Second, 5*time.Millisecond, "sleep left the server IP lookup holding the proxy")
+	require.EqualValues(t, 1, requests.Load(), "another IP service was tried during sleep")
+
+	m.pause.DeviceWake()
+	require.NoError(t, m.TestNow("node"))
+	require.Eventually(t, func() bool {
+		info := m.OutboundHistory("node").ServerIpInfo
+		return info != nil && info.IP == "203.0.113.8" && info.CountryCode == "SE"
+	}, 2*time.Second, 5*time.Millisecond)
+}
