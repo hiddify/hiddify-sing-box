@@ -703,6 +703,11 @@ do about it. Items marked **Required** break or misbehave until they are handled
   (first-alive) sends everything through one member: `Balancer.SendsThroughOne` tells the core to
   show it as the member in use.
 
+- **The proxies of a chain hop have a keep top of their own (hiddify-app#3166).** hiddify-core puts the proxies that a
+  hop takes from another profile in `keep_top.separate`, by the hop's filter (`profile.filter` of `unblocker` and
+  `extra-security`, with the names a profile's filter has: `keep-top`, `keep-tags`, `keep-names`, ...). The app sends it from
+  the hop's own filter of that profile; without it, the main profile's `keep-top` settings count for the hop too. Changing it
+  while connected needs only the hot reload. See [lazy outbounds and keep top](features/groups/keep-top.en.md).
 - **Keep top is the core's own now, and the proxy list is always whole.** hiddify-core no longer
   drops proxies from the config and hot reloads to keep the fastest few. With `keep-top`,
   `keep-top-countries` or keep-top answering set, it marks the profile's proxies `lazy`, whatever

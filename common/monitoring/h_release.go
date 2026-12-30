@@ -10,7 +10,12 @@ func (m *OutboundMonitoring) HRelease() {
 	m.serverIPs.access.Lock()
 	m.serverIPs.byIP = nil
 	m.serverIPs.access.Unlock()
-	k := &m.keepTop
+	for _, k := range m.keepTops() {
+		k.release()
+	}
+}
+
+func (k *keepTopState) release() {
 	k.access.Lock()
 	defer k.access.Unlock()
 	k.closed.Store(true)

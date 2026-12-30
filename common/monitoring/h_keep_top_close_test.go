@@ -20,7 +20,7 @@ func TestH_KeepTopTimerEndsWithTheMonitoring(t *testing.T) {
 	require.False(t, m.keepTop.timer.Stop(), "it is stopped")
 	m.keepTop.timer = nil
 	m.keepTop.access.Lock()
-	m.keepTopArmLocked() // of a test that ended meanwhile
+	m.keepTopArmLocked(&m.keepTop) // of a test that ended meanwhile
 	m.keepTop.access.Unlock()
 	require.Nil(t, m.keepTop.timer)
 }
@@ -45,9 +45,9 @@ func TestH_KeepTopTimerLooksDoNotQueue(t *testing.T) {
 	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
 	m.keepTop.access.Lock()
 	first := make(chan struct{})
-	go func() { m.keepTopTimed(); close(first) }()
+	go func() { m.keepTopTimed(&m.keepTop); close(first) }()
 	require.Eventually(t, m.keepTop.timerWaits.Load, 5*time.Second, time.Millisecond)
-	m.keepTopTimed() // returns, though the step still goes on
+	m.keepTopTimed(&m.keepTop) // returns, though the step still goes on
 	m.keepTop.access.Unlock()
 	<-first
 	require.False(t, m.keepTop.timerWaits.Load(), "the next look is taken")

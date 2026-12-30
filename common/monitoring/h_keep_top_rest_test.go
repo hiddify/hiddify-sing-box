@@ -76,7 +76,7 @@ func TestH_KeepTopFirstPickWithoutNetwork(t *testing.T) {
 	before := testsOf(lazies)
 	m.keepTop.access.Lock()
 	m.keepTop.hold = time.Now() // the wait between two rounds is over
-	m.keepTopArmLocked()
+	m.keepTopArmLocked(&m.keepTop)
 	m.keepTop.access.Unlock()
 	time.Sleep(500 * time.Millisecond)
 	require.Equal(t, before, testsOf(lazies), "no other round without a network")

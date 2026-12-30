@@ -57,7 +57,7 @@ func TestH_KeepTopLargeGroupIsQuick(t *testing.T) {
 	require.Less(t, took, 5*time.Second)
 
 	m.keepTop.access.Lock()
-	pinned := m.keepTopPinnedLocked()
+	pinned := m.keepTopPinnedLocked(&m.keepTop)
 	m.keepTop.access.Unlock()
 	require.Len(t, pinned, 10)
 	require.Contains(t, pinned, fmt.Sprintf("Subscription | VLESS | %05d", largeSubscription-results), "the fastest")
@@ -103,11 +103,11 @@ func TestH_KeepTopLargeAnsweringIsQuick(t *testing.T) {
 	for i, tag := range k.tags {
 		k.pings[tag] = &topPing{Delay: int32(100 + i%500), Time: time.Now().Unix(), pick: k.pick}
 	}
-	m.keepTopEvaluateLocked()
+	m.keepTopEvaluateLocked(&m.keepTop)
 	require.False(t, k.picking)
 	require.Len(t, k.kept, largeSubscription)
 	begin := time.Now()
-	m.keepTopStepLocked(topOrder{restart: true, refresh: true})
+	m.keepTopStepLocked(&m.keepTop, topOrder{restart: true, refresh: true})
 	t.Log("a new pick took ", time.Since(begin))
 	require.Less(t, time.Since(begin), time.Second)
 	require.Len(t, k.kept, largeSubscription, "the ones that answer stay")

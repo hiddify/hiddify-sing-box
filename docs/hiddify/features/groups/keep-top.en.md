@@ -97,6 +97,10 @@ It does not. It only decides which outbounds exist and which are used.
   pings: the ones that answered, fastest first, then the untested, then the ones that timed out;
   one that stops answering gives its place to the next, and a pick through the ones at rest
   (`refresh`) lets a faster one take its place.
+- Each of `separate` is a keep top of its own, for the lazy outbounds it names: the options of `keep_top`
+  neither choose among them nor count them, and its own options do not touch the others. For two
+  subscriptions in one config, each with its own count, ping limit and countries. Each picks and refills by
+  itself, `batch` outbounds at a time.
 - An outbound that goes to rest keeps its connections until they end.
 - When every kept outbound has timed out, a new pick goes through them again; the ones that
   answer stay in use while it looks. When none answers at all, it goes through them again after
@@ -186,6 +190,7 @@ Outbound field:
 | `pinned` | list of strings | | Tags of lazy outbounds that are always in use beside the `count` fastest, whatever their ping, like the one selected in a selector. |
 | `helpers` | list of strings | | Tags of lazy outbounds that are there only for others to go through (their detour). Keep top never chooses one and it takes no place of `count`: it rests but while an outbound in use goes through it. Do not list a member of a group. |
 | `groups` | list of objects | | Groups that each keep their fastest in use too: `outbounds`, the tags of the group, and `count`, how many of its lazy ones to keep (`1` when `0`). |
+| `separate` | list of objects | | Lazy outbounds with a keep top of their own: `outbounds`, their tags, and `count`, `answering`, `countries`, `same_country`, `max_delay`, `quick`, `first_found` and `first_found_count`, as here but for them alone. With none of the limits set, all of them are used. `batch`, `pinned`, `helpers` and `refresh` are those of `keep_top`. |
 | `refresh` | duration | `1h` | With every place taken, how often a pick looks at the ones at rest again, and with `quick` how old an answer may be before it is tested again. Below `0`: never. |
 
 ## Notes

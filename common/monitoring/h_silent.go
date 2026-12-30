@@ -69,8 +69,7 @@ func (m *OutboundMonitoring) anyWorks() bool {
 // keepTopWindowLocked is how many outbounds a stage tests now, of batch: more by the silent ones
 // while the pick has found none that answers. next is when another one counts as silent; zero when
 // none will.
-func (m *OutboundMonitoring) keepTopWindowLocked(batch int, now time.Time) (window int, next time.Time) {
-	k := &m.keepTop
+func (m *OutboundMonitoring) keepTopWindowLocked(k *keepTopState, batch int, now time.Time) (window int, next time.Time) {
 	if batch <= 0 || !k.picking || k.round > 0 {
 		return batch, time.Time{}
 	}

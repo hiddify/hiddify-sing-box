@@ -51,8 +51,7 @@ func (p *topPing) failedOnce() bool {
 
 // keepTopOnceMoreLocked asks for one more test of a kept outbound whose test failed, when that
 // failure does not count yet.
-func (m *OutboundMonitoring) keepTopOnceMoreLocked(tag string, ping *topPing) {
-	k := &m.keepTop
+func (m *OutboundMonitoring) keepTopOnceMoreLocked(k *keepTopState, tag string, ping *topPing) {
 	if _, kept := k.kept[tag]; !kept || k.picking || !ping.failedOnce() {
 		return
 	}
@@ -65,8 +64,7 @@ func (m *OutboundMonitoring) keepTopOnceMoreLocked(tag string, ping *topPing) {
 
 // keepTopRoomLocked is how many more outbounds may be kept beside the ones that are, and the
 // ones at rest that may take those places: not the ones of a place that is left out (topPlaces).
-func (m *OutboundMonitoring) keepTopRoomLocked() (room int, resting []string) {
-	k := &m.keepTop
+func (m *OutboundMonitoring) keepTopRoomLocked(k *keepTopState) (room int, resting []string) {
 	if !k.on || k.picking || k.kept == nil {
 		return 0, nil
 	}
@@ -110,9 +108,8 @@ func keepTopRefresh(options *option.KeepTopOptions) time.Duration {
 // keepTopBackLocked are the outbounds at rest that answered a test in the last recentResult, or
 // answered in this pick and whose place was learned then (keepTopPlaceLearned), the fastest first: as many as there are places for, and with a count the ones faster than the
 // slowest kept one, which then rests (trimKept keeps the count fastest).
-func (m *OutboundMonitoring) keepTopBackLocked(now time.Time) []string {
-	k := &m.keepTop
-	room, resting := m.keepTopRoomLocked()
+func (m *OutboundMonitoring) keepTopBackLocked(k *keepTopState, now time.Time) []string {
+	room, resting := m.keepTopRoomLocked(k)
 	slowest := int32(0)
 	if room <= 0 && k.on && !k.picking && k.kept != nil && !k.options.Answering {
 		// every place is taken: one that answers faster than the slowest kept one takes its place
@@ -161,9 +158,8 @@ func (m *OutboundMonitoring) keepTopBackLocked(now time.Time) []string {
 
 // keepTopRecheckLocked sets when the outbounds at rest are tested again, or that they are not,
 // and returns what the timer waits for: at when it is set, else that time.
-func (m *OutboundMonitoring) keepTopRecheckLocked(at time.Time) time.Time {
-	k := &m.keepTop
-	room, resting := m.keepTopRoomLocked()
+func (m *OutboundMonitoring) keepTopRecheckLocked(k *keepTopState, at time.Time) time.Time {
+	room, resting := m.keepTopRoomLocked(k)
 	if room <= 0 || len(resting) == 0 {
 		k.recheckAt = time.Time{}
 		return at

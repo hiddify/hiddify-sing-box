@@ -100,6 +100,7 @@ type OutboundMonitoring struct {
 	onDemand         []time.Duration                     // H: see option.MonitoringOptions.OnDemandTimeouts
 	parkLazy         atomic.Bool                         // H: keep top is on: the lazy outbounds not in active rest, see h_parked.go
 	keepTop          keepTopState                        // H: see h_keep_top.go
+	keepTopSeparate  atomic.Pointer[[]*keepTopState]     // H: see h_keep_top_separate.go
 	parkAccess       sync.Mutex                          // H: one SetActive at a time
 	active           atomic.Pointer[map[string]struct{}] // H: the lazy outbounds that do not rest
 	workersCount     int

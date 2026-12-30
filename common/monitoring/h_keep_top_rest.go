@@ -52,20 +52,24 @@ func (m *OutboundMonitoring) keepTopWoken() {
 	if !m.parkLazy.Load() || m.ctx.Err() != nil {
 		return
 	}
-	k := &m.keepTop
+	for _, k := range m.keepTops() {
+		m.keepTopWokenOf(k)
+	}
+}
+
+func (m *OutboundMonitoring) keepTopWokenOf(k *keepTopState) {
 	k.access.Lock()
 	defer k.access.Unlock()
 	if k.on && k.picking && k.round > 0 && !m.keepTopResting() {
-		m.keepTopStartOverLocked()
+		m.keepTopStartOverLocked(k)
 		return
 	}
-	m.keepTopEvaluateLocked()
+	m.keepTopEvaluateLocked(k)
 }
 
 // keepTopStartOverLocked starts the pick over when no outbound answered in it, without the wait
 // between two rounds, and tests all of them again: what they failed for has changed.
-func (m *OutboundMonitoring) keepTopStartOverLocked() {
-	k := &m.keepTop
+func (m *OutboundMonitoring) keepTopStartOverLocked(k *keepTopState) {
 	for _, ping := range k.pings {
 		if ping != nil && ping.pick != 0 && pingAlive(ping.Delay) {
 			return
@@ -76,7 +80,7 @@ func (m *OutboundMonitoring) keepTopStartOverLocked() {
 			ping.pick = 0
 		}
 	}
-	m.keepTopStepLocked(topOrder{restart: true})
+	m.keepTopStepLocked(k, topOrder{restart: true})
 }
 
 // keepTopAsked is told of a test somebody asked for: it is use, so keep top may act on its result.

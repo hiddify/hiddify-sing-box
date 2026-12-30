@@ -28,23 +28,21 @@ const keepTopSearchAnswer = 30 * time.Second
 
 // keepTopSearchRoomLocked reports whether there is a place for a searcher: a pick is under way,
 // or fewer are kept than may be.
-func (m *OutboundMonitoring) keepTopSearchRoomLocked() bool {
-	k := &m.keepTop
+func (m *OutboundMonitoring) keepTopSearchRoomLocked(k *keepTopState) bool {
 	if k.picking {
 		return true
 	}
-	room, _ := m.keepTopRoomLocked()
+	room, _ := m.keepTopRoomLocked(k)
 	return room > 0
 }
 
 // keepTopWatchSearchersLocked finds the searchers and follows them: a new one, one through,
 // one that failed, one with no place any more. It reports whether what is used must change.
-func (m *OutboundMonitoring) keepTopWatchSearchersLocked(now time.Time) bool {
-	k := &m.keepTop
+func (m *OutboundMonitoring) keepTopWatchSearchersLocked(k *keepTopState, now time.Time) bool {
 	if !k.on {
 		return false
 	}
-	room := m.keepTopSearchRoomLocked()
+	room := m.keepTopSearchRoomLocked(k)
 	changed := false
 	drop := func(tag string) {
 		if _, was := k.searching[tag]; was {
@@ -97,9 +95,8 @@ func (m *OutboundMonitoring) keepTopWatchSearchersLocked(now time.Time) bool {
 
 // keepTopWithSearchersLocked is loaded with the searchers beside it, while there is a place for
 // them.
-func (m *OutboundMonitoring) keepTopWithSearchersLocked(loaded []string) []string {
-	k := &m.keepTop
-	m.keepTopWatchSearchersLocked(time.Now())
+func (m *OutboundMonitoring) keepTopWithSearchersLocked(k *keepTopState, loaded []string) []string {
+	m.keepTopWatchSearchersLocked(k, time.Now())
 	if len(k.searching) == 0 {
 		return loaded
 	}

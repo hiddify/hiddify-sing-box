@@ -74,7 +74,7 @@ func TestH_ParkedLazyOutbounds(t *testing.T) {
 		URLTestTimeout: badoption.Duration(2 * time.Second),
 	}, outbounds...)
 	m.parkLazy.Store(true)
-	m.setActive([]string{"a"}) // before the start: the first cycle tests it
+	m.setActive(&m.keepTop, []string{"a"}) // before the start: the first cycle tests it
 	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
 	require.True(t, m.Parked("b"))
 	require.False(t, m.Parked("a"))
@@ -91,7 +91,7 @@ func TestH_ParkedLazyOutbounds(t *testing.T) {
 	require.EqualValues(t, 1, lazies[0].peak.Load(), "the test held it")
 
 	// the next stage: a stays, b and c come
-	m.setActive([]string{"a", "b", "c"})
+	m.setActive(&m.keepTop, []string{"a", "b", "c"})
 	require.Eventually(t, func() bool { return delayOf(m, "", "b") > 0 && delayOf(m, "", "c") > 0 }, 4*time.Second, 10*time.Millisecond, "tested as they come out of rest")
 	require.Zero(t, delayOf(m, "", "d"))
 	members := m.OutboundsHistory("grp")
@@ -100,7 +100,7 @@ func TestH_ParkedLazyOutbounds(t *testing.T) {
 	require.Contains(t, m.OutboundsHistory(""), "d", "the app does")
 
 	// b is too slow for the top: back to rest, with its result
-	m.setActive([]string{"a", "c"})
+	m.setActive(&m.keepTop, []string{"a", "c"})
 	require.True(t, m.Parked("b"))
 	require.Eventually(t, func() bool { return lazies[1].unloads.Load() == 1 }, 2*time.Second, 5*time.Millisecond, "freed as it goes to rest")
 	require.NotContains(t, m.OutboundsHistory("grp"), "b")
@@ -109,7 +109,7 @@ func TestH_ParkedLazyOutbounds(t *testing.T) {
 	require.EqualValues(t, 0, lazies[0].unloads.Load())
 
 	// out of rest again: its old result is not a new one
-	m.setActive([]string{"a", "b", "c"})
+	m.setActive(&m.keepTop, []string{"a", "b", "c"})
 	require.Eventually(t, func() bool { return delayOf(m, "", "b") > 0 }, 4*time.Second, 10*time.Millisecond)
 
 	// a test of the group is of the members in use; one asked for by its tag runs
@@ -120,7 +120,7 @@ func TestH_ParkedLazyOutbounds(t *testing.T) {
 	require.Eventually(t, func() bool { return delayOf(m, "", "d") > 0 }, 4*time.Second, 10*time.Millisecond)
 
 	// a list of them, at rest or not, is tested by the workers, and they stay at rest
-	m.setActive([]string{"a"})
+	m.setActive(&m.keepTop, []string{"a"})
 	setHistory(m, "b", 0, false, nil)
 	setHistory(m, "c", 0, false, nil)
 	m.TestOutbounds([]string{"b", "c", "grp", "ghost"}, "asked for")
@@ -160,14 +160,14 @@ func TestH_ParkedResultIsCachedWhenTakenOutOfRest(t *testing.T) {
 	setHistory(m, "a", 40, false, nil)
 	ageResult(m, "a") // from before the rest
 
-	m.setActive([]string{"a"})
+	m.setActive(&m.keepTop, []string{"a"})
 	his := m.OutboundsHistory("")["a"]
 	require.True(t, his.IsFromCache, "the old result, while the new test runs")
 	require.EqualValues(t, 40, his.Delay)
 	close(gate)
 	require.Eventually(t, func() bool { return delayOf(m, "", "a") > 0 }, 4*time.Second, 10*time.Millisecond)
 
-	m.setActive([]string{"a"}) // named again: nothing changes
+	m.setActive(&m.keepTop, []string{"a"}) // named again: nothing changes
 	require.NotZero(t, delayOf(m, "", "a"))
 }
 
@@ -180,7 +180,7 @@ func TestH_FreshResultStaysWhenTakenOutOfRest(t *testing.T) {
 	lazy := &fakeLazy{fakeOutbound: fakeOutbound{tag: "a", dial: dialTo(addr, nil)}}
 	m := newTestMonitor(t, nil, option.MonitoringOptions{URLs: []string{link}, URLTestTimeout: badoption.Duration(3 * time.Second)}, lazy)
 	m.parkLazy.Store(true)
-	m.setActive(nil)
+	m.setActive(&m.keepTop, nil)
 	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
 	require.NoError(t, htest.Start(m, adapter.StartStatePostStart))
 	require.True(t, m.Parked("a"))
@@ -194,7 +194,7 @@ func TestH_FreshResultStaysWhenTakenOutOfRest(t *testing.T) {
 	state.mu.Unlock()
 	m.applyResult(testOutcome{outboundTag: "a", history: adapter.URLTestHistory{Delay: 25, Time: time.Now()}})
 
-	m.setActive([]string{"a"}) // keep top uses it for that answer
+	m.setActive(&m.keepTop, []string{"a"}) // keep top uses it for that answer
 	require.EqualValues(t, 25, delayOf(m, "", "a"), "its answer of just now is not a cached one")
 
 	state.mu.Lock()

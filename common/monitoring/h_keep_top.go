@@ -50,6 +50,11 @@ type topOrder struct {
 type keepTopState struct {
 	access  sync.Mutex
 	options *option.KeepTopOptions // nil: off
+	// only are the outbounds of a separate state (h_keep_top_separate.go), nil for the main one,
+	// which has all but those
+	only map[string]struct{}
+	// using are the outbounds it uses, as it last told setActive; guarded by parkAccess, not access
+	using []string
 	// the lazy outbounds, in the config's order, and the instance each one's ping is of
 	tags   []string
 	owners map[string]adapter.Outbound
@@ -106,18 +111,26 @@ const keepTopSaveEvery = 5 * time.Second
 // KeepTopSearching reports a first pick still going through the outbounds: the ones in use all
 // failing does not mean that none works, while there are others to test.
 func (m *OutboundMonitoring) KeepTopSearching() bool {
-	return m.keepTop.isSearching.Load()
+	return slices.ContainsFunc(m.keepTops(), func(k *keepTopState) bool { return k.isSearching.Load() })
 }
 
 // KeepTopPicking reports a pick under way, the first or a later one: which outbounds stay in use
 // is not settled yet.
 func (m *OutboundMonitoring) KeepTopPicking() bool {
-	return m.keepTop.isPicking.Load()
+	return slices.ContainsFunc(m.keepTops(), func(k *keepTopState) bool { return k.isPicking.Load() })
 }
 
 // SetKeepTop changes the keep top options of a running monitoring (hot reload); nil turns it off.
 func (m *OutboundMonitoring) SetKeepTop(options *option.KeepTopOptions) {
-	k := &m.keepTop
+	separate := m.keepTopSeparateFor(options)
+	m.keepTopSet(&m.keepTop, options, nil)
+	for _, set := range separate {
+		m.keepTopSet(set.state, set.options, set.only)
+	}
+}
+
+// keepTopSet gives k its new options, and the outbounds it has when it is a separate one (only).
+func (m *OutboundMonitoring) keepTopSet(k *keepTopState, options *option.KeepTopOptions, only map[string]struct{}) {
 	k.access.Lock()
 	defer k.access.Unlock()
 	// the pings kept are of the old max_delay: taken again from the tests, by the new one
@@ -126,40 +139,59 @@ func (m *OutboundMonitoring) SetKeepTop(options *option.KeepTopOptions) {
 	}
 	// one that is no helper any more may be faster than the kept ones
 	freed := false
+	var joined map[string]struct{} // the ones that were of a separate keep top, and are no more
 	if options != nil && k.options != nil {
+		joined = separateTags(k.options)
+		for tag := range separateTags(options) {
+			delete(joined, tag)
+		}
 		helpers := tagSet(options.Helpers)
 		freed = slices.ContainsFunc(k.options.Helpers, func(tag string) bool {
 			_, still := helpers[tag]
 			return !still
 		})
 	}
-	k.options = options
+	k.options, k.only = options, only
 	m.parkLazy.Store(options != nil)
 	if options == nil {
-		m.keepTopStopLocked()
+		m.keepTopStopLocked(k)
 		if m.started {
 			m.emitAllGroupEvents(m.reg())
 		}
 		return
 	}
-	changed, _ := m.keepTopRefreshLocked(m.reg())
+	changed, _ := m.keepTopRefreshLocked(k, m.reg())
+	for tag := range joined {
+		if _, managed := k.owners[tag]; managed {
+			freed = true
+			break
+		}
+	}
 	if freed && !changed && k.on && !k.picking && k.kept != nil {
-		m.keepTopStepLocked(topOrder{restart: true, refresh: true})
+		m.keepTopStepLocked(k, topOrder{restart: true, refresh: true})
 		return
 	}
-	m.keepTopStepLocked(topOrder{restart: changed})
+	m.keepTopStepLocked(k, topOrder{restart: changed})
 }
 
 // keepTopStart is the first step, before the first cycle, which then tests the first stage.
 func (m *OutboundMonitoring) keepTopStart() {
-	k := &m.keepTop
+	for _, set := range m.keepTopSeparateFor(m.keepTop.options) {
+		set.state.options, set.state.only = set.options, set.only
+	}
+	for _, k := range m.keepTops() {
+		m.keepTopStartOf(k)
+	}
+}
+
+func (m *OutboundMonitoring) keepTopStartOf(k *keepTopState) {
 	k.access.Lock()
 	defer k.access.Unlock()
 	if k.options == nil {
 		return
 	}
-	m.keepTopRefreshLocked(m.reg())
-	m.keepTopStepLocked(topOrder{})
+	m.keepTopRefreshLocked(k, m.reg())
+	m.keepTopStepLocked(k, topOrder{})
 }
 
 // keepTopReload follows a hot reload of the outbounds: registry is the new one. Outbounds that
@@ -167,19 +199,24 @@ func (m *OutboundMonitoring) keepTopStart() {
 // last one is over, which keeps the kept ones that answer and tests the new ones: otherwise they
 // would rest untested for as long as the kept ones answer.
 func (m *OutboundMonitoring) keepTopReload(registry *monitoringRegistry) {
-	k := &m.keepTop
+	for _, k := range m.keepTops() {
+		m.keepTopReloadOf(k, registry)
+	}
+}
+
+func (m *OutboundMonitoring) keepTopReloadOf(k *keepTopState, registry *monitoringRegistry) {
 	k.access.Lock()
 	defer k.access.Unlock()
 	if k.options == nil {
 		return
 	}
-	changed, added := m.keepTopRefreshLocked(registry)
+	changed, added := m.keepTopRefreshLocked(k, registry)
 	if added && !changed && k.on && !k.picking && k.kept != nil {
 		m.logger.Info("KEEP TOP new outbounds that were never tested: going through the ones at rest again")
-		m.keepTopStepLocked(topOrder{restart: true, refresh: true})
+		m.keepTopStepLocked(k, topOrder{restart: true, refresh: true})
 		return
 	}
-	m.keepTopStepLocked(topOrder{restart: changed})
+	m.keepTopStepLocked(k, topOrder{restart: changed})
 }
 
 // keepTopNoted takes the result of a test of tag, and what follows from it.
@@ -187,7 +224,12 @@ func (m *OutboundMonitoring) keepTopNoted(tag string) {
 	if !m.parkLazy.Load() {
 		return
 	}
-	k := &m.keepTop
+	for _, k := range m.keepTops() {
+		m.keepTopNotedOf(k, tag)
+	}
+}
+
+func (m *OutboundMonitoring) keepTopNotedOf(k *keepTopState, tag string) {
 	k.access.Lock()
 	defer k.access.Unlock()
 	if _, managed := k.owners[tag]; !managed || !k.on {
@@ -212,13 +254,13 @@ func (m *OutboundMonitoring) keepTopNoted(tag string) {
 	if pingTimedOut(ping.Delay) {
 		ping.Delay = timeoutPing
 		ping.fails++
-		m.keepTopOnceMoreLocked(tag, ping)
+		m.keepTopOnceMoreLocked(k, tag, ping)
 	} else {
 		ping.Good = ping.Delay
 		ping.fails = 0
 	}
 	m.takePlace(tag, ping, &history)
-	m.keepTopEvaluateLocked()
+	m.keepTopEvaluateLocked(k)
 }
 
 // keepTopEvaluate looks at what changed without a test: a selection, the stage's deadline.
@@ -226,42 +268,45 @@ func (m *OutboundMonitoring) keepTopEvaluate() {
 	if !m.parkLazy.Load() || m.ctx.Err() != nil {
 		return
 	}
-	k := &m.keepTop
+	for _, k := range m.keepTops() {
+		m.keepTopEvaluateOf(k)
+	}
+}
+
+func (m *OutboundMonitoring) keepTopEvaluateOf(k *keepTopState) {
 	k.access.Lock()
 	defer k.access.Unlock()
-	m.keepTopEvaluateLocked()
+	m.keepTopEvaluateLocked(k)
 }
 
 // keepTopTimed is the timer's look. A step may set the timer again while the look before still waits
 // for access: that one sees all there is to see, another beside it would only do its work twice.
-func (m *OutboundMonitoring) keepTopTimed() {
-	k := &m.keepTop
+func (m *OutboundMonitoring) keepTopTimed(k *keepTopState) {
 	if !m.parkLazy.Load() || m.ctx.Err() != nil || !k.timerWaits.CompareAndSwap(false, true) {
 		return
 	}
 	k.access.Lock()
 	defer k.access.Unlock()
 	k.timerWaits.Store(false) // before the look: what changes from here on needs the next one
-	m.keepTopEvaluateLocked()
+	m.keepTopEvaluateLocked(k)
 }
 
 // keepTopEvaluateLocked moves the pick to its next stage once this one's pings are in, starts a
 // new pick once every kept outbound timed out, drops the kept ones that stopped answering (with
 // answering), and takes the outbound a selector selected out of rest.
-func (m *OutboundMonitoring) keepTopEvaluateLocked() {
-	k := &m.keepTop
+func (m *OutboundMonitoring) keepTopEvaluateLocked(k *keepTopState) {
 	if k.closed.Load() || !k.on || (!k.picking && k.kept == nil) {
 		return
 	}
-	defer m.keepTopArmLocked()
+	defer m.keepTopArmLocked(k)
 	resting := m.keepTopResting() // no new pick, see h_keep_top_rest.go
-	searchChanged := m.keepTopWatchSearchersLocked(time.Now())
-	pinned := m.keepTopPinnedLocked()
+	searchChanged := m.keepTopWatchSearchersLocked(k, time.Now())
+	pinned := m.keepTopPinnedLocked(k)
 	var order topOrder
 	step := false
 	switch {
 	case k.picking:
-		step = m.keepTopStageOverLocked(time.Now())
+		step = m.keepTopStageOverLocked(k, time.Now())
 	default:
 		now := time.Now()
 		delays := make(map[string]int32, len(k.kept))
@@ -325,7 +370,7 @@ func (m *OutboundMonitoring) keepTopEvaluateLocked() {
 			}
 		}
 		if !step && !resting && !k.recheckAt.IsZero() && !now.Before(k.recheckAt) {
-			if room, resting := m.keepTopRoomLocked(); room > 0 && len(resting) > 0 {
+			if room, resting := m.keepTopRoomLocked(k); room > 0 && len(resting) > 0 {
 				step, order.restart, order.fill = true, true, true
 				k.had = alive
 				k.rechecks++
@@ -334,13 +379,13 @@ func (m *OutboundMonitoring) keepTopEvaluateLocked() {
 		}
 		if !step && !resting && !k.refreshAt.IsZero() && !now.Before(k.refreshAt) {
 			k.refreshAt = time.Time{}
-			if room, _ := m.keepTopRoomLocked(); room <= 0 {
+			if room, _ := m.keepTopRoomLocked(k); room <= 0 {
 				step, order.restart, order.refresh = true, true, true
 				m.logger.Info("KEEP TOP refresh: going through the ones at rest again, the kept ones that answer stay")
 			}
 		}
 		if !step {
-			if back := m.keepTopBackLocked(now); len(back) > 0 {
+			if back := m.keepTopBackLocked(k, now); len(back) > 0 {
 				step, order.add = true, back
 				m.logger.Info("KEEP TOP ", len(back), " outbounds at rest answer again, they are used")
 			}
@@ -368,7 +413,7 @@ func (m *OutboundMonitoring) keepTopEvaluateLocked() {
 		}
 	}
 	if step {
-		m.keepTopStepLocked(order)
+		m.keepTopStepLocked(k, order)
 	}
 }
 
@@ -376,8 +421,7 @@ func (m *OutboundMonitoring) keepTopEvaluateLocked() {
 // or was replaced, has no ping of this run: its last result, cached, only orders the tests. It
 // reports whether a kept outbound was replaced or is gone, and whether an outbound under a new tag
 // has no result at all, of this run or a cached one.
-func (m *OutboundMonitoring) keepTopRefreshLocked(registry *monitoringRegistry) (changed, added bool) {
-	k := &m.keepTop
+func (m *OutboundMonitoring) keepTopRefreshLocked(k *keepTopState, registry *monitoringRegistry) (changed, added bool) {
 	if k.owners == nil {
 		k.owners = make(map[string]adapter.Outbound)
 	}
@@ -388,6 +432,7 @@ func (m *OutboundMonitoring) keepTopRefreshLocked(registry *monitoringRegistry) 
 	if k.options != nil {
 		helpers = tagSet(k.options.Helpers)
 	}
+	separate := separateTags(k.options)
 	var tags []string
 	// the lazy endpoints too (the clients: WireGuard, OpenVPN, ...), after the outbounds
 	candidates := m.outboundManager.Outbounds()
@@ -402,6 +447,12 @@ func (m *OutboundMonitoring) keepTopRefreshLocked(registry *monitoringRegistry) 
 		}
 		if _, helps := helpers[tag]; helps {
 			continue // used while one that goes through it is (withDetours), never chosen
+		}
+		if _, is := separate[tag]; is {
+			continue // a separate keep top has it
+		}
+		if _, is := k.only[tag]; !is && k.only != nil {
+			continue
 		}
 		tags = append(tags, tag)
 		if k.owners[tag] == outbound {
@@ -454,8 +505,7 @@ func (m *OutboundMonitoring) keepTopRefreshLocked(registry *monitoringRegistry) 
 }
 
 // keepTopStopLocked forgets the pick: nothing rests.
-func (m *OutboundMonitoring) keepTopStopLocked() {
-	k := &m.keepTop
+func (m *OutboundMonitoring) keepTopStopLocked(k *keepTopState) {
 	k.on, k.kept, k.picking, k.round, k.hold, k.loaded, k.batch = false, nil, false, 0, time.Time{}, nil, nil
 	k.guests = nil
 	k.fill, k.had, k.rechecks, k.recheckAt = false, 0, 0, time.Time{}
@@ -469,8 +519,7 @@ func (m *OutboundMonitoring) keepTopStopLocked() {
 
 // keepTopPinnedLocked are the lazy outbounds a selector has selected, the ones the options pin,
 // and the ones held (adapter.HeldLazy), sorted: what the user chose is used, whatever its ping, beside the fastest.
-func (m *OutboundMonitoring) keepTopPinnedLocked() []string {
-	k := &m.keepTop
+func (m *OutboundMonitoring) keepTopPinnedLocked(k *keepTopState) []string {
 	var pinned []string
 	if k.options != nil {
 		for _, tag := range k.options.Pinned {
@@ -516,15 +565,14 @@ func (m *OutboundMonitoring) keepTopPinnedLocked() []string {
 // keepTopStageOverLocked reports whether the stage can move on: an outbound of its batch has
 // its result, or had keepTopStageWait without one and counts as not answering. After a round with
 // no answer the next stage also waits for its time, or for an outbound to answer.
-func (m *OutboundMonitoring) keepTopStageOverLocked(now time.Time) bool {
-	k := &m.keepTop
+func (m *OutboundMonitoring) keepTopStageOverLocked(k *keepTopState, now time.Time) bool {
 	tested := func(tag string) *topPing {
 		if ping := k.pings[tag]; ping != nil && ping.pick == k.pick {
 			return ping
 		}
 		return nil
 	}
-	if window, _ := m.keepTopWindowLocked(k.keepTopBatch(), now); window > k.window {
+	if window, _ := m.keepTopWindowLocked(k, k.keepTopBatch(), now); window > k.window {
 		return true // silent ones do not hold the next
 	}
 	wait := keepTopStageWait(len(k.batch))
@@ -568,7 +616,12 @@ func (m *OutboundMonitoring) keepTopStageOverLocked(now time.Time) bool {
 // keepTopClose stops the timer for good. The next look can be an hour away, and until then the timer
 // kept the whole closed box in memory: 6 to 8 MB for each reconnect.
 func (m *OutboundMonitoring) keepTopClose() {
-	k := &m.keepTop
+	for _, k := range m.keepTops() {
+		k.close()
+	}
+}
+
+func (k *keepTopState) close() {
 	k.closed.Store(true) // the tests' results that wait for access need no step any more
 	k.access.Lock()
 	defer k.access.Unlock()
@@ -579,8 +632,7 @@ func (m *OutboundMonitoring) keepTopClose() {
 
 // keepTopArmLocked sets the timer for what a stage waits for: the first deadline of the tests of
 // its batch, else the end of its hold.
-func (m *OutboundMonitoring) keepTopArmLocked() {
-	k := &m.keepTop
+func (m *OutboundMonitoring) keepTopArmLocked(k *keepTopState) {
 	if k.closed.Load() {
 		return
 	}
@@ -595,7 +647,7 @@ func (m *OutboundMonitoring) keepTopArmLocked() {
 				}
 			}
 		}
-		if window, next := m.keepTopWindowLocked(k.keepTopBatch(), time.Now()); window > k.window {
+		if window, next := m.keepTopWindowLocked(k, k.keepTopBatch(), time.Now()); window > k.window {
 			at = time.Now()
 		} else if !next.IsZero() && (at.IsZero() || next.Before(at)) {
 			at = next
@@ -604,7 +656,7 @@ func (m *OutboundMonitoring) keepTopArmLocked() {
 			at = k.hold
 		}
 	}
-	recheckAt := m.keepTopRecheckLocked(at)
+	recheckAt := m.keepTopRecheckLocked(k, at)
 	if !resting {
 		at = recheckAt
 	}
@@ -625,7 +677,7 @@ func (m *OutboundMonitoring) keepTopArmLocked() {
 	}
 	wait := max(time.Until(at), 10*time.Millisecond)
 	if k.timer == nil {
-		k.timer = time.AfterFunc(wait, m.keepTopTimed)
+		k.timer = time.AfterFunc(wait, func() { m.keepTopTimed(k) })
 	} else {
 		k.timer.Reset(wait)
 	}
@@ -695,12 +747,11 @@ func trimKept(kept map[string]struct{}, count int, pinned []string, pings map[st
 // keepTopStepLocked decides which of the lazy outbounds are used from here on, and puts the
 // others to rest: the kept ones while they are good, else the next stage of the pick under way,
 // or the first of a new one.
-func (m *OutboundMonitoring) keepTopStepLocked(order topOrder) {
-	k := &m.keepTop
+func (m *OutboundMonitoring) keepTopStepLocked(k *keepTopState, order topOrder) {
 	if k.closed.Load() {
 		return
 	}
-	defer m.keepTopArmLocked()
+	defer m.keepTopArmLocked(k)
 	options := k.options
 	tags := k.tags
 	total := len(tags)
@@ -714,8 +765,8 @@ func (m *OutboundMonitoring) keepTopStepLocked(order topOrder) {
 	if total == 0 || (total <= count && !options.Answering && places.any() && options.MaxDelay <= 0) {
 		// nothing to leave out
 		was := k.on
-		m.keepTopStopLocked()
-		m.setActive(tags)
+		m.keepTopStopLocked(k)
+		m.setActive(k, tags)
 		if was {
 			m.logger.Info("KEEP TOP using all ", total, " lazy outbounds")
 		}
@@ -724,7 +775,7 @@ func (m *OutboundMonitoring) keepTopStepLocked(order topOrder) {
 	now := time.Now()
 	// warm: there is a pick, or its result, to go on from
 	warm := k.on && (k.picking || k.kept != nil)
-	pinned := m.keepTopPinnedLocked()
+	pinned := m.keepTopPinnedLocked(k)
 	current := struct {
 		count   int
 		places  topPlaces
@@ -753,7 +804,7 @@ func (m *OutboundMonitoring) keepTopStepLocked(order topOrder) {
 		k.tellLocked()
 		changed := !warm || !slices.Equal(loaded, current.loaded)
 		k.loaded = loaded
-		woken := m.setActive(m.keepTopWithSearchersLocked(loaded))
+		woken := m.setActive(k, m.keepTopWithSearchersLocked(k, loaded))
 		// the ones of the batch that were in use already did not come out of rest, which is
 		// what tests the others
 		if m.started {
@@ -901,7 +952,7 @@ func (m *OutboundMonitoring) keepTopStepLocked(order topOrder) {
 		// more while the ones under test are silent; and what is under test stays, also once one
 		// answered and the window is batch again
 		k.picking, k.batch = true, loading
-		k.window, _ = m.keepTopWindowLocked(input.batch, now)
+		k.window, _ = m.keepTopWindowLocked(k, input.batch, now)
 		k.picking, k.batch = false, nil
 		testing := 0
 		for _, tag := range loading {

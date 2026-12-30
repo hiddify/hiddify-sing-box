@@ -115,7 +115,12 @@ func (m *OutboundMonitoring) keepTopPlaceLearned(tag string, outbound adapter.Ou
 	if !m.parkLazy.Load() {
 		return
 	}
-	k := &m.keepTop
+	for _, k := range m.keepTops() {
+		m.keepTopPlaceLearnedOf(k, tag, outbound, history)
+	}
+}
+
+func (m *OutboundMonitoring) keepTopPlaceLearnedOf(k *keepTopState, tag string, outbound adapter.Outbound, history adapter.URLTestHistory) {
 	k.access.Lock()
 	defer k.access.Unlock()
 	if owner, managed := k.owners[tag]; !managed || owner != outbound || !k.on {
@@ -133,7 +138,7 @@ func (m *OutboundMonitoring) keepTopPlaceLearned(tag string, outbound adapter.Ou
 		ping.pick, k.hold = k.pick, now
 	}
 	if !k.places.any() {
-		m.keepTopEvaluateLocked()
+		m.keepTopEvaluateLocked(k)
 	}
 }
 

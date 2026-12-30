@@ -5,11 +5,16 @@ package monitoring
 // of keep top answered, its pick starts over at once, without the wait between two rounds.
 func (m *OutboundMonitoring) ClockChanged() {
 	m.NetworkChanged()
-	k := &m.keepTop
+	for _, k := range m.keepTops() {
+		m.keepTopClockChanged(k)
+	}
+}
+
+func (m *OutboundMonitoring) keepTopClockChanged(k *keepTopState) {
 	k.access.Lock()
 	defer k.access.Unlock()
 	if m.ctx.Err() != nil || k.options == nil || !k.on {
 		return
 	}
-	m.keepTopStartOverLocked()
+	m.keepTopStartOverLocked(k)
 }

@@ -37,18 +37,23 @@ func (m *OutboundMonitoring) parked(tag string, state *outboundState) bool {
 	return !isActive
 }
 
-// setActive names the lazy outbounds to use; the others rest, but what one in use goes through
+// setActive names the lazy outbounds that k uses; those no keep top uses rest, but what one in use goes through
 // (withDetours). One that comes out of rest is
 // tested now, by the workers, as many at a time as a cycle tests, and until its result is in, its
 // last one counts as a cached one does: the groups can fall back on it and the app shows it as
 // waiting. One that goes to rest is closed as soon as no connection uses it, and its connections
 // are left to end. Before Start it only names them: the first cycle tests them.
 // It returns the ones it took out of rest.
-func (m *OutboundMonitoring) setActive(tags []string) []string {
+func (m *OutboundMonitoring) setActive(k *keepTopState, tags []string) []string {
 	m.parkAccess.Lock()
 	defer m.parkAccess.Unlock()
 	registry := m.reg()
-	next := withDetours(registry, tags)
+	k.using = tags
+	var all []string
+	for _, state := range m.keepTops() {
+		all = append(all, state.using...)
+	}
+	next := withDetours(registry, all)
 	previous := m.active.Swap(&next)
 	var woken []string
 	changed := false

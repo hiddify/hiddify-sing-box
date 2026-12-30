@@ -13661,6 +13661,65 @@
           "items": {
             "$ref": "#/$defs/KeepTopGroupOptions"
           }
+        },
+        "separate": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KeepTopSeparateOptions"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "KeepTopSeparateOptions": {
+      "type": "object",
+      "properties": {
+        "outbounds": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "count": {
+          "type": "integer"
+        },
+        "answering": {
+          "type": "boolean"
+        },
+        "countries": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "same_country": {
+          "type": "boolean"
+        },
+        "max_delay": {
+          "$ref": "#/$defs/Duration"
+        },
+        "quick": {
+          "type": "boolean"
+        },
+        "first_found": {
+          "type": "boolean"
+        },
+        "first_found_count": {
+          "type": "integer"
         }
       },
       "additionalProperties": false
@@ -14086,6 +14145,12 @@
             }
           ]
         },
+        "retest_gap": {
+          "$ref": "#/$defs/Duration"
+        },
+        "remembered": {
+          "type": "integer"
+        },
         "ipv6_probe": {
           "anyOf": [
             {
@@ -14113,9 +14178,6 @@
         },
         "measure_jitter": {
           "type": "boolean"
-        },
-        "remembered": {
-          "type": "integer"
         },
         "transfer_check": {
           "$ref": "#/$defs/TransferCheckOptions"

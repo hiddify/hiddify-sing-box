@@ -144,6 +144,27 @@ type KeepTopOptions struct {
 	// count fastest of all, as pinned ones: a group of a few outbounds (a routing rule's) would
 	// otherwise often have none of them in use, and use the first one, untested.
 	Groups []KeepTopGroupOptions `json:"groups,omitempty"`
+	// Separate are lazy outbounds with a keep top of their own: the options above neither choose
+	// among them nor count them. For a second subscription in the config, chosen by other rules.
+	Separate []KeepTopSeparateOptions `json:"separate,omitempty"`
+}
+
+// KeepTopSeparateOptions is a separate keep top (KeepTopOptions.Separate). What it has no field for
+// (batch, pinned, helpers, refresh) is as in the keep_top it is in. //H
+type KeepTopSeparateOptions struct {
+	// Outbounds are the tags of its outbounds; the ones that are not lazy are always in use. One in
+	// two separate keep tops is of the first.
+	Outbounds badoption.Listable[string] `json:"outbounds,omitempty"`
+	// The others are as in KeepTopOptions, for these outbounds. With none of them set, all of the
+	// outbounds are used.
+	Count           int                        `json:"count,omitempty"`
+	Answering       bool                       `json:"answering,omitempty"`
+	Countries       badoption.Listable[string] `json:"countries,omitempty"`
+	SameCountry     bool                       `json:"same_country,omitempty"`
+	MaxDelay        badoption.Duration         `json:"max_delay,omitempty"`
+	Quick           bool                       `json:"quick,omitempty"`
+	FirstFound      bool                       `json:"first_found,omitempty"`
+	FirstFoundCount int                        `json:"first_found_count,omitempty"`
 }
 
 // KeepTopGroupOptions is a group of keep top (KeepTopOptions.Groups). //H
