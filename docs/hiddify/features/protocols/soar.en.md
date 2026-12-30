@@ -30,8 +30,9 @@ addresses on ports 80 and 443 unless it is started with `-allow-ports`.
 The filter sees DNS queries for names under your zone, sent to ordinary resolvers, which forward
 them to your server. Every session starts with an X25519 key exchange signed by the server's
 Ed25519 key, so a forged answer cannot authenticate and is ignored; data is sealed with
-ChaCha20-Poly1305. Names start at 101 characters, grow only where they go through, and
-shrink where even those are dropped (Iran passes 100). Where UDP/53 is intercepted, DNS over TCP is used;
+ChaCha20-Poly1305. Names start at 101 characters, grow to the longest that goes through (253 is
+tried first, then what lies between), and shrink where even 101 are dropped (Iran passes 100).
+Where UDP/53 is intercepted, DNS over TCP is used;
 where TXT records are refused, AAAA records carry the answers.
 
 It does not help when no resolver you can reach forwards queries for your zone.
@@ -64,11 +65,18 @@ It does not help when no resolver you can reach forwards queries for your zone.
   tunnel; queries to the pool on the loopback use a plain socket. `detour` is not supported.
 
 - **Many connections at once.** A query carries about 40 bytes where only 101-character names
-  pass, so the client does not slice them among the connections: a small send (a request, a TLS
-  hello) goes out whole before the next, the newest first when more wait than the tunnel
-  carries, and transfers share the rest. A connection that sing-box closes is dropped at once,
-  with what was not sent; one whose app closed its sending side before any answer is sent last.
-  The library is the Hiddify fork (`replace/soar`) for this.
+  pass, 27 under a zone of 34 characters, so the client does not slice them among the connections:
+  a small send (a request, a TLS hello) goes out whole before the next, the newest first when more
+  wait than the tunnel carries, and transfers share the rest. Every third query with data starts
+  with the send that has the least left, so a messenger's few hundred bytes do not wait for the TLS
+  hellos of other apps. In the others what counts is the message a connection is at, not all that
+  waits in it: the name lookups of all apps share the connection to the DNS server, and go before
+  the hellos. A connection that sing-box closes is dropped at once, with what was not
+  sent; one whose app closed its sending side before any answer is sent last. The library is the
+  Hiddify fork (`replace/soar`) for this.
+- **Acknowledgements.** The client tells the server which answers arrived. While data waits to be
+  sent, each of these reports goes out with two queries, and once more when one of them is lost, so
+  the room is for the data; a query without data carries them all.
 
 TCP only. UDP is not carried.
 
@@ -98,7 +106,7 @@ TCP only. UDP is not carried.
 | `pretest_record_type` | string | `"a"` | With the pool: the record type of that query. |
 | `tcp` | string | `"auto"` | DNS over TCP: `auto` (for a resolver whose UDP never answers), `on`, `only` or `off`. The pool itself never gets a TCP path. |
 | `safe_qname` | int | `101` | Name length every resolver starts at. |
-| `max_qname` | int | `253` | Longest name a resolver is probed up to. |
+| `max_qname` | int | `253` | Longest name a resolver is probed for; where it does not pass, the longest that does is looked for. |
 | `max_answer` | int | `1232` | Largest DNS answer probed up to, in bytes. |
 | `hold` | duration | `500ms` | How long the server may hold an idle query. |
 | `max_inflight` | int | `128` | Queries outstanding over all resolvers (at most 1024). |
