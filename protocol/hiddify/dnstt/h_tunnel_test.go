@@ -24,7 +24,7 @@ type hTunnel struct {
 	opened    atomic.Int32
 }
 
-func (t *hTunnel) OpenStream() (net.Conn, error) {
+func (t *hTunnel) Dial(context.Context) (net.Conn, error) {
 	if t.failing.Load() {
 		return nil, errors.New("the session closed")
 	}
@@ -88,7 +88,7 @@ func TestH_DnsttFailedTunnelLeavesNothing(t *testing.T) {
 	before := runtime.NumGoroutine()
 	for range 3 {
 		_, err = out.createDnsttTunnel([]dnstt.Resolver{{ResolverType: dnstt.ResolverTypeUDP, ResolverAddr: silent.LocalAddr().String()}})
-		require.ErrorContains(t, err, "noise")
+		require.ErrorContains(t, err, "failed to connect the tunnel")
 	}
 	// each has a hundred workers
 	require.Eventually(t, func() bool { return runtime.NumGoroutine() < before+50 }, 10*time.Second, 50*time.Millisecond, "the workers of the failed tunnels go on")
@@ -214,7 +214,8 @@ func TestH_DnsttCloseClosesTunnels(t *testing.T) {
 	require.Empty(t, started)
 }
 
-// With single_resolver each resolver has its tunnel: kept while it works, made again when it fails.
+// With single_resolver each resolver has its tunnel, kept when a stream fails on it: it connects again
+// by itself, and the streams it has go on.
 func TestH_DnsttSingleResolverTunnel(t *testing.T) {
 	out, made, _ := hTunnelOutbound(t, nil)
 	for range 2 {
@@ -225,9 +226,12 @@ func TestH_DnsttSingleResolverTunnel(t *testing.T) {
 	tunnel := <-made
 	require.Empty(t, made)
 	tunnel.failing.Store(true)
+	_, err := out.OpenStreamSingleResolver(context.Background())
+	require.Error(t, err)
+	require.Zero(t, tunnel.closed.Load())
+	tunnel.failing.Store(false)
 	conn, err := out.OpenStreamSingleResolver(context.Background())
 	require.NoError(t, err)
 	defer conn.Close()
-	require.EqualValues(t, 1, tunnel.closed.Load())
-	require.Len(t, made, 1)
+	require.Empty(t, made)
 }

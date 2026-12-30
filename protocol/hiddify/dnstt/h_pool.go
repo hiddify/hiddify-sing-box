@@ -4,16 +4,18 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base32"
-	"net"
+	"encoding/binary"
 	"strings"
 
 	mDNS "github.com/miekg/dns"
 	dnstt "github.com/net2share/vaydns/client"
+	"github.com/net2share/vaydns/dns"
 	"github.com/sagernet/sing-box/common/dnspool"
 
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common"
 	E "github.com/sagernet/sing/common/exceptions"
+	"github.com/xtaci/kcp-go/v5"
 )
 
 // The outbound's resolver pool (common/dnspool), which the tunnel sees as its one resolver.
@@ -61,7 +63,7 @@ func poolOptions(options option.DnsttOptions) dnspool.PoolOptions {
 // poolResolver is the pool as VayDNS's resolver: on the loopback, so without a socket control, and
 // with one socket for each worker.
 func poolResolver(options option.DnsttOptions, address string) dnstt.Resolver {
-	resolver := dnstt.Resolver{ResolverType: dnstt.ResolverTypeUDP, ResolverAddr: address, UDPReuseSockets: true, UDPWorkers: poolWorkers}
+	resolver := dnstt.Resolver{ResolverType: dnstt.ResolverTypeUDP, ResolverAddr: address, UDPQueriesPerSocket: -1, UDPWorkers: poolWorkers}
 	if common.LowMemory {
 		resolver.UDPWorkers = dnstt.DefaultUDPWorkers
 	}
@@ -103,23 +105,22 @@ func (h *Outbound) fillPool() {
 }
 
 // testPoll asks the server for a packet through one resolver, as an idle tunnel does, under a name as
-// long as the tunnel's longest. It costs two queries, and most resolvers that do not carry the tunnel
-// fail here.
+// long as the tunnel's longest. It costs two or three queries, and most resolvers that do not carry
+// the tunnel fail here.
 func (h *Outbound) testPoll(ctx context.Context, address string) error {
 	// The server holds an idle poll for a second, or until the next one comes. Google answers
-	// SERVFAIL for a held one once it knows the server as a fast one, so there are two.
-	var record uint16
+	// SERVFAIL for a held one once it knows the server as a fast one, so there are at least two.
+	queries, err := pollQueries(h.options)
+	if err != nil {
+		return err
+	}
+	record := queries[0].Question[0].Qtype
 	var polls [][]byte
-	for range 2 {
-		query, err := pollQuery(h.options)
-		if err != nil {
-			return err
-		}
+	for _, query := range queries {
 		wire, err := query.Pack()
 		if err != nil {
 			return err
 		}
-		record = query.Question[0].Qtype
 		polls = append(polls, wire)
 	}
 	return dnspool.TunnelProbe(ctx, h.logger, address, polls, func(wire []byte) error {
@@ -136,13 +137,37 @@ func (h *Outbound) testPoll(ctx context.Context, address string) error {
 	}, h.options.DialerOptions)
 }
 
-// pollQuery is a query of a new client without a packet.
-func pollQuery(options option.DnsttOptions) (*mDNS.Msg, error) {
+// pollNames is how many names a probe asks for: two (see testPoll), and three with the types A and
+// NS. VayDNS's servers since v0.4.0 answer those with data only to a client that asked for three
+// names, and that a moment later, because resolvers ask for these types by themselves; the probe
+// sends its queries again after a second.
+func pollNames(record uint16) int {
+	if record == mDNS.TypeA || record == mDNS.TypeNS {
+		return 3
+	}
+	return 2
+}
+
+// pollQueries is the queries of a new client without a packet for the server.
+//
+// Their names are as long as the tunnel's longest. Where the server looks for the packet, there is
+// the length of one that does not fit, so it takes none. Behind it is a whole KCP packet: servers
+// since v0.4.0 answer other types than TXT with data only when the name has one somewhere, as those
+// of clients have.
+func pollQueries(options option.DnsttOptions) ([]*mDNS.Msg, error) {
 	server, err := newTunnelServer(options)
 	if err != nil {
 		return nil, err
 	}
-	idSize, nameLen := 2, 101 // VayDNS's defaults, then DNSTT's
+	record := mDNS.TypeTXT // the only one of dnstt
+	if !options.DnsttCompat {
+		if record, err = dns.ParseRecordType(strings.TrimSpace(options.RecordType)); err != nil {
+			return nil, err
+		}
+	}
+	// A server takes client IDs of 2 bytes (the default before v0.3.0), of 4, or of both: the name
+	// has the length that does not fit in both places. DNSTT's are 8.
+	idSize, nameLen := 2, dnstt.DefaultMaxQnameLen
 	if options.DnsttCompat {
 		idSize, nameLen = 8, 253
 	} else if server.ClientIDSize > 0 {
@@ -151,25 +176,37 @@ func pollQuery(options option.DnsttOptions) (*mDNS.Msg, error) {
 	if server.MaxQnameLen > 0 {
 		nameLen = server.MaxQnameLen
 	}
-	payload := make([]byte, max(dnstt.DNSNameCapacity(server.Addr, nameLen, server.MaxNumLabels), idSize+1))
-	_, _ = rand.Read(payload)
-	payload[idSize] = 223 // the length of a packet that is not there: the server leaves the rest
-	encoded := strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(payload))
-	var name strings.Builder
-	for len(encoded) > 0 {
-		label := encoded[:min(len(encoded), 63)]
-		encoded = encoded[len(label):]
-		name.WriteString(label + ".")
+	const noPacket = 223 // the length of a packet that is not there: the server leaves the rest
+	clientID := make([]byte, idSize)
+	_, _ = rand.Read(clientID)
+	domain := strings.Trim(strings.TrimSpace(options.Domain), ".") + "."
+	var queries []*mDNS.Msg
+	for range pollNames(record) {
+		payload := make([]byte, max(dnstt.DNSNameCapacity(server.Addr, nameLen, server.MaxNumLabels), idSize+1))
+		_, _ = rand.Read(payload)
+		copy(payload, clientID)
+		payload[idSize] = noPacket
+		if packet := payload[idSize+1:]; !options.DnsttCompat && len(packet) > kcp.IKCP_OVERHEAD {
+			packet[0] = byte(len(packet) - 1)
+			packet = packet[1:]
+			packet[0] = noPacket // in the conversation's number, the place for IDs of 4 bytes
+			packet[4] = kcp.IKCP_CMD_WINS
+			binary.LittleEndian.PutUint32(packet[kcp.IKCP_OVERHEAD-4:], uint32(len(packet)-kcp.IKCP_OVERHEAD))
+		}
+		encoded := strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(payload))
+		var name strings.Builder
+		for len(encoded) > 0 {
+			label := encoded[:min(len(encoded), 63)]
+			encoded = encoded[len(label):]
+			name.WriteString(label + ".")
+		}
+		name.WriteString(domain)
+		query := new(mDNS.Msg)
+		query.SetQuestion(name.String(), record)
+		query.SetEdns0(4096, false)
+		queries = append(queries, query)
 	}
-	name.WriteString(strings.Trim(strings.TrimSpace(options.Domain), ".") + ".")
-	record, known := mDNS.StringToType[strings.ToUpper(options.RecordType)]
-	if !known {
-		record = mDNS.TypeTXT
-	}
-	query := new(mDNS.Msg)
-	query.SetQuestion(name.String(), record)
-	query.SetEdns0(4096, false)
-	return query, nil
+	return queries, nil
 }
 
 // testTunnel makes a tunnel to the server through one resolver, over a pool of its own.
@@ -190,32 +227,12 @@ func (h *Outbound) testTunnel(address string) error {
 	}
 	resolver := poolResolver(h.options, pool.Addr())
 	resolver.UDPWorkers = testWorkers
-	type result struct {
-		tunnel *dnstt.Tunnel
-		err    error
-	}
-	made := make(chan result, 1)
-	go func() {
-		tunnel, err := h.createDnsttTunnel([]dnstt.Resolver{resolver})
-		made <- result{tunnel, err}
-	}()
-	var tunnel *dnstt.Tunnel
-	select {
-	case r := <-made:
-		if r.err != nil {
-			return r.err
-		}
-		tunnel = r.tunnel
-	case <-h.ctx.Done():
-		go func() {
-			if r := <-made; r.tunnel != nil {
-				r.tunnel.Close()
-			}
-		}()
-		return net.ErrClosed
+	tunnel, err := h.createDnsttTunnel([]dnstt.Resolver{resolver})
+	if err != nil {
+		return err
 	}
 	defer tunnel.Close()
-	conn, err := tunnel.OpenStream()
+	conn, err := tunnel.Dial(h.ctx)
 	if err != nil {
 		return E.Cause(err, "open a stream")
 	}

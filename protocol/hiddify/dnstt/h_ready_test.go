@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	dnstt "github.com/net2share/vaydns/client"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json/badoption"
@@ -45,17 +44,6 @@ func TestH_DnsttPublicKeyTrimmed(t *testing.T) {
 	newTestOutbound(t, options)
 	_, err := newTunnelServer(options)
 	require.NoError(t, err)
-}
-
-// A tunnel whose session is gone is dropped, so the next stream builds a new one instead of
-// failing on it until the core restarts.
-func TestH_DnsttDeadTunnelDropped(t *testing.T) {
-	t.Parallel()
-	out := newTestOutbound(t, validOptions())
-	out.shared.tunnel = &sharedTunnel{tunnel: &dnstt.Tunnel{}} // no session: every stream fails on it
-	_, err := out.openStreamImp(context.Background())
-	require.Error(t, err)
-	require.Nil(t, out.shared.tunnel)
 }
 
 // When every resolver fails its test the outbound is failed, saying why, and the tests stop with

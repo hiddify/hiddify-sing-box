@@ -44,7 +44,8 @@ resolvers you can reach drop long or unusual queries.
   that rate-limits, and skips one that stops answering (see
   [Smart resolver pool](../dns/smart-dns-pool.en.md)). With `single-resolver` and plain UDP
   resolvers, each resolver gets its own tunnel, and each connection uses one picked at random. A
-  tunnel that fails is closed and rebuilt.
+  tunnel that loses its session connects again by itself, and one whose network was away for a short
+  time keeps its connections.
 - **Inside the tunnel.** The data runs over KCP for reliability, Noise for encryption, and smux
   so that many connections share one tunnel.
 - **Destination.** The outbound does not choose where a connection goes. Every connection
@@ -89,23 +90,23 @@ connection goes.
 | `resolvers` | list of strings | required | Resolvers to use. `"1.1.1.1"` or `"1.1.1.1:53"` is plain DNS over UDP, `"tcp://1.1.1.1"` DNS over TCP, `"https://..."` is DoH, `"dot://host:853"` is DoT. `"auto"` (or an empty string) adds the built-in list of about 58,000 public resolvers. At least one is needed. |
 | `pretest-domain` | string | `"www.google.com"` for `auto` | Name queried before the tunnel test. Unset, only the resolvers of `auto` are asked it. |
 | `pretest-record-type` | string | `"a"` | Record type of that query: `a`, `aaaa`, `cname`, `mx`, `ns`, `ptr`, `soa`, `srv` or `txt`. |
-| `record-type` | string | `"txt"` | Record type of the answers that carry data back from the server: `txt`, `cname`, `a`, `aaaa`, `mx`, `ns` or `srv`. It must match the server. Another value uses TXT. Each record type keeps its own saved resolver history. |
+| `record-type` | string | `"txt"` | Record type of the answers that carry data back from the server: `txt`, `null`, `cname`, `a`, `aaaa`, `mx`, `ns`, `srv`, `caa`, and with a server since VayDNS v0.4.0 also `private`, `https`, `ptr` or a number from `65280` to `65534`. Servers since v0.4.0 answer every type; an older one only its own, which this must match. `a` and `aaaa` need v0.3.0 or later on the server. With `a` and `ns`, connecting takes some seconds longer. Another value fails the outbound when it loads. Each record type keeps its own saved resolver history. |
 | `utls` | string | `""` | TLS fingerprint for DoH and DoT, for example `"Chrome"`, `"Firefox"`, `"iOS"` or `"random"`. Empty uses Go's own TLS. |
 | `single-resolver` | bool | `false` | One tunnel per resolver instead of one tunnel over all of them. |
 | `smart_pool` | bool or object | `true` | Send queries through the outbound's own resolver pool, as described above: `false` turns it off for plain UDP resolvers; an object has `load_balance`, `deadline`, `per_attempt`, `probe_interval`, `down_after` and `duplicate` (see [Smart resolver pool](../dns/smart-dns-pool.en.md)). Off by itself with `single-resolver`; always on with DoH, DoT and TCP resolvers. |
 | `dnstt-compat` | bool | `false` | Use the original DNSTT wire format, for an original DNSTT server. |
-| `clientid-size` | int | `2` | Client ID size in bytes. Ignored with `dnstt-compat`, which uses 8. Must match the server. |
+| `clientid-size` | int | `4`, then `2` | Client ID size in bytes. Unset, the tunnel finds out which of the two the server takes. Ignored with `dnstt-compat`, which uses 8. Another size must match the server. |
 | `max-qname-len` | int | `101` (`253` with `dnstt-compat`) | Longest query name to send. |
 | `max-num-labels` | int | `0` (no limit) | Most data labels in a query name. |
 | `rps` | number | `0` (no limit) | Most queries per second. |
 | `mtu` | int | computed | Packet size inside the tunnel. When unset, it is computed from the domain and the two limits above. |
-| `idle-timeout` | duration | `60s` (`2m` with `dnstt-compat`) | Close the session after this long with no answer. |
-| `keepalive` | duration | `10s` | Interval between keep-alive messages. |
-| `open-stream-timeout` | duration | `10s` | How long opening a connection in the tunnel may take. |
+| `idle-timeout` | duration | `10s` (`2m` with `dnstt-compat`) | The session is given up after about one and a half times this without data from the server. Not shorter than `keepalive`; with only a `keepalive` above 10s, it is `60s`. |
+| `keepalive` | duration | `2s` (`10s` with `dnstt-compat`) | Interval between keep-alive messages. |
+| `open-stream-timeout` | duration | `30s` (also the most) | How long opening a connection in the tunnel may take. |
 | `max-streams` | int | `0` (no limit) | Most connections at once in one tunnel. |
 | `reconnect-min` | duration | `1s` | Shortest wait before the tunnel reconnects. |
 | `reconnect-max` | duration | `30s` | Longest wait before the tunnel reconnects. |
-| `session-check-interval` | duration | `20s` | How often the tunnel checks that its session is alive. |
+| `session-check-interval` | duration | | Has no effect any more: the tunnel watches its session all the time. |
 | `handshake-timeout` | duration | `15s` | How long the Noise handshake may take. |
 | `udp-timeout` | duration | `500ms` | For plain UDP resolvers: how long to wait for each answer. |
 | `udp-workers` | int | `100`; with `smart_pool`: `300` | For plain UDP resolvers: queries in flight at once. With `smart_pool`, toward the pool, each worker keeps one socket. |

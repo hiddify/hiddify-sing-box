@@ -2,15 +2,17 @@ package dnstt
 
 import (
 	"context"
-	"github.com/sagernet/sing-box/option"
+	"fmt"
+	"log/slog"
 	"math/rand"
 	"net"
 	"strings"
-
-	"fmt"
+	"time"
 
 	dnstt "github.com/net2share/vaydns/client"
 	"github.com/sagernet/sing-box/common/monitoring"
+	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common"
 )
 
 func (c *Outbound) addResolver(resolver dnstt.Resolver) {
@@ -79,75 +81,77 @@ func (c *Outbound) OpenStreamSingleResolver(ctx context.Context) (net.Conn, erro
 	}
 	return nil, lasterr
 }
-func (c *Outbound) createDnsttTunnel(resolver []dnstt.Resolver) (created *dnstt.Tunnel, err error) {
+
+// createDnsttTunnel connects a tunnel to the server through resolvers.
+func (c *Outbound) createDnsttTunnel(resolvers []dnstt.Resolver) (*dnstt.Tunnel, error) {
 	if c.ctx.Err() != nil {
 		return nil, net.ErrClosed
 	}
-	tServer, err := newTunnelServer(c.options)
+	tunnel, err := newTunnel(c.options, tunnelResolver(resolvers))
 	if err != nil {
 		return nil, err
 	}
-
-	tunnel, err := dnstt.NewTunnel(resolver, tServer)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create tunnel: %w", err)
-	}
-	defer func() {
-		if created == nil { // what was set up of it runs on otherwise: its workers, and its polling
-			tunnel.Close()
+	tunnel.OnState = func(state dnstt.State, err error) {
+		if err != nil {
+			c.logger.DebugContext(c.ctx, "tunnel ", state, ": ", err)
 		}
-	}()
-	if c.options.OpenStreamTimeout != nil {
-		tunnel.OpenStreamTimeout = c.options.OpenStreamTimeout.Build()
 	}
-	if c.options.MaxStreams != nil {
-		tunnel.MaxStreams = *c.options.MaxStreams
+	if err = tunnel.Connect(c.ctx); err != nil {
+		_ = tunnel.Close()
+		return nil, fmt.Errorf("failed to connect the tunnel: %w", err)
 	}
-	if c.options.ReconnectMinDelay != nil {
-		tunnel.ReconnectMinDelay = c.options.ReconnectMinDelay.Build()
-	}
-	if c.options.ReconnectMaxDelay != nil {
-		tunnel.ReconnectMaxDelay = c.options.ReconnectMaxDelay.Build()
-	}
-	if c.options.SessionCheckInterval != nil {
-		tunnel.SessionCheckInterval = c.options.SessionCheckInterval.Build()
-	}
-	if c.options.IdleTimeout != nil {
-		tunnel.IdleTimeout = c.options.IdleTimeout.Build()
-	}
-	if c.options.KeepAlive != nil {
-		tunnel.KeepAlive = c.options.KeepAlive.Build()
-	}
-	if c.options.HandshakeTimeout != nil {
-		tunnel.HandshakeTimeout = c.options.HandshakeTimeout.Build()
-	}
+	return tunnel, nil
+}
 
-	if err := tunnel.InitiateResolverConnection(); err != nil {
-		return nil, fmt.Errorf("failed to initiate connection to resolver: %w", err)
+const (
+	// formerIdleTimeout was VayDNS's default. A config with only a keepalive relies on it: the
+	// default is 10 seconds now, and a keepalive longer than the idle timeout is an error.
+	formerIdleTimeout = time.Minute
+	// lowMemoryBuffer limits what waits in a tunnel for connections that do not read, for a VPN
+	// extension with little memory (VayDNS's default is 16 MB).
+	lowMemoryBuffer = 4 << 20
+)
+
+// newTunnel is a tunnel with the settings of the options, not connected yet.
+func newTunnel(options option.DnsttOptions, resolver dnstt.Resolver) (*dnstt.Tunnel, error) {
+	tServer, err := newTunnelServer(options)
+	if err != nil {
+		return nil, err
 	}
-
-	if err := tunnel.InitiateDNSPacketConn(tServer.Addr); err != nil {
-		return nil, fmt.Errorf("failed to initiate DNS packet connection: %w", err)
+	tunnel := &dnstt.Tunnel{
+		Resolver:     resolver,
+		TunnelServer: tServer,
+		Logger:       slog.New(slog.DiscardHandler), // its errors reach us through OnState and Connect
 	}
-
-	// c.logger.DebugContext(c.ctx, "effective MTU %d", tServer.MTU)
-
-	if err := tunnel.InitiateKCPConn(tServer.MTU); err != nil {
-		return nil, fmt.Errorf("failed to initiate KCP connection: %w", err)
+	if common.LowMemory {
+		tunnel.MaxSessionBuffer = lowMemoryBuffer
 	}
-
-	// c.logger.DebugContext(c.ctx, "established KCP conn")
-	if err := tunnel.InitiateNoiseChannel(); err != nil {
-		// c.logger.WarnContext(c.ctx, "failed to establish Noise channel: %v", err)
-		return nil, fmt.Errorf("failed to initiate noise channel: %w", err)
+	if options.OpenStreamTimeout != nil {
+		tunnel.OpenStreamTimeout = options.OpenStreamTimeout.Build()
 	}
-
-	// c.logger.DebugContext(c.ctx, "established Noise channel")
-
-	if err := tunnel.InitiateSmuxSession(); err != nil {
-		return nil, fmt.Errorf("failed to initiate smux session: %w", err)
+	if options.MaxStreams != nil {
+		tunnel.MaxStreams = *options.MaxStreams
 	}
-	// c.logger.DebugContext(c.ctx, "established smux session")
+	if options.ReconnectMinDelay != nil {
+		tunnel.ReconnectMinDelay = options.ReconnectMinDelay.Build()
+	}
+	if options.ReconnectMaxDelay != nil {
+		tunnel.ReconnectMaxDelay = options.ReconnectMaxDelay.Build()
+	}
+	if options.SessionCheckInterval != nil {
+		tunnel.SessionCheckInterval = options.SessionCheckInterval.Build()
+	}
+	if options.KeepAlive != nil {
+		tunnel.KeepAlive = options.KeepAlive.Build()
+	}
+	if options.IdleTimeout != nil {
+		tunnel.IdleTimeout = options.IdleTimeout.Build()
+	} else if !options.DnsttCompat && tunnel.KeepAlive > dnstt.DefaultIdleTimeout {
+		tunnel.IdleTimeout = formerIdleTimeout
+	}
+	if options.HandshakeTimeout != nil {
+		tunnel.HandshakeTimeout = options.HandshakeTimeout.Build()
+	}
 	return tunnel, nil
 }
 

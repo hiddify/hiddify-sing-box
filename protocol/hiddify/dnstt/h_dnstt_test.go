@@ -96,9 +96,15 @@ func TestH_DnsttPollQuery(t *testing.T) {
 	for _, compat := range []bool{false, true} {
 		options := validOptions()
 		options.DnsttCompat, options.RecordType = compat, "cname"
-		query, err := pollQuery(options)
+		queries, err := pollQueries(options)
 		require.NoError(t, err)
-		require.Equal(t, uint16(5), query.Question[0].Qtype)
+		require.Len(t, queries, 2)
+		query := queries[0]
+		typeWanted := uint16(5)
+		if compat {
+			typeWanted = 16 // dnstt knows only TXT
+		}
+		require.Equal(t, typeWanted, query.Question[0].Qtype)
 		name := strings.TrimSuffix(query.Question[0].Name, ".t.example.com.")
 		limit, idSize := 101, 2
 		if compat {
