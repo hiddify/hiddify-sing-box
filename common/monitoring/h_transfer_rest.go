@@ -7,9 +7,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sagernet/sing-box/adapter"
+
 	"github.com/sagernet/sing/common/bufio"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/sing/service/pause"
 )
 
 // The transfer check shares the line with the user. One outbound after the other, it downloaded without a
@@ -23,7 +26,8 @@ import (
 // that stalled was over with its last byte. All the waits of a check take one interval at most.
 //
 // The check stops, and records nothing, once what it learns is not wanted: the network changed, the outbounds are to
-// be tested again, or it was turned off.
+// be tested again, or it was turned off. So it does when the device falls asleep: with its waits it could keep the
+// outbounds loaded and the radio busy for an interval. The next cycle after the wake checks again.
 
 // transferRest is the waits of one check.
 type transferRest struct {
@@ -84,6 +88,22 @@ func (m *OutboundMonitoring) transferContext() (ctx context.Context, end func())
 		m.transferStop.CompareAndSwap(&cancel, nil)
 		cancel()
 	}
+}
+
+// transfersFollowPause ends the transfer check that runs when the device falls asleep.
+func (m *OutboundMonitoring) transfersFollowPause(scope *adapter.Scope) {
+	if m.pause == nil {
+		return
+	}
+	element := m.pause.RegisterCallback(func(event int) {
+		if event == pause.EventDevicePaused {
+			m.stopTransfers()
+		}
+	})
+	scope.Add(func() error {
+		m.pause.UnregisterCallback(element)
+		return nil
+	})
 }
 
 // stopTransfers ends the transfer check that runs, if one does.

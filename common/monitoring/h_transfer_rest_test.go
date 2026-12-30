@@ -160,7 +160,8 @@ func TestH_MonitoringTransferCheckStops(t *testing.T) {
 		"turned off": func(m *OutboundMonitoring) {
 			m.SetSchedule(option.MonitoringOptions{Interval: badoption.Duration(time.Hour)})
 		},
-		"tested again": func(m *OutboundMonitoring) { m.retestAll() },
+		"device sleeps": func(m *OutboundMonitoring) { m.pause.DevicePause() },
+		"tested again":  func(m *OutboundMonitoring) { m.retestAll() },
 	} {
 		t.Run(name, func(t *testing.T) {
 			url, endpoint, address, started := notifyingTransferServer(t)
@@ -181,4 +182,24 @@ func TestH_MonitoringTransferCheckStops(t *testing.T) {
 			require.Nil(t, transferOf(m, "b"), "nothing is recorded")
 		})
 	}
+}
+
+// A cycle that ends after the device fell asleep starts no check.
+func TestH_MonitoringTransferCheckNotInSleep(t *testing.T) {
+	url, endpoint, address, started := notifyingTransferServer(t)
+	m := startRestingMonitor(t, url, endpoint, 0, time.Minute, &fakeOutbound{tag: "a", dial: func(ctx context.Context, network string, to M.Socksaddr) (net.Conn, error) {
+		time.Sleep(200 * time.Millisecond)
+		return dialTo(address, nil)(ctx, network, to)
+	}})
+	require.Eventually(t, m.cycleRunning.Load, 5*time.Second, time.Millisecond)
+	m.pause.DevicePause()
+	require.Eventually(t, func() bool { return !m.cycleRunning.Load() }, 5*time.Second, 5*time.Millisecond)
+	select {
+	case <-started:
+		t.Fatal("the check ran while the device slept")
+	default:
+	}
+	m.pause.DeviceWake()
+	m.retestAll()
+	require.Eventually(t, func() bool { return transferOf(m, "a") != nil }, 5*time.Second, 5*time.Millisecond, "the next cycle after the wake checks")
 }

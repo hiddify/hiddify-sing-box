@@ -395,6 +395,7 @@ func (m *OutboundMonitoring) Start(stage adapter.StartStage, scope *adapter.Scop
 	if stage == adapter.StartStateInitialize {
 		scope.Add(m.Close)            // H: closed with the box
 		m.ipLookupsFollowPause(scope) //H
+		m.transfersFollowPause(scope) //H
 	}
 	m.logger.Info("starting outbound monitoring ", stage)
 	switch stage {

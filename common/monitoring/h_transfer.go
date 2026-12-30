@@ -106,6 +106,9 @@ func (m *OutboundMonitoring) checkTransfers() {
 	if m.networkSeq.Load() != networkSeq || m.cycleAgain.Load() { // told before it could be stopped
 		return
 	}
+	if m.pause != nil && m.pause.IsDevicePaused() { // asleep before it could be stopped
+		return
+	}
 	rest := m.newTransferRest(plan, len(tags))
 	results := make([]transferResult, len(tags))
 	took := make([]time.Duration, len(tags))       // how long the transfers of a candidate that passed took
@@ -145,7 +148,7 @@ func (m *OutboundMonitoring) checkTransfers() {
 		return
 	}
 	if ctx.Err() != nil {
-		m.logger.Info("MONITORING transfer check: stopped, the outbounds are tested again first")
+		m.logger.Info("MONITORING transfer check: stopped: the outbounds are tested again first, or the device sleeps")
 		return
 	}
 	passed := 0
