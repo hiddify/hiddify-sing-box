@@ -113,6 +113,8 @@ func newMaskConfig(maskType string, tcp bool) any {
 			return new(OOBMask)
 		case "proxy-protocol":
 			return new(ProxyProtocol)
+		case SNIFragmentType:
+			return new(SNIFragmentMask)
 		case "sudoku":
 			return new(Sudoku)
 		case "xmc":

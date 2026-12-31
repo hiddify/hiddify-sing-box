@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/sagernet/sing-box/hiddify/finalmask"
 	"github.com/sagernet/sing-box/option"
 
 	"github.com/stretchr/testify/require"
@@ -24,6 +25,16 @@ func TestH_TLSFragmentAsFinalMask(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, json.Unmarshal(merged.TCP[0].Settings, &settings))
 	require.Equal(t, map[string]string{"packets": "1-3", "length": "5-9", "delay": "1-3"}, settings)
+
+	merged, err = withTLSFragment(existing, option.TLSFragmentOptions{Enabled: true, Size: "2-4", Sleep: "5", Method: "SNI", MaxDelay: 100}, false)
+	require.NoError(t, err)
+	require.Len(t, merged.TCP, 2)
+	require.Equal(t, "sni-fragment", merged.TCP[0].Type)
+	require.JSONEq(t, `{"length":"2-4","delay":"5","maxDelay":100}`, string(merged.TCP[0].Settings))
+	_, err = finalmask.Build(&option.FinalMaskOptions{TCP: merged.TCP[:1]})
+	require.NoError(t, err)
+	_, err = withTLSFragment(nil, option.TLSFragmentOptions{Enabled: true, MaxDelay: 100}, false)
+	require.ErrorContains(t, err, "max_delay")
 
 	unchanged, err := withTLSFragment(existing, option.TLSFragmentOptions{}, false)
 	require.NoError(t, err)

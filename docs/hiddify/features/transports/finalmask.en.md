@@ -24,7 +24,7 @@ not reassemble them cannot read the SNI. `noise` sends random packets first, so 
 does not start the flow. Header and wrapping masks make the traffic look like another protocol, or
 like random bytes.
 
-Masks that only change sizes and timing (`fragment`, `merge`, `oob`, `mirage`, `noise`) work with any
+Masks that only change sizes and timing (`fragment`, `sni-fragment`, `merge`, `oob`, `mirage`, `noise`) work with any
 server. Masks that change the content (headers, `salamander`, `sudoku`, `xdns`, `xicmp`, `xmc`,
 `mkcp-legacy`, `realm`) need the same mask on the server, which means an Xray or Hiddify server
 configured for it, and so does `proxy-protocol`. `turn` needs only a TURN server: the proxy server sees plain
@@ -111,6 +111,7 @@ Supported mask types:
 | `oob` | yes | — | Sends each of the first writes with one more byte as TCP urgent (out-of-band) data, which the server drops and a filter may misread. Xray's (patterniha's) `dialMode` `oob.<bytes>`. | see below |
 | `decoy222` | yes | — | Sends the first bytes of the TLS ClientHello as a decoy that names an allowed site and is dropped before the server; the real ones follow as a retransmission. No root. Xray's (patterniha's) `dialMode` `Decoy222.<mode>`. | see below |
 | `mirage` | yes | — | Splits the TLS ClientHello into two TLS records, written on their own or in one write, so a filter cannot match the server name. PoriyaVali's Mirage library. | `offset`, `layout` |
+| `sni-fragment` | yes | — | Sends the TLS ClientHello in small pieces up to the end of the server name and the rest in one write, with a limit on all the pauses together. Hiddify's own. | see below |
 | `fake-ttl` | yes | — | Sends a fake (a ClientHello naming `sni`, or `packet`) before the first write with a TTL too small to reach the server; the kernel then retransmits the real bytes in its place. No root, Linux and Android only. See [SNI spoof without root](../sni-spoof-fake-ttl.en.md). | `sni`, `packet`, `ttl` |
 | `header-custom` | yes | yes | Adds custom bytes the server expects (a fake protocol header). | TCP: `clients`, `servers`, `errors`; UDP: `mode`, `client`, `server` |
 | `sudoku` | yes | yes | Sudoku obfuscation, keyed by a password. | `password`, `ascii`, `customTable`, `customTables`, `paddingMin`, `paddingMax` |
@@ -220,6 +221,24 @@ becomes the domain `t.example.com` with the resolver `udp://8.8.8.8:53`, and `{"
 other first write goes out unchanged. Put it last in `tcp`, or after the masks that need the plain
 ClientHello. A bad `offset` can make the filter drop the whole connection, even for an allowed name.
 
+`sni-fragment` settings:
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `length` | number or range | `1-10` | Bytes in a piece. |
+| `delay` | number or range | `0` | Pause between two writes in milliseconds. |
+| `maxDelay` | number | `150` | Longest total of all the pauses in milliseconds. Longer ones are shortened in proportion. |
+| `maxSplit` | number | `128` | Most pieces up to the end of the server name (2 or more). Pieces get longer than `length` to keep to it. |
+
+```json
+{ "type": "sni-fragment", "settings": { "length": "1-5", "delay": "2-8", "maxDelay": 100 } }
+```
+
+`sni-fragment` does not change the bytes and makes no new TLS records, unlike `fragment` with
+`tlshello`. The server name is always cut, also when `length` is longer than the name. Only the first
+write is cut, and only when it is one complete ClientHello with a server name; anything else goes out
+unchanged. Do not put it under another mask that splits the ClientHello (`fragment`, `mirage`), nor over `decoy222`.
+
 `fake-ttl` works on the socket too: put it last in `tcp`. Its first write fails when it is not next to a TCP socket, rather than going out without the fake.
 
 `oob` works on the socket, so put it last in `tcp`; a share link's `dialMode=oob.0,32` becomes
@@ -239,14 +258,14 @@ TCP socket: through a `detour` it does nothing.
 | drop | How the decoy is lost. `auto` (default): measures how many hops away the server is and sends the decoy with a TTL two below, and tries `md5` and `ipopt` where that does not work. `1` to `255`: this TTL. `md5`: with a TCP MD5 signature, which the server refuses (Linux). `ipopt`: with IP options (IPv4). |
 
 `decoy222` works on the socket: put it last in `tcp`, and under no mask that splits the ClientHello
-(`fragment`, `tls_fragment`). It cannot be used with `tcp_fast_open`. Through a `detour` it does nothing, as the
+(`fragment`, `sni-fragment`, `tls_fragment`). It cannot be used with `tcp_fast_open`. Through a `detour` it does nothing, as the
 filter does not see that ClientHello. The kernel decoys work on Linux, Android and Windows 10 1703 and later. On
 Apple's systems only `embed` can work, so the other methods with a name become `embed` there, and `strict` and `hex`
 fail to load. `embed` needs a uTLS fingerprint. Xray's `transmitfile` is accepted and changes nothing: on Windows the
 mask always works that way, and never loads the WinDivert driver, so `md5` does not work there.
 
 Related options: the outbound's [`tls_fragment`](../tls-fragment.en.md) is added as the first
-`fragment` mask. [`tls_tricks`](../tls-tricks.en.md) changes the ClientHello itself and is not a mask.
+`fragment` mask, or `sni-fragment` with its `sni` method. [`tls_tricks`](../tls-tricks.en.md) changes the ClientHello itself and is not a mask.
 `tls_fragment` cannot be used with `tcp_fast_open`.
 
 ## Sources and credits
@@ -256,6 +275,7 @@ Parts of this feature come from these projects. Thanks to their authors.
 - [XTLS/Xray-core](https://github.com/XTLS/Xray-core): the finalmask masks come from it.
 - [patterniha/Xray-core](https://github.com/patterniha/Xray-core): the `merge`, `oob` and `decoy222` masks.
 - [PoriyaVali/mirage](https://github.com/PoriyaVali/mirage): the `mirage` TCP mask.
+- [SNiBypass Android](https://github.com/mado3ein/SNiBypass-Android): the idea of `sni-fragment` (no code).
 
 ## See also
 

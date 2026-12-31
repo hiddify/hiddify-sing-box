@@ -12,6 +12,8 @@ import (
 // H: the dialer's tls_fragment is kept for existing configs and applied as a finalmask fragment
 // mask (Xray's fragment): size is the record length range, sleep the delay between records,
 // method "tlsHello" (the default) fragments the ClientHello and "range" the packets in range.
+// Method "sni" is the sni-fragment mask instead: the ClientHello in pieces of size up to the end of
+// the server name, with sleeps of at most max_delay together.
 
 // withTLSFragment returns finalMask with the mask for options in front, so it wraps the others
 // and sees the bytes the TLS stack writes.
@@ -33,9 +35,16 @@ func withTLSFragment(finalMask *option.FinalMaskOptions, options option.TLSFragm
 	if sleep == "" {
 		sleep = "0"
 	}
+	method := strings.ToLower(options.Method)
+	if options.MaxDelay != 0 && method != "sni" {
+		return nil, E.New("TLS fragment `max_delay` works only with the `sni` method")
+	}
+	maskType := "fragment"
 	packets := "tlshello"
-	switch strings.ToLower(options.Method) {
+	switch method {
 	case "", "tlshello":
+	case "sni":
+		maskType = finalmask.SNIFragmentType
 	case "range":
 		if options.Range == "" {
 			return nil, E.New("TLS fragment `range` method needs a `range`, such as \"1-3\"")
@@ -44,7 +53,13 @@ func withTLSFragment(finalMask *option.FinalMaskOptions, options option.TLSFragm
 	default:
 		return nil, E.New("unknown TLS fragment `method`: ", options.Method)
 	}
-	settings, err := json.Marshal(map[string]string{"packets": packets, "length": size, "delay": sleep})
+	mask := map[string]any{"length": size, "delay": sleep}
+	if maskType == finalmask.SNIFragmentType {
+		mask["maxDelay"] = options.MaxDelay
+	} else {
+		mask["packets"] = packets
+	}
+	settings, err := json.Marshal(mask)
 	if err != nil {
 		return nil, err
 	}
@@ -52,6 +67,6 @@ func withTLSFragment(finalMask *option.FinalMaskOptions, options option.TLSFragm
 	if finalMask != nil {
 		merged = *finalMask
 	}
-	merged.TCP = append([]option.FinalMaskItem{{Type: "fragment", Settings: settings}}, merged.TCP...)
+	merged.TCP = append([]option.FinalMaskItem{{Type: maskType, Settings: settings}}, merged.TCP...)
 	return &merged, nil
 }

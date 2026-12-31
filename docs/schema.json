@@ -26777,6 +26777,9 @@
         },
         "range": {
           "type": "string"
+        },
+        "max_delay": {
+          "type": "integer"
         }
       },
       "additionalProperties": false

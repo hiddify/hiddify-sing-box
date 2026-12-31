@@ -43,6 +43,13 @@ do about it. Items marked **Required** break or misbehave until they are handled
 
 - **`ntp.background` (hiddify-app#3013).** The time server is asked after the start, and the correction is kept in the cache file. hiddify-core sets it with `ntp.fallback_servers`. A new correction needs no reload or restart: the outbounds are tested again. The app has nothing to do. See [Background clock](features/background-clock.en.md).
 
+## TLS fragment
+
+- **`tls_fragment` method `sni` and the finalmask `sni-fragment` (hiddify-core#304).** The ClientHello is cut only up to the end of
+  the server name, with at most `max_delay` ms of pauses together. hiddify-core sends it for `fragment-packets: "sni"`, with
+  `fragment-max-delay` (ms, 0 is 150), and leaves the user's fragment out for a proxy whose link has the mask. The app can offer
+  `sni` in its fragment packets setting; it does not yet. See [TLS fragment](features/tls-fragment.en.md).
+
 ## SNI spoof
 
 - **finalmask `decoy222`.** patterniha's `dialMode=Decoy222.<mode>` of a link is this mask (ray2sing writes it). It needs the

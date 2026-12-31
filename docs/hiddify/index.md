@@ -7,7 +7,7 @@ an English and a Persian version.
 
 ## Features
 
-- [TLS fragment](features/tls-fragment.en.md): split the ClientHello into small pieces with pauses, so DPI cannot read the server name.
+- [TLS fragment](features/tls-fragment.en.md): split the ClientHello into small pieces with pauses, so DPI cannot read the server name; or only up to the end of the name (`sni`), with a limit on the total pause.
 - [TLS tricks](features/tls-tricks.en.md): a mixed-case server name and a padding extension in the ClientHello.
 - [SNI spoof without root](features/sni-spoof-fake-ttl.en.md): the `fake-ttl` spoof method and finalmask mask send a fake ClientHello with a TTL too small to reach the server, on Linux and Android without root.
 - [REALITY in Hiddify](features/reality-hiddify.en.md): the post-quantum key share, the `key_share` option, ML-DSA-65 signatures, and fragmentation on REALITY.
