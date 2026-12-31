@@ -10,6 +10,7 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/hiddify/peeruser"
 	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing-tun/gtcpip/header"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -43,6 +44,7 @@ func TestH_EndpointPeerUserOnFlowsAndDNS(t *testing.T) {
 		localAddresses: []netip.Prefix{netip.MustParsePrefix("10.8.0.1/24")},
 		peerUsers: peeruser.New([]peeruser.Peer{
 			{User: "alice", AllowedIPs: []netip.Prefix{netip.MustParsePrefix("10.8.0.10/32")}},
+			{AllowedIPs: []netip.Prefix{netip.MustParsePrefix("10.8.0.11/32")}},
 		}),
 	}
 
@@ -50,6 +52,7 @@ func TestH_EndpointPeerUserOnFlowsAndDNS(t *testing.T) {
 	require.Equal(t, "alice", router.metadata.User)
 	ep.JudgeFlow(uint8(header.UDPProtocolNumber), netip.MustParseAddrPort("10.8.0.11:40000"), netip.MustParseAddrPort("1.1.1.1:443"), nil)
 	require.Empty(t, router.metadata.User, "a peer without user")
+	require.Equal(t, tun.ActionDrop, ep.JudgeFlow(uint8(header.UDPProtocolNumber), netip.MustParseAddrPort("10.8.0.12:40000"), netip.MustParseAddrPort("1.1.1.1:443"), nil).Action, "a peer that is gone")
 
 	ep.NewDNSPacket(nil, M.ParseSocksaddr("10.8.0.10:40000"), M.ParseSocksaddr("10.8.0.1:53"), nil)
 	require.Equal(t, "alice", router.metadata.User)

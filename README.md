@@ -119,7 +119,7 @@ its changes small and close to upstream so it can follow every sing-box release.
   network is paused and reset around a sleep, from logind's signal, and a Wi-Fi rule added by hot
   reload starts the Wi-Fi monitor.
 - [Live users](docs/hiddify/features/live-users.en.md): a hot reload adds and removes the users of a
-  running inbound without disconnecting anybody else.
+  running server, WireGuard peers too, without disconnecting anybody else.
 - [Log rotation](docs/hiddify/features/log-rotation.en.md): each run writes its own log file, the last
   ones are kept zipped, and all of them together stay under one size.
 

@@ -1,9 +1,12 @@
+//go:build with_openvpn
+
 package box_test
 
 import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
@@ -14,9 +17,12 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -25,6 +31,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	boxInbound "github.com/sagernet/sing-box/adapter/inbound"
 	"github.com/sagernet/sing-box/experimental/v2rayapi"
+	"github.com/sagernet/sing-box/hiddify/peeruser"
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/option"
 	sJSON "github.com/sagernet/sing/common/json"
@@ -35,6 +42,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/net/http2"
 	"golang.org/x/sync/errgroup"
+	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )
@@ -61,9 +69,19 @@ type hLiveProtocol struct {
 	user     func(u hLiveUser) hObject
 	outbound func(port int, u hLiveUser) []hObject // the first one is dialed
 	udp      bool
+	// tunnel says that the server is an endpoint and the clients are its peers, with this address of its
+	// own; the outbound above is an endpoint then, too
+	tunnel netip.Addr
+	field  string // that holds its users, "users" if empty
 	// the server keeps a refused connection open for up to a minute to give nothing away, and the client
 	// goes on using it: mieru does so on purpose
 	holdsRefused bool
+}
+
+// namesLogin says that the client signs in with the name.
+func (p hLiveProtocol) namesLogin() bool {
+	kind, _, _ := strings.Cut(p.name, " ")
+	return slices.Contains([]string{"mieru", "ssh", "socks", "http", "mixed", "openvpn"}, kind)
 }
 
 func hWith(base hObject, more ...hObject) hObject {
@@ -164,6 +182,84 @@ func hLiveProtocols(t *testing.T) []hLiveProtocol {
 			udp: true,
 		}
 	}
+	loginUser := func(u hLiveUser) hObject { return hObject{"username": u.name, "password": u.uuid} }
+	httpProxy := func(name, typ string, version int) hLiveProtocol {
+		protocol := hLiveProtocol{
+			name:     name,
+			inbounds: func(port int) []hObject { return at(typ, port, serverTLS) },
+			user:     loginUser,
+			outbound: func(port int, u hLiveUser) []hObject {
+				return to("http", port, clientTLS, loginUser(u), hObject{"version": version, "disable_version_fallback": true})
+			},
+		}
+		if version == 3 {
+			protocol.inbounds = func(port int) []hObject { return at(typ, port, serverQUIC, hObject{"version": []int{3}}) }
+		}
+		return protocol
+	}
+	// a peer has the keys and the address its uuid gives
+	wireguard := func(name string, both hObject) hLiveProtocol {
+		typ, presharedKey := name, "pre_shared_key"
+		if typ == "awg" {
+			presharedKey = "preshared_key"
+		}
+		serverKey := hPeerKey("server")
+		return hLiveProtocol{
+			name: name,
+			inbounds: func(port int) []hObject {
+				server := hWith(hObject{
+					"type": typ, "tag": "in", "address": []string{"10.9.0.1/16"}, "private_key": serverKey.String(), "listen_port": port,
+				}, both)
+				if typ == "wireguard" {
+					server["udp_timeout"] = "4s"
+				}
+				return []hObject{server}
+			},
+			user: func(u hLiveUser) hObject {
+				if u.uuid == "" {
+					return hObject{"name": u.name, "public_key": "x", "allowed_ips": []string{"10.9.0.99/32"}}
+				}
+				return hObject{
+					"name": u.name, "public_key": hPeerKey(u.uuid).PublicKey().String(), presharedKey: hPeerKey(u.uuid + "psk").String(),
+					"allowed_ips": []string{hPeerAddress(u) + "/32"},
+				}
+			},
+			outbound: func(port int, u hLiveUser) []hObject {
+				return []hObject{hWith(hObject{
+					"type": typ, "tag": "out", "address": []string{hPeerAddress(u) + "/32"}, "private_key": hPeerKey(u.uuid).String(),
+					"mtu_discovery": false, "peers": []hObject{{
+						"address": "127.0.0.1", "port": port, "public_key": serverKey.PublicKey().String(),
+						presharedKey: hPeerKey(u.uuid + "psk").String(), "allowed_ips": []string{"0.0.0.0/0"},
+					}},
+				}, both)}
+			},
+			udp: true, tunnel: netip.MustParseAddr("10.9.0.1"), field: "peers", holdsRefused: true,
+		}
+	}
+	authority, authorityKey := hSelfSigned(t)
+	openvpn := func(network string) hLiveProtocol {
+		return hLiveProtocol{
+			name: "openvpn " + network,
+			inbounds: func(port int) []hObject {
+				return []hObject{{
+					"type": "openvpn-server", "tag": "in", "listen": "127.0.0.1", "listen_port": port, "network": network,
+					"address": []string{"10.9.0.1/24"}, "udp_timeout": "4s",
+					"tls": hObject{
+						"certificate": []string{authority}, "key": []string{authorityKey}, "client_certificate": []string{authority},
+						"verify_client_certificate": "none",
+					},
+				}}
+			},
+			user: loginUser,
+			outbound: func(port int, u hLiveUser) []hObject {
+				return []hObject{hWith(hObject{
+					"type": "openvpn-client", "tag": "out", "server": "127.0.0.1", "server_port": port, "network": network,
+					"auth_refused_grace": "-1s", "explicit_exit_notify": 0, "tls": hObject{"certificate": []string{authority}},
+				}, loginUser(u))}
+			},
+			udp: true, tunnel: netip.MustParseAddr("10.9.0.1"), holdsRefused: true,
+		}
+	}
 	hostKey := hSSHKey(t)
 	handshake := hTLSEchoServer(t, certificate, key)
 	handshakeHost, handshakePort, _ := net.SplitHostPort(handshake)
@@ -235,6 +331,30 @@ func hLiveProtocols(t *testing.T) []hLiveProtocol {
 		mieru("TCP"),
 		mieru("UDP"),
 		{
+			name:     "socks",
+			inbounds: func(port int) []hObject { return at("socks", port) },
+			user:     loginUser,
+			outbound: func(port int, u hLiveUser) []hObject { return to("socks", port, loginUser(u)) },
+			udp:      true,
+		},
+		httpProxy("http", "http", 1),
+		httpProxy("http 2", "http", 2),
+		httpProxy("http 3", "http", 3),
+		httpProxy("mixed http", "mixed", 1),
+		{
+			name:     "mixed socks",
+			inbounds: func(port int) []hObject { return at("mixed", port) },
+			user:     loginUser,
+			outbound: func(port int, u hLiveUser) []hObject { return to("socks", port, loginUser(u)) },
+			udp:      true,
+		},
+		wireguard("wireguard", nil),
+		wireguard("awg", hObject{"awg": hObject{
+			"jc": 3, "jmin": 40, "jmax": 70, "s1": 15, "s2": 18, "s4": 20, "h1": "1111111", "h2": "2222222", "h3": "3333333", "h4": "4444444-5555555",
+		}}),
+		openvpn("udp"),
+		openvpn("tcp"),
+		{
 			name:     "ssh",
 			inbounds: func(port int) []hObject { return at("ssh", port, hObject{"host_key": []string{hostKey}}) },
 			user:     func(u hLiveUser) hObject { return hObject{"user": u.name, "password": u.uuid} },
@@ -243,6 +363,19 @@ func hLiveProtocols(t *testing.T) []hLiveProtocol {
 			},
 		},
 	}
+}
+
+func hPeerKey(seed string) wgtypes.Key {
+	hash := sha256.Sum256([]byte(seed))
+	key, _ := wgtypes.NewKey(hash[:])
+	key[0] &= 248
+	key[31] = key[31]&127 | 64
+	return key
+}
+
+func hPeerAddress(u hLiveUser) string {
+	hash := sha256.Sum256([]byte(u.uuid))
+	return fmt.Sprintf("10.9.%d.%d", hash[0]|1, hash[1]) // never the server's /24
 }
 
 func hSSHKey(t *testing.T) string {
@@ -263,6 +396,7 @@ type hLiveServer struct {
 	port     int
 	apiPort  int
 	clients  []*box.Box
+	running  map[string]adapter.Outbound // by uuid
 }
 
 func (s *hLiveServer) config(users ...hLiveUser) string {
@@ -271,9 +405,17 @@ func (s *hLiveServer) config(users ...hLiveUser) string {
 	for _, user := range users {
 		list = append(list, s.protocol.user(user))
 	}
-	inbounds[len(inbounds)-1]["users"] = list
+	field, kind := "users", "inbounds"
+	if s.protocol.field != "" {
+		field = s.protocol.field
+	}
+	if s.protocol.tunnel.IsValid() {
+		kind = "endpoints"
+	}
+	inbounds[len(inbounds)-1][field] = list
 	content, err := json.Marshal(hObject{
-		"log": hObject{"disabled": true}, "inbounds": inbounds, "outbounds": []hObject{{"type": "direct", "tag": "direct"}},
+		"log": hObject{"disabled": true}, kind: inbounds, "outbounds": []hObject{{"type": "direct", "tag": "direct"}},
+		"route": hObject{"rules": []hObject{{"port": 1, "action": "reject"}}}, // the URL tests of the clients
 		"experimental": hObject{"v2ray_api": hObject{
 			"listen": fmt.Sprint("127.0.0.1:", s.apiPort), "stats": hObject{"enabled": true, "all_users": true},
 		}},
@@ -291,8 +433,8 @@ func hStartLiveBox(t *testing.T, ctx context.Context, config string) *box.Box {
 	return instance
 }
 
-// hStartLiveClient starts the outbounds only: the URL tests of a running box are traffic of the user too.
-func hStartLiveClient(config string) (*box.Box, adapter.Outbound, error) {
+// startClient starts the outbounds only: the URL tests of a running box are traffic of the user too.
+func (p hLiveProtocol) startClient(config string) (*box.Box, adapter.Outbound, error) {
 	ctx := include.Context(context.Background())
 	options, err := sJSON.UnmarshalExtendedContext[option.Options](ctx, []byte(config))
 	if err != nil {
@@ -302,15 +444,83 @@ func hStartLiveClient(config string) (*box.Box, adapter.Outbound, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if err = client.PreStart(); err != nil {
+	if p.tunnel.IsValid() {
+		err = client.Start()
+	} else {
+		err = client.PreStart()
+	}
+	if err != nil {
 		return nil, nil, err
 	}
 	outbound, _ := client.Outbound().Outbound("out")
+	if p.tunnel.IsValid() {
+		outbound = &hTunnel{Outbound: outbound, client: client, server: p.tunnel}
+	}
 	return client, outbound, nil
 }
 
+// hTunnel is the client of a tunnel. What it dials on this host is behind the server's own address.
+type hTunnel struct {
+	adapter.Outbound
+	client *box.Box
+	server netip.Addr
+	access sync.Mutex
+	opened []io.Closer
+}
+
+func (c *hTunnel) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	for {
+		conn, err := c.Outbound.DialContext(ctx, network, M.SocksaddrFrom(c.server, destination.Port))
+		if err != nil && strings.Contains(err.Error(), "not ready") && ctx.Err() == nil {
+			time.Sleep(20 * time.Millisecond)
+			continue
+		}
+		if err == nil {
+			c.access.Lock()
+			c.opened = append(c.opened, conn)
+			c.access.Unlock()
+		}
+		return conn, err
+	}
+}
+
+func (c *hTunnel) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	conn, err := c.Outbound.ListenPacket(ctx, M.SocksaddrFrom(c.server, destination.Port))
+	if err != nil {
+		return nil, err
+	}
+	return hTunnelPacketConn{conn, c.server}, nil
+}
+
+type hTunnelPacketConn struct {
+	net.PacketConn
+	server netip.Addr
+}
+
+func (c hTunnelPacketConn) WriteTo(content []byte, to net.Addr) (int, error) {
+	return c.PacketConn.WriteTo(content, M.SocksaddrFrom(c.server, M.SocksaddrFromNet(to).Port).UDPAddr())
+}
+
+// close ends the connections first: a tunnel that is only gone says nothing to the server.
+func (c *hTunnel) close() {
+	c.access.Lock()
+	for _, conn := range c.opened {
+		conn.Close()
+	}
+	c.access.Unlock()
+	time.Sleep(300 * time.Millisecond)
+	c.client.Close()
+}
+
+func (s *hLiveServer) disconnect(user hLiveUser) {
+	if tunnel, isTunnel := s.running[user.uuid].(*hTunnel); isTunnel {
+		tunnel.close()
+		delete(s.running, user.uuid)
+	}
+}
+
 func hStartLiveServer(t *testing.T, protocol hLiveProtocol, users ...hLiveUser) *hLiveServer {
-	server := &hLiveServer{T: t, protocol: protocol, port: hFreeTCPPort(t), apiPort: hFreeTCPPort(t), ctx: include.Context(context.Background())}
+	server := &hLiveServer{T: t, protocol: protocol, port: hFreePort(t), apiPort: hFreeTCPPort(t), running: make(map[string]adapter.Outbound), ctx: include.Context(context.Background())}
 	server.box = hStartLiveBox(t, server.ctx, server.config(users...))
 	return server
 }
@@ -358,46 +568,87 @@ func (s *hLiveServer) settledTraffic() map[string]int64 {
 // openConnections is how many connections the inbound has noted, to see that it forgets them.
 func (s *hLiveServer) openConnections() int {
 	s.Helper()
-	inbound, loaded := s.box.Inbound().Get("in")
+	var server any
+	var loaded bool
+	if s.protocol.tunnel.IsValid() {
+		server, loaded = s.box.Endpoint().Get("in")
+	} else {
+		server, loaded = s.box.Inbound().Get("in")
+	}
 	require.True(s, loaded)
-	users := reflect.ValueOf(inbound).Elem().FieldByName("hUsers")
-	return (*boxInbound.Users)(users.UnsafePointer()).Count()
+	for _, field := range []string{"hUsers", "peerUsers", "authenticator"} {
+		users := reflect.ValueOf(server).Elem().FieldByName(field)
+		if !users.IsValid() {
+			continue
+		}
+		switch users.Type() {
+		case reflect.TypeFor[*boxInbound.Users]():
+			return (*boxInbound.Users)(users.UnsafePointer()).Count()
+		case reflect.TypeFor[*boxInbound.Logins]():
+			return (*boxInbound.Logins)(users.UnsafePointer()).Count()
+		case reflect.TypeFor[*peeruser.Users]():
+			return (*peeruser.Users)(users.UnsafePointer()).Count()
+		}
+	}
+	require.Fail(s, "no users in the server")
+	return 0
 }
 
 func (s *hLiveServer) clientConfig(user hLiveUser) string {
 	s.Helper()
-	content, err := json.Marshal(hObject{"log": hObject{"disabled": true}, "outbounds": s.protocol.outbound(s.port, user)})
+	config := hObject{"log": hObject{"disabled": true}, "outbounds": s.protocol.outbound(s.port, user)}
+	if s.protocol.tunnel.IsValid() {
+		const nowhere = "http://10.9.0.1:1/"
+		config = hObject{
+			"log": hObject{"disabled": true}, "endpoints": s.protocol.outbound(s.port, user),
+			"experimental": hObject{"monitoring": hObject{"urls": []string{nowhere}, "ipinfo_url": nowhere}},
+		}
+	}
+	content, err := json.Marshal(config)
 	require.NoError(s, err)
 	return string(content)
 }
 
 func (s *hLiveServer) client(user hLiveUser) adapter.Outbound {
 	s.Helper()
-	client, outbound, err := hStartLiveClient(s.clientConfig(user))
+	if s.protocol.tunnel.IsValid() {
+		s.disconnect(user) // two devices with one key take the tunnel from each other
+	}
+	client, outbound, err := s.protocol.startClient(s.clientConfig(user))
 	require.NoError(s, err)
+	s.running[user.uuid] = outbound
 	s.Cleanup(func() { client.Close() })
 	s.clients = append(s.clients, client)
 	return outbound
 }
 
-func hEchoTCP(t *testing.T) M.Socksaddr {
+// hLiveEcho is a server that sends back what it gets, and knows how many connections are open.
+type hLiveEcho struct {
+	M.Socksaddr
+	open atomic.Int32
+}
+
+func hEchoTCP(t *testing.T) *hLiveEcho {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	t.Cleanup(func() { listener.Close() })
+	echo := &hLiveEcho{Socksaddr: M.SocksaddrFromNet(listener.Addr())}
 	go func() {
 		for {
 			conn, err := listener.Accept()
 			if err != nil {
 				return
 			}
+			echo.open.Add(1)
 			go func() {
+				defer echo.open.Add(-1)
 				defer conn.Close()
 				io.Copy(conn, conn)
 			}()
 		}
 	}()
-	return M.SocksaddrFromNet(listener.Addr())
+	return echo
 }
 
 func hEchoUDP(t *testing.T) M.Socksaddr {
@@ -418,10 +669,10 @@ func hEchoUDP(t *testing.T) M.Socksaddr {
 	return M.SocksaddrFromNet(conn.LocalAddr())
 }
 
-func hDialTCP(outbound adapter.Outbound, to M.Socksaddr) (net.Conn, error) {
+func hDialTCP(outbound adapter.Outbound, to *hLiveEcho) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	conn, err := outbound.DialContext(ctx, N.NetworkTCP, to)
+	conn, err := outbound.DialContext(ctx, N.NetworkTCP, to.Socksaddr)
 	if err != nil {
 		return nil, err
 	}
@@ -518,15 +769,24 @@ func TestH_LiveUsers(t *testing.T) {
 			result := server.update(hCleo, hBen)
 			require.Equal(t, []string{"in"}, result.Users)
 			require.True(t, result.Inbounds.IsEmpty(), "%+v", result.Inbounds)
+			require.True(t, result.Outbounds.IsEmpty(), "%+v", result.Outbounds)
 
-			err = hWithin(5*time.Second, annaConn, func() error {
-				_, err := annaConn.Read(make([]byte, 1))
-				return err
-			})
-			require.Error(t, err)
-			require.NotErrorIs(t, err, errHTooLate, "anna's connection is still open")
+			require.Eventually(t, func() bool { return echo.open.Load() == 1 }, 2*time.Second, 10*time.Millisecond, "the server goes on with anna's connection")
+			if protocol.tunnel.IsValid() { // her tunnel is gone, and nothing can tell her
+				require.Error(t, hExchange(annaConn, 100), "anna's connection is still open")
+			} else {
+				err = hWithin(5*time.Second, annaConn, func() error {
+					_, err := annaConn.Read(make([]byte, 1))
+					return err
+				})
+				require.Error(t, err)
+				require.NotErrorIs(t, err, errHTooLate, "anna's connection is still open")
+			}
 			_, err = hDialTCP(anna, echo)
 			require.Error(t, err, "anna still gets in, over the session she has")
+			if protocol.udp {
+				require.Error(t, hExchangeUDP(annaUDP, echoUDP), "anna, udp")
+			}
 			_, err = hDialTCP(server.client(hAnna), echo)
 			require.Error(t, err, "anna still gets in")
 			before := server.settledTraffic()
@@ -543,10 +803,9 @@ func TestH_LiveUsers(t *testing.T) {
 			require.NoError(t, hExchange(cleoConn, 10_000))
 			if protocol.udp {
 				require.NoError(t, hExchangeUDP(benUDP, echoUDP), "ben, udp")
-				require.Error(t, hExchangeUDP(annaUDP, echoUDP), "anna, udp")
 			}
 			if protocol.name != "shadowtls" { // there the inner inbound has the last word about the user
-				after := server.traffic()
+				after := server.settledTraffic()
 				require.Equal(t, before["anna"], after["anna"], "somebody else's traffic")
 				require.InDelta(t, 200_200, after["ben"]-before["ben"], 100) // and a few datagrams
 				require.InDelta(t, 20_200, after["cleo"], 100)
@@ -574,10 +833,17 @@ func TestH_LiveUsers(t *testing.T) {
 			require.Error(t, err, "the old secret still works")
 			_, err = hDialTCP(server.client(changed), echo)
 			require.NoError(t, err, "the new secret does not work")
+			for _, user := range []hLiveUser{hAnna, hBen, hCleo, changed} {
+				server.disconnect(user)
+			}
 			for _, client := range server.clients {
 				client.Close()
 			}
-			require.Eventually(t, func() bool { return server.openConnections() == 0 }, 20*time.Second, 100*time.Millisecond,
+			datagrams := 0
+			if protocol.name == "awg" { // they stay for 5 minutes, and it has no udp_timeout
+				datagrams = 1
+			}
+			require.Eventually(t, func() bool { return server.openConnections() <= datagrams }, 20*time.Second, 100*time.Millisecond,
 				"ended connections are kept")
 		})
 	}
@@ -586,7 +852,7 @@ func TestH_LiveUsers(t *testing.T) {
 // A user with another name and the same secret goes on with the session it has: the client knows nothing of the change.
 func TestH_LiveUsersWithAnotherName(t *testing.T) {
 	for _, protocol := range hLiveProtocols(t) {
-		if strings.HasPrefix(protocol.name, "mieru") || protocol.name == "ssh" { // the client signs in with the name
+		if protocol.namesLogin() {
 			continue
 		}
 		t.Run(protocol.name, func(t *testing.T) {
@@ -612,7 +878,7 @@ func TestH_LiveUsersWithAnotherName(t *testing.T) {
 			require.NoError(t, err, "anna's client has to wait")
 			require.NoError(t, hExchange(another, 10_000))
 			if protocol.name != "shadowtls" { // there the inner inbound has the last word about the user
-				require.InDelta(t, 20_000, server.traffic()["anna.vip"], 300)
+				require.InDelta(t, 20_000, server.settledTraffic()["anna.vip"], 300)
 			}
 		})
 	}
@@ -763,7 +1029,12 @@ func TestH_LiveUsersWithoutNames(t *testing.T) {
 func TestH_LiveUsersUnderLoad(t *testing.T) {
 	for _, protocol := range hLiveProtocols(t) {
 		t.Run(protocol.name, func(t *testing.T) {
-			server := hStartLiveServer(t, protocol, hAnna, hBen)
+			// each has one session at a time: a WireGuard peer cannot have more
+			stay := []hLiveUser{hBen}
+			for i := range 4 {
+				stay = append(stay, hLiveUser{fmt.Sprint("dora", i), fmt.Sprintf("5555555%d-5555-4555-8555-555555555555", i)})
+			}
+			server := hStartLiveServer(t, protocol, stay...)
 			echo := hEchoTCP(t)
 			ben := server.client(hBen)
 			steady, err := hDialTCP(ben, echo)
@@ -782,11 +1053,11 @@ func TestH_LiveUsersUnderLoad(t *testing.T) {
 				}
 				return nil
 			})
-			clientConfig := server.clientConfig(hBen)
-			for range 4 {
+			for _, dora := range stay[1:] {
+				clientConfig := server.clientConfig(dora)
 				load.Go(func() error {
 					for ctx.Err() == nil {
-						if err := hNewSession(clientConfig, echo); err != nil {
+						if err := hNewSession(protocol, clientConfig, echo); err != nil {
 							return fmt.Errorf("a new session: %w", err)
 						}
 						sessions.Add(1)
@@ -796,9 +1067,9 @@ func TestH_LiveUsersUnderLoad(t *testing.T) {
 			}
 			changes := 0
 			for ; ctx.Err() == nil; changes++ {
-				list := []hLiveUser{hBen}
+				list := stay
 				if changes%2 == 0 {
-					list = []hLiveUser{hCleo, hAnna, hBen}
+					list = append([]hLiveUser{hCleo, hAnna}, stay...)
 				}
 				server.update(list...)
 				time.Sleep(time.Millisecond)
@@ -810,8 +1081,8 @@ func TestH_LiveUsersUnderLoad(t *testing.T) {
 	}
 }
 
-func hNewSession(clientConfig string, to M.Socksaddr) error {
-	client, outbound, err := hStartLiveClient(clientConfig)
+func hNewSession(protocol hLiveProtocol, clientConfig string, to *hLiveEcho) error {
+	client, outbound, err := protocol.startClient(clientConfig)
 	if err != nil {
 		return err
 	}
@@ -821,6 +1092,9 @@ func hNewSession(clientConfig string, to M.Socksaddr) error {
 		return err
 	}
 	conn.Close()
+	if tunnel, isTunnel := outbound.(*hTunnel); isTunnel {
+		tunnel.close()
+	}
 	return nil
 }
 

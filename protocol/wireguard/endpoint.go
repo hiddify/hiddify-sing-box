@@ -11,6 +11,7 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/endpoint"
+	"github.com/sagernet/sing-box/adapter/inbound" //H
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/common/iponly"
 	C "github.com/sagernet/sing-box/constant"
@@ -90,19 +91,18 @@ type Endpoint struct {
 	hStarting      startwait.Window //H: connections wait for hStarted in it
 	hStarted       chan struct{}    //H
 
-	noise        hiddify.FakePacketOptions                   //H: sent before each handshake initiation
-	peerUsers    *peeruser.Users                             //H
-	life         devicelife.Life                             //H
-	hClosed      atomic.Bool                                 //H
-	linkFailedAt atomic.Int64                                //H: see h_link_retry.go
-	detour       *detourDialer                               //H: nil without a detour, see h_detour.go
-	masks        *finalmask.Masks                            //H: of the port it listens on, see h_masked_listener.go
-	mtuDiscovery bool                                        //H
-	mtuProbe     *mtuProber                                  //H: nil without MTU discovery, see h_mtu_discovery.go
-	fallbackTo   []netip.AddrPort                            //H: the only peer's other addresses, see h_peer_fallback.go
-	fallback     *peerfallback.Fallback                      //H: nil without them
-	hEndpoints   []wireguard.Endpoint                        //H: of hPeers
-	hPeers       atomic.Pointer[[]*wireguard.Peer[struct{}]] //H: of the device, in the order of peers
+	noise        hiddify.FakePacketOptions //H: sent before each handshake initiation
+	peerUsers    *peeruser.Users           //H
+	life         devicelife.Life           //H
+	hClosed      atomic.Bool               //H
+	linkFailedAt atomic.Int64              //H: see h_link_retry.go
+	detour       *detourDialer             //H: nil without a detour, see h_detour.go
+	masks        *finalmask.Masks          //H: of the port it listens on, see h_masked_listener.go
+	mtuDiscovery bool                      //H
+	mtuProbe     *mtuProber                //H: nil without MTU discovery, see h_mtu_discovery.go
+	fallbackTo   []netip.AddrPort          //H: the only peer's other addresses, see h_peer_fallback.go
+	fallback     *peerfallback.Fallback    //H: nil without them
+	hPeers       atomic.Pointer[hPeerList] //H: of the device, in the order of peers
 }
 
 type peerConfig struct {
@@ -240,9 +240,7 @@ func newEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		}
 		ep.peers = append(ep.peers, peer)
 	}
-	ep.peerUsers = peeruser.New(common.Map(ep.peers, func(it peerConfig) peeruser.Peer { //H: a peer with a stack of its own has them there
-		return peeruser.Peer{User: it.user, AllowedIPs: it.options.AllowedIPs}
-	}))
+	ep.peerUsers = peeruser.New(ep.hUsers())   //H: a peer with a stack of its own has them there
 	ep.fallbackTo, err = peerFallback(options) //H
 	if err != nil {                            //H
 		return nil, err //H
@@ -337,7 +335,6 @@ func (w *Endpoint) initialize() error {
 	for i, peer := range w.peers {
 		peers[i] = peer.options
 		peers[i].Endpoint = w.link.Endpoint(peer.address, peer.reserved)
-		w.hEndpoints = append(w.hEndpoints, peers[i].Endpoint) //H
 	}
 	wgPeers := make([]*wireguard.Peer[struct{}], len(peers)) //H
 	err = wgDevice.SetPeers(peers, func(index int, peer *wireguard.Peer[struct{}]) {
@@ -350,8 +347,8 @@ func (w *Endpoint) initialize() error {
 	if err != nil {
 		return E.Errors(err, w.link.Close(), tunnelDevice.Close())
 	}
-	w.hPeers.Store(&wgPeers)   //H
-	w.setupPeerFallback(peers) //H
+	w.hStorePeers(peers, wgPeers) //H
+	w.setupPeerFallback(peers)    //H
 	return nil
 }
 
@@ -649,7 +646,8 @@ func (w *Endpoint) DetachReturn(returnPath tun.Return) error {
 }
 
 func (w *Endpoint) JudgeFlow(network uint8, source netip.AddrPort, destination netip.AddrPort, firstPacket []byte) tun.FlowVerdict {
-	return w.judgeFlow(w.system, w.peerUsers.Lookup(source.Addr()), network, source, destination, firstPacket) //H
+	user := w.peerUsers.Lookup(source.Addr())                                                                                 //H
+	return w.peerUsers.EnterFlow(source.Addr(), user, w.judgeFlow(w.system, user, network, source, destination, firstPacket)) //H
 }
 
 func (w *Endpoint) judgeFlow(system bool, user string, network uint8, source netip.AddrPort, destination netip.AddrPort, firstPacket []byte) tun.FlowVerdict {
@@ -695,7 +693,12 @@ func (w *Endpoint) WritePackets(packets [][]byte) error {
 }
 
 func (w *Endpoint) NewConnectionEx(ctx context.Context, conn net.Conn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
-	w.newConnection(ctx, w.peerUsers.Lookup(source.Addr), conn, source, destination, onClose) //H
+	user, onClose, loaded := w.peerUsers.Enter(source.Addr, conn, onClose) //H
+	if !loaded {                                                           //H
+		N.CloseOnHandshakeFailure(conn, onClose, inbound.ErrUserRemoved) //H
+		return                                                           //H
+	} //H
+	w.newConnection(ctx, user, conn, source, destination, onClose) //H
 }
 
 func (w *Endpoint) newConnection(ctx context.Context, user string, conn net.Conn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) { //H
@@ -722,7 +725,12 @@ func (w *Endpoint) newConnection(ctx context.Context, user string, conn net.Conn
 }
 
 func (w *Endpoint) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
-	w.newPacketConnection(ctx, w.peerUsers.Lookup(source.Addr), conn, source, destination, onClose) //H
+	user, onClose, loaded := w.peerUsers.Enter(source.Addr, conn, onClose) //H
+	if !loaded {                                                           //H
+		N.CloseOnHandshakeFailure(conn, onClose, inbound.ErrUserRemoved) //H
+		return                                                           //H
+	} //H
+	w.newPacketConnection(ctx, user, conn, source, destination, onClose) //H
 }
 
 func (w *Endpoint) newPacketConnection(ctx context.Context, user string, conn N.PacketConn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) { //H

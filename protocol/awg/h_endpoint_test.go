@@ -273,6 +273,7 @@ func TestH_EndpointSetsPeerUser(t *testing.T) {
 	ep := hTestEndpoint(router)
 	ep.peerUsers = peeruser.New([]peeruser.Peer{
 		{User: "alice", AllowedIPs: []netip.Prefix{netip.MustParsePrefix("10.8.0.10/32")}},
+		{AllowedIPs: []netip.Prefix{netip.MustParsePrefix("10.8.0.11/32")}},
 	})
 
 	ep.NewConnectionEx(context.Background(), nil, M.ParseSocksaddr("10.8.0.10:40000"), M.ParseSocksaddr("1.1.1.1:443"), nil)

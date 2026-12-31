@@ -99,9 +99,7 @@ func (u *Users) apply(list map[userKey]int) {
 		stay[number] = true
 		if user := u.users[number]; user.name != key.name {
 			user.name = key.name
-			for connection := range user.connections {
-				go connection.closer.Close()
-			}
+			user.disconnect()
 		}
 	}
 	for number, user := range u.users {
@@ -109,9 +107,7 @@ func (u *Users) apply(list map[userKey]int) {
 			continue
 		}
 		delete(u.users, number)
-		for connection := range user.connections {
-			go connection.closer.Close() // TLS says goodbye first, for seconds when nobody reads
-		}
+		user.disconnect()
 	}
 }
 
@@ -144,11 +140,42 @@ func (u *Users) Find(name string, secret string) (int, bool) {
 	return number, loaded
 }
 
+// Number returns the number of a user by name, for a protocol library that knows users by name.
+func (u *Users) Number(name string) (int, bool) {
+	u.access.Lock()
+	defer u.access.Unlock()
+	number, loaded := u.names[name]
+	return number, loaded
+}
+
+// Name returns the name of a user, or "" when the user is not there any more.
+func (u *Users) Name(number int) string {
+	u.access.Lock()
+	defer u.access.Unlock()
+	if user, loaded := u.users[number]; loaded {
+		return user.name
+	}
+	return ""
+}
+
+// Disconnect ends the connections of a user who stays.
+func (u *Users) Disconnect(number int) {
+	u.access.Lock()
+	defer u.access.Unlock()
+	if user, loaded := u.users[number]; loaded {
+		user.disconnect()
+	}
+}
+
+func (u *liveUser) disconnect() {
+	for connection := range u.connections {
+		go connection.closer.Close() // TLS says goodbye first, for seconds when nobody reads
+	}
+}
+
 // EnterName is Enter for a protocol library that knows users by name.
 func (u *Users) EnterName(name string, connection io.Closer) (N.CloseHandlerFunc, bool) {
-	u.access.Lock()
-	number, loaded := u.names[name]
-	u.access.Unlock()
+	number, loaded := u.Number(name)
 	if !loaded {
 		return nil, false
 	}

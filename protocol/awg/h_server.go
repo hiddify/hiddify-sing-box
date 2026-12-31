@@ -38,12 +38,17 @@ func (w *Endpoint) serverOptions(listenPort uint16) func() transportAwg.ServerOp
 }
 
 func (w *Endpoint) JudgeFlow(network uint8, source netip.AddrPort, destination netip.AddrPort, firstPacket []byte) tun.FlowVerdict {
+	user := w.peerUsers.Lookup(source.Addr())
+	return w.peerUsers.EnterFlow(source.Addr(), user, w.judgeFlow(user, network, source, destination, firstPacket))
+}
+
+func (w *Endpoint) judgeFlow(user string, network uint8, source netip.AddrPort, destination netip.AddrPort, firstPacket []byte) tun.FlowVerdict {
 	for _, prefix := range w.address {
 		if destination.Addr() == prefix.Addr() {
-			return adapter.JudgeInboundHostFlow(w.ctx, w.router, adapter.InboundContext{Inbound: w.Tag(), InboundType: w.Type(), User: w.peerUsers.Lookup(source.Addr())}, service.FromContext[adapter.NetworkManager](w.ctx), w.logger, network, source, destination)
+			return adapter.JudgeInboundHostFlow(w.ctx, w.router, adapter.InboundContext{Inbound: w.Tag(), InboundType: w.Type(), User: user}, service.FromContext[adapter.NetworkManager](w.ctx), w.logger, network, source, destination)
 		}
 	}
-	return adapter.JudgeFlow(w.router, adapter.InboundContext{Inbound: w.Tag(), InboundType: w.Type(), User: w.peerUsers.Lookup(source.Addr())}, network, source, destination, firstPacket)
+	return adapter.JudgeFlow(w.router, adapter.InboundContext{Inbound: w.Tag(), InboundType: w.Type(), User: user}, network, source, destination, firstPacket)
 }
 
 func (w *Endpoint) NewDNSPacket(payload []byte, source M.Socksaddr, destination M.Socksaddr, writer N.PacketWriter) {
