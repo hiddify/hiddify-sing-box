@@ -339,6 +339,10 @@ mask always works that way, and never loads the WinDivert driver, so `md5` does 
 so that the ClientHello fits in one packet. It does not work with REALITY, which shows an allowed name anyway. No root is
 needed on any system.
 
+The server has to read each urgent byte before the next one arrives. When it is late, or when a lost packet makes several arrive
+at once, it cannot read the ClientHello and that connection fails (`error decoding message`). On such a line a longer `delay`, as `50`
+or `100`, helps with a slow server; it does not help against lost packets.
+
 `tcp-reset` settings:
 
 | Field | Type | Default | Meaning |

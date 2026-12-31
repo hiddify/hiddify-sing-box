@@ -71,7 +71,8 @@ func TestH_GhostHandshake(t *testing.T) {
 				if name == "padding" && (fingerprint == "randomized" || fingerprint == "random") {
 					t.Skip("needs a fixed fingerprint")
 				}
-				conn := hDialMasked(t, address, hGhostMask(`{"sni":"`+hGhostName+`","strict":true,"delay":5}`))
+				// the server has to read each urgent byte before the next one comes: 5 ms were too few on a busy machine
+				conn := hDialMasked(t, address, hGhostMask(`{"sni":"`+hGhostName+`","strict":true,"delay":50}`))
 				client, err := ClientHandshake(context.Background(), conn, hUTLSConfig(t, fingerprint, change))
 				require.NoError(t, err)
 				_, err = client.Write([]byte("ping"))
@@ -202,7 +203,7 @@ func TestH_GhostWithECH(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			require.NoError(t, err)
 			defer listener.Close()
-			conn := hDialMasked(t, listener.Addr(), hGhostMask(`{"sni":"`+hGhostName+`","strict":true,"delay":5}`))
+			conn := hDialMasked(t, listener.Addr(), hGhostMask(`{"sni":"`+hGhostName+`","strict":true,"delay":50}`))
 			accepted, err := listener.Accept()
 			require.NoError(t, err)
 			defer accepted.Close()
