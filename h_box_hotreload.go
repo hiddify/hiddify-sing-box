@@ -782,6 +782,11 @@ func (s *Box) applyHotReload(ctx context.Context, plan *hotReloadPlan) error {
 			}
 		}
 	}
+	if plan.result.RouteRules || plan.result.RouteFinal || !plan.result.Outbounds.IsEmpty() {
+		if monitor := monitoring.Get(s.ctx); monitor != nil {
+			monitor.ForgetRoutes()
+		}
+	}
 	if !plan.result.Outbounds.IsEmpty() {
 		if monitor := monitoring.Get(s.ctx); monitor != nil {
 			if err := monitor.Reload(); err != nil {

@@ -795,7 +795,7 @@ func (c *Client) exchangeToTransport(ctx context.Context, transport adapter.DNST
 	if rcodeError, ok := errors.AsType[RcodeError](err); ok {
 		return FixedResponseStatus(message, int(rcodeError)), nil
 	}
-	c.observeLookup(transport, message, err) //H
+	c.observeLookup(ctx, transport, message, err) //H
 	return nil, err
 }
 
@@ -810,7 +810,7 @@ func (c *Client) exchangeToTransportAsync(ctx context.Context, transport adapter
 			callback(FixedResponseStatus(message, int(rcodeError)), nil)
 			return
 		}
-		c.observeLookup(transport, message, err) //H
+		c.observeLookup(ctx, transport, message, err) //H
 		callback(nil, err)
 	})
 }

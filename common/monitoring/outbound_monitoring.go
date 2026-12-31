@@ -126,6 +126,7 @@ type OutboundMonitoring struct {
 	siteFailures siteFailures                 // H: the sites that fail through an outbound, see h_site_failures.go
 	outage       outageState                  // H: whether no proxy works, see h_outage.go
 	answered     answeredHosts                // H: the hosts that answered through any outbound, see h_failure_check.go
+	siteRoutes   siteRoutes                   // H: see h_site_routes.go
 
 	transferStop atomic.Pointer[context.CancelFunc] // H: ends the transfer check that runs; nil when none does, see h_transfer_rest.go
 
@@ -738,7 +739,7 @@ func (m *OutboundMonitoring) executeTask(task *testTask) {
 		state.mu.Unlock()
 		m.logger.Info("MONITORING test ", task.outboundTag, ": ", task.reason, testKind(task, known, knownFromCache))       //H
 		interim := func(history adapter.URLTestHistory, tentative bool) { m.applyInterim(task, state, history, tentative) } //H
-		sites, needProof := sitesOf(task, state)                                                                            //H: a URL test that answers is not the result yet, see carriesSites
+		sites, needProof := m.sitesOf(task, state)                                                                          //H: a URL test that answers is not the result yet, see carriesSites
 		if len(sites) > 0 {                                                                                                 //H
 			interim = tentativeOnly(interim) //H
 		} //H

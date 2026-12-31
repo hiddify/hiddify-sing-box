@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -68,7 +70,7 @@ func proofMonitorOffline(t *testing.T, direct bool) (m *OutboundMonitoring, test
 		Interval:     badoption.Duration(time.Hour),
 		URLs:         []string{link},
 		FailureCheck: &option.FailureCheckOptions{},
-	}, outbound("proxy", proxy), second)
+	}, outbound("proxy", proxy), second, &fakeGroup{fakeOutbound: fakeOutbound{tag: "select"}, all: []string{"proxy", "other"}})
 	require.NoError(t, htest.Start(m, adapter.StartStateInitialize))
 	m.access.Lock()
 	m.started = true
@@ -84,8 +86,14 @@ func proofMonitorOffline(t *testing.T, direct bool) (m *OutboundMonitoring, test
 // failNewSites fails sites that never answered.
 func failNewSites(m *OutboundMonitoring, sites int) {
 	for i := range sites {
-		m.ObserveDial("proxy", fmt.Sprint("new", i, ".example"), errRefused)
+		failNewSite(m, fmt.Sprint("new", i, ".example"), "select")
 	}
+}
+
+// failNewSite fails a site that the rules send to route.
+func failNewSite(m *OutboundMonitoring, site string, route string) {
+	m.ObserveRoute(site, route)
+	m.ObserveDial("proxy", site, errRefused)
 }
 
 func testedAgain(t *testing.T, m *OutboundMonitoring, tests *atomic.Bool) {
@@ -152,6 +160,10 @@ func TestH_FailureCheckDoesNotCompareWithDirect(t *testing.T) {
 func TestH_FailureCheckCountsLookups(t *testing.T) {
 	m, testHost, _, other, tests := proofMonitor(t, false)
 	other.Store(true)
+	for i := range defaultFailureCheckFailures {
+		m.ObserveRoute(fmt.Sprint("name", i, ".example"), "select")
+		m.ObserveRoute("same.example", "select")
+	}
 	for range 2 * defaultFailureCheckFailures {
 		m.ObserveLookupFailure("proxy", testHost, context.DeadlineExceeded)
 		m.ObserveLookupFailure("proxy", "same.example", context.DeadlineExceeded)
@@ -215,10 +227,143 @@ func TestH_FailureCheckLeavesDirectAlone(t *testing.T) {
 		return dial(ctx, network, destination)
 	}
 	for i := range 2 * defaultFailureCheckFailures {
+		m.ObserveRoute(fmt.Sprint("bank", i, ".example"), "select")
+		m.ObserveRoute(fmt.Sprint("shop", i, ".example"), "select")
 		m.ObserveDial("other", fmt.Sprint("bank", i, ".example"), errRefused)
 		m.ObserveLookupFailure("other", fmt.Sprint("shop", i, ".example"), errRefused)
 	}
 	time.Sleep(500 * time.Millisecond)
 	require.Zero(t, asked.Load(), "a site of direct was opened through the proxy")
 	require.EqualValues(t, 120, m.getUrlTest("other").Delay)
+}
+
+// With disable_comparison no site is opened through another outbound. An outbound that failed for
+// sites known to work stays failed while only its ping answers: without others to compare with, its
+// next test took the sites for down and brought it back, to fail again.
+func TestH_FailureCheckWithoutComparison(t *testing.T) {
+	m, _, proxy, other, tests := proofMonitor(t, false)
+	other.Store(true)
+	var asked atomic.Int32
+	through := m.reg().outbounds["other"].outbound.(*fakeOutbound)
+	dial := through.dial
+	through.dial = func(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+		asked.Add(1)
+		return dial(ctx, network, destination)
+	}
+	m.failureCheck.Store(failureCheckOf(option.MonitoringOptions{FailureCheck: &option.FailureCheckOptions{DisableComparison: true}}))
+
+	failNewSites(m, defaultFailureCheckFailures)
+	time.Sleep(200 * time.Millisecond)
+	require.False(t, tests.Load(), "sites that never answered prove nothing alone")
+
+	failSites(m, defaultFailureCheckFailures, errRefused)
+	testedAgain(t, m, tests)
+	require.Equal(t, TimeoutDelay, lastResult(m).Delay)
+
+	retest := func() {
+		tests.Store(false)
+		require.True(t, m.enqueueTask(&testTask{outboundTag: "proxy", cycleID: m.cycleSeq.Add(1), priority: true}))
+		testedAgain(t, m, tests)
+	}
+	for range 2 {
+		retest()
+		require.Equal(t, TimeoutDelay, lastResult(m).Delay, "its ping answers, its sites still do not")
+	}
+	proxy.Store(true)
+	retest()
+	require.Less(t, lastResult(m).Delay, TimeoutDelay, "it carries them now")
+	require.Nil(t, m.reg().outbounds["proxy"].failedSites.Load())
+	require.Zero(t, asked.Load(), "a site was opened through the other outbound")
+}
+
+// askedSites notes the sites that are opened through the outbound tag.
+func askedSites(m *OutboundMonitoring, tag string) (sites func() []string) {
+	var access sync.Mutex
+	var asked []string
+	through := m.reg().outbounds[tag].outbound.(*fakeOutbound)
+	dial := through.dial
+	through.dial = func(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+		if destination.Port == 443 {
+			access.Lock()
+			asked = append(asked, destination.AddrString())
+			access.Unlock()
+		}
+		return dial(ctx, network, destination)
+	}
+	return func() []string {
+		access.Lock()
+		defer access.Unlock()
+		return slices.Clone(asked)
+	}
+}
+
+// A site that the route rules send to one proxy is not opened through another: its name may be private
+// to that one. Nor is one whose route is not known, nor one that some connections were sent to that
+// proxy for. They hide no site that may be compared.
+func TestH_FailureCheckKeepsToTheRouteOfASite(t *testing.T) {
+	m, _, _, other, tests := proofMonitor(t, false)
+	other.Store(true)
+	asked := askedSites(m, "other")
+
+	for i := range defaultFailureCheckFailures {
+		failNewSite(m, fmt.Sprint("a", i, ".private"), "proxy")
+	}
+	m.ObserveRoute("a-by-app.private", "select")
+	failNewSite(m, "a-by-app.private", "proxy")
+	m.ObserveDial("proxy", "a-unknown.example", errRefused)
+	time.Sleep(200 * time.Millisecond)
+	require.False(t, tests.Load(), "nothing to compare with: not tested")
+
+	failNewSite(m, "z.example", "select")
+	testedAgain(t, m, tests)
+	require.Equal(t, TimeoutDelay, lastResult(m).Delay)
+	require.Contains(t, lastResult(m).Error, "z.example answers through other")
+	require.Equal(t, []string{"z.example"}, asked())
+}
+
+// An outbound that failed for sites known to work, which the rules allow no other: with nothing to
+// compare with, its ping alone does not bring it back.
+func TestH_FailureCheckRoutedSitesStayFailed(t *testing.T) {
+	m, _, proxy, other, tests := proofMonitor(t, false)
+	other.Store(true)
+	asked := askedSites(m, "other")
+	for i := range defaultFailureCheckFailures {
+		site := fmt.Sprint("site", i, ".private")
+		m.ObserveDial("proxy", site, nil)
+	}
+	for i := range defaultFailureCheckFailures {
+		failNewSite(m, fmt.Sprint("site", i, ".private"), "proxy")
+	}
+	testedAgain(t, m, tests)
+	require.Equal(t, TimeoutDelay, lastResult(m).Delay)
+	retest := func() {
+		tests.Store(false)
+		require.True(t, m.enqueueTask(&testTask{outboundTag: "proxy", cycleID: m.cycleSeq.Add(1), priority: true}))
+		testedAgain(t, m, tests)
+	}
+	retest()
+	require.Equal(t, TimeoutDelay, lastResult(m).Delay)
+	m.ForgetRoutes() // a hot reload
+	retest()
+	require.Equal(t, TimeoutDelay, lastResult(m).Delay)
+	proxy.Store(true)
+	retest()
+	require.Less(t, lastResult(m).Delay, TimeoutDelay)
+	require.Empty(t, asked())
+}
+
+// A name asked through one outbound, of a site that the rules send to another, says nothing of the
+// first: it may not be opened through it.
+func TestH_FailureCheckLeavesLookupsOfOtherRoutes(t *testing.T) {
+	m, _, _, other, tests := proofMonitor(t, false)
+	other.Store(true)
+	asked := askedSites(m, "proxy")
+	for i := range 2 * defaultFailureCheckFailures {
+		site := fmt.Sprint("name", i, ".private")
+		m.ObserveRoute(site, "other")
+		m.ObserveLookupFailure("proxy", site, context.DeadlineExceeded)
+	}
+	time.Sleep(200 * time.Millisecond)
+	require.False(t, tests.Load())
+	require.Empty(t, asked())
 }

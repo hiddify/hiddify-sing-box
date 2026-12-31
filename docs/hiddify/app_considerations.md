@@ -364,6 +364,13 @@ do about it. Items marked **Required** break or misbehave until they are handled
   every connection unanswered, hiddify-app #2991). It is marked failed only when that test fails,
   so the groups leave a dead server in seconds. The proxy list shows the reason as its error.
   hiddify-core sends it on every build. Hot reloaded like `transfer_check`.
+  Sites that never answered are tried through up to three other outbounds too, but only those the route
+  rules allow the site: the outbound it was routed to, or what that group can select. Nothing to do in the app.
+  `disable_comparison: true` turns the comparison off, for names that not even the other members of the
+  group may see; an outbound that answers its ping and never carried a site is then not
+  found. It covers the failure check only: the test URLs still go through every outbound.
+  hiddify-core builds the `monitoring` options itself and does not take this one from a profile, so
+  in the app it has no effect until hiddify-core sends it.
 - **IPv6 for the apps is off by default, and verified per proxy when on.** hiddify-core answers
   the apps with `ipv4_only` DNS rules and rejects every IPv6 destination before the sniff rule
   (so before the handshake) unless the IPv6 mode turns IPv6 on; the app's routing page says why

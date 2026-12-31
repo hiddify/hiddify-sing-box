@@ -363,7 +363,8 @@ Sites that never answered may be down, or blocked at their end, themselves; or t
 from the start, answers its ping, and no site ever answered through it. When `failures` hosts fail
 only with such sites counted, the outbound is compared: if none of the
 three sites answers through it, they are tried through up to three other working outbounds (those
-that carried a connection first, then the fastest; no group, no `direct`). A site that answers there
+that carried a connection first, then the fastest; no group, no `direct`), and only through those the
+route rules allow the site (see below). A site that answers there
 is not down, so the outbound is marked failed. If none answers there either, its result stands.
 Without another working outbound it is not tested. If its URL test fails meanwhile and the test URL
 answers through none of the others either, the network is what is down, and nothing is marked. An answer from a test URL's own host clears no
@@ -380,6 +381,23 @@ at least `min_interval` apart.
 An outbound that failed for its sites keeps them: its later tests ask for them too, with the same
 comparison, so its next ping alone does not bring it back. It works again when one of them answers
 through it, when any other connection through it does, or when they answer nowhere.
+
+The comparison keeps to the route rules. A site is opened only through the outbound its connections were
+routed to or, when that is a group, through what the group can select, also through nested groups: a site that a rule sends
+to one proxy is never opened through another, and one sent to a group never from outside it. When connections to
+it were routed to different outbounds (rules by app or port), only what all of them lead to is used. For a name that could not
+be looked up, the rules are asked where a TLS connection to it would go; a rule by address cannot
+match then, and one by app matches only if the app that asked is known. A name of a site that the rules reject, or send where
+the DNS server's outbound is not, does not count against that outbound.
+
+So other outbounds see the name of a failed site only when they could have carried it. `disable_comparison`
+hides it from these too: no failed site is opened through another
+outbound. The price: sites that never answered, and names that could not be looked up, start no
+test, so an outbound that was bad from the start and answers its ping is not found. An outbound that
+failed for sites that answered before works again only when one of them, or any other connection,
+answers through it, also if the sites themselves went down; the same holds without the option for
+sites that the rules allow no other outbound. The test URLs still go through every
+outbound.
 
 ```json
 {
@@ -400,6 +418,7 @@ through it, when any other connection through it does, or when they answer nowhe
 | `failures` | int | `5` | How many different hosts must fail through an outbound. |
 | `window` | duration | `30s` | How long the failures are counted for, from the first. |
 | `min_interval` | duration | `30s` | How long after its last test an outbound may be tested for its failures without a comparison, and the least time between two failure checks of it. |
+| `disable_comparison` | boolean | `false` | Do not try the failed sites through other outbounds (see above). A comparison in progress during a reload can still finish. |
 
 What the app ends itself (a browser's losing Happy Eyeballs leg, a page left) does not count,
 nor does a connection the app said nothing on (a preconnect the destination dropped). The log

@@ -1,10 +1,12 @@
 package monitoring
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"fmt"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -54,9 +56,10 @@ const (
 
 // failureCheck is the failure check of the options; nil is off.
 type failureCheck struct {
-	failures    int
-	window      time.Duration
-	minInterval time.Duration
+	failures          int
+	window            time.Duration
+	minInterval       time.Duration
+	disableComparison bool
 }
 
 func failureCheckOf(options option.MonitoringOptions) *failureCheck {
@@ -64,9 +67,10 @@ func failureCheckOf(options option.MonitoringOptions) *failureCheck {
 		return nil
 	}
 	check := &failureCheck{
-		failures:    options.FailureCheck.Failures,
-		window:      options.FailureCheck.Window.Build(),
-		minInterval: options.FailureCheck.MinInterval.Build(),
+		failures:          options.FailureCheck.Failures,
+		window:            options.FailureCheck.Window.Build(),
+		minInterval:       options.FailureCheck.MinInterval.Build(),
+		disableComparison: options.FailureCheck.DisableComparison,
 	}
 	if check.failures <= 0 {
 		check.failures = defaultFailureCheckFailures
@@ -136,7 +140,8 @@ func (m *OutboundMonitoring) ObserveLookupFailure(outboundTag string, name strin
 	if check == nil || m.answersOnlyPing(name) {
 		return
 	}
-	if member := m.selectedOf(outboundTag); member != "" {
+	// a site the rules send elsewhere is not to be opened through the outbound its name was asked through
+	if member := m.selectedOf(outboundTag); member != "" && m.siteCarriers()(name)[member] {
 		m.countFailure(check, member, name, false, err)
 	}
 }
@@ -186,7 +191,8 @@ func (m *OutboundMonitoring) countFailure(check *failureCheck, outboundTag strin
 // testFailing tests outboundTag, once retest_gap has passed since its last test, with sites, the hosts that failed through it
 // (carriesSites); the test's result is the outbound's, which keeps its last one until then: its open
 // connections stay, new ones go through it, and the app shows its ping. With needProof the sites may
-// be the ones that are down: it is not tested when there is no other outbound to compare it with.
+// be the ones that are down: it is not tested when there is no other outbound to compare it with, that one of the sites may go
+// through (h_site_routes.go).
 //
 // It does so if the outbound's last result answered, no test of it runs, and its last failure check
 // is at least check.minInterval ago. An outbound that answered its test more recently than that is
@@ -207,7 +213,8 @@ func (m *OutboundMonitoring) testFailing(outboundTag string, check *failureCheck
 		return // a group carries its members' connections; the member is what failed
 	}
 	// asked before the lock below: it takes the other outbounds' own
-	comparable := len(m.othersWorking(state)) > 0
+	others := m.othersFor(state, sites)
+	comparable := len(others) > 0
 	if m.Parked(outboundTag) || needProof && !comparable {
 		return
 	}
@@ -238,6 +245,10 @@ func (m *OutboundMonitoring) testFailing(outboundTag string, check *failureCheck
 	}
 	state.failureChecked = time.Now()
 	state.mu.Unlock()
+	// only the first few are tried: those that can be compared before the others
+	slices.SortStableFunc(sites, func(a, b string) int {
+		return cmp.Compare(min(len(others[b]), 1), min(len(others[a]), 1))
+	})
 	against := ""
 	if needProof {
 		against = " against others"

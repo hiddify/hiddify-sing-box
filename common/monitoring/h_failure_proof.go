@@ -9,7 +9,6 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/urltest"
-	C "github.com/sagernet/sing-box/constant"
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
@@ -30,6 +29,13 @@ import (
 // An outbound that failed for its sites passes its URL test at the next cycle again, as it did
 // before: it keeps the sites (outboundState.failedSites), and every later test asks for them too,
 // with the same proof, until one answers through it or none answers anywhere.
+//
+// A site is opened only through outbounds that the route rules allow it (h_site_routes.go).
+//
+// With disable_comparison no site is opened through another outbound, as its name may be private to
+// one. Sites that never answered then start no test, and an outbound that failed for sites known to
+// work is back only when one of them, or any other connection, answers through it. So it is too for
+// sites that the rules allow no other outbound.
 
 // failureProofOutbounds is how many other outbounds the sites are tried through.
 const failureProofOutbounds = 3
@@ -45,13 +51,15 @@ func (m *OutboundMonitoring) answersOnlyPing(host string) bool {
 }
 
 // sitesOf are the sites a test of the outbound asks for after its URL test, and whether they need
-// the proof: those of a failure check, or those the outbound failed for before.
-func sitesOf(task *testTask, state *outboundState) (sites []string, needProof bool) {
+// the proof: those of a failure check, or those the outbound failed for before. The latter need none
+// when they may not be compared (disable_comparison, or their route): with nothing to compare with, the proof would clear them, and the next
+// ping alone would bring the outbound back.
+func (m *OutboundMonitoring) sitesOf(task *testTask, state *outboundState) (sites []string, needProof bool) {
 	if len(task.sites) > 0 {
 		return task.sites, task.needProof
 	}
 	if failed := state.failedSites.Load(); failed != nil {
-		return *failed, true
+		return *failed, m.comparable(state, *failed)
 	}
 	return nil, false
 }
@@ -95,7 +103,8 @@ func (m *OutboundMonitoring) carriesSites(state *outboundState, history adapter.
 // does not, a failed URL test of a check that needs proof is the network's: without a signal every
 // site and every outbound fails.
 func (m *OutboundMonitoring) othersAnswer(state *outboundState) bool {
-	others := m.othersWorking(state)
+	others := m.othersWorking(state) // whatever their sites: only the test URL is asked
+	others = others[:min(len(others), failureProofOutbounds)]
 	ctx, cancel := context.WithTimeout(m.ctx, m.urlTestTimeout)
 	defer cancel() // the first answer ends the others
 	answers := make(chan bool, len(others))
@@ -135,16 +144,18 @@ func (m *OutboundMonitoring) dropCheck(task *testTask, state *outboundState) {
 
 var errNothingProved = errors.New("no outbound answers: nothing is said of this one")
 
-// siteThatAnswers returns the first of sites that answers through another working outbound, and
+// siteThatAnswers returns the first of sites that answers through another working outbound that it may go through, and
 // that outbound; empty if none does.
 func (m *OutboundMonitoring) siteThatAnswers(state *outboundState, sites []string) (site string, through string) {
-	others := m.othersWorking(state)
+	others := m.othersFor(state, sites)
 	type answer struct{ site, through string }
 	ctx, cancel := context.WithTimeout(m.ctx, m.urlTestTimeout)
 	defer cancel() // the first answer ends the others
-	answers := make(chan answer, len(others)*len(sites))
-	for _, other := range others {
-		for _, host := range sites {
+	answers := make(chan answer, len(sites)*failureProofOutbounds)
+	asked := 0
+	for host, through := range others {
+		for _, other := range through {
+			asked++
 			go func() {
 				if siteAnswers(ctx, other, host) != nil {
 					answers <- answer{}
@@ -154,7 +165,7 @@ func (m *OutboundMonitoring) siteThatAnswers(state *outboundState, sites []strin
 			}()
 		}
 	}
-	for range cap(answers) {
+	for range asked {
 		if found := <-answers; found.site != "" {
 			return found.site, found.through
 		}
@@ -162,11 +173,14 @@ func (m *OutboundMonitoring) siteThatAnswers(state *outboundState, sites []strin
 	return "", ""
 }
 
-// othersWorking are the outbounds to compare the outbound of state with: the fastest few that
-// answered their last test in this run, those that carried a connection first. Not a group, whose
-// member may be the same outbound, nor a direct one, which says nothing of what a proxy can carry,
-// nor one that goes through this outbound.
+// othersWorking are the outbounds to compare the outbound of state with: those that
+// answered their last test in this run, the ones that carried a connection first, then the fastest.
+// None with disable_comparison, or with the failure check off.
 func (m *OutboundMonitoring) othersWorking(state *outboundState) []adapter.Outbound {
+	// asked here, not only when a test is queued: a reload may have changed it since
+	if check := m.failureCheck.Load(); check == nil || check.disableComparison {
+		return nil
+	}
 	type candidate struct {
 		outbound adapter.Outbound
 		carried  bool
@@ -175,10 +189,7 @@ func (m *OutboundMonitoring) othersWorking(state *outboundState) []adapter.Outbo
 	var candidates []candidate
 	registry := m.reg()
 	for tag, other := range registry.outbounds {
-		if other == state || other.outbound.Type() == C.TypeDirect || slices.Contains(other.dependencies, state.outbound.Tag()) {
-			continue
-		}
-		if _, isGroup := registry.groups[tag]; isGroup || m.parked(tag, other) {
+		if !m.comparesWith(registry, state, tag, other) {
 			continue
 		}
 		other.mu.Lock()
@@ -198,7 +209,7 @@ func (m *OutboundMonitoring) othersWorking(state *outboundState) []adapter.Outbo
 		return cmp.Compare(a.delay, b.delay)
 	})
 	var others []adapter.Outbound
-	for _, c := range candidates[:min(len(candidates), failureProofOutbounds)] {
+	for _, c := range candidates {
 		others = append(others, c.outbound)
 	}
 	return others

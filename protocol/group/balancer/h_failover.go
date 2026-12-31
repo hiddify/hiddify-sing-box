@@ -312,6 +312,7 @@ type failoverOutbound struct {
 	adapter.Outbound                  // the member chosen first
 	balancer         *Balancer        //
 	site             string           // the destination
+	route            string           // the outbound the route rules chose for it: this group, or one it is in
 	passedOver       adapter.Outbound // the member the strategy chose, when site fails through it (siteMember); or nil
 
 	access  sync.Mutex
@@ -325,7 +326,7 @@ var _ adapter.AnswerObserver = (*failoverOutbound)(nil)
 // newFailoverOutbound is for a connection that chosen, the strategy's member, would carry, and
 // that goes to selected.
 func (s *Balancer) newFailoverOutbound(chosen, selected adapter.Outbound, metadata *adapter.InboundContext) *failoverOutbound {
-	o := &failoverOutbound{Outbound: selected, balancer: s, site: adapter.ObservedSite(metadata), carrier: selected}
+	o := &failoverOutbound{Outbound: selected, balancer: s, site: adapter.ObservedSite(metadata), route: metadata.RouteOutbound, carrier: selected}
 	if chosen != selected {
 		o.passedOver = chosen
 	}
@@ -389,6 +390,7 @@ func (o *failoverOutbound) opened(at time.Time, first, member adapter.Outbound, 
 	}
 	for _, failure := range failures {
 		if member != nil || failure.member != first {
+			o.balancer.monitor.ObserveRoute(o.site, o.route)
 			o.balancer.monitor.ObserveDial(failure.member.Tag(), o.site, failure.err)
 		}
 	}

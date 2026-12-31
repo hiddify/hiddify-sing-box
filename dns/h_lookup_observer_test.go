@@ -13,9 +13,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type hLookupRecorder struct{ failed []string }
+type hLookupRecorder struct{ failed, routes []string }
 
 func (r *hLookupRecorder) ObserveDial(string, string, error) {}
+func (r *hLookupRecorder) ObserveRoute(name string, outbound string) {
+	r.routes = append(r.routes, name+" "+outbound)
+}
+
 func (r *hLookupRecorder) ObserveLookupFailure(outbound string, name string, _ error) {
 	r.failed = append(r.failed, outbound+" "+name)
 }
@@ -87,4 +91,37 @@ func TestH_ALookupWithoutAnAnswerIsTold(t *testing.T) {
 	missing := newHLookupTransport(C.DNSTypeUDP, "missing", "select")
 	missing.err = RcodeNameError
 	require.Empty(t, ask(missing, dns.TypeA), "an answer")
+}
+
+// hSiteRouter sends private.example to "primary" for the inbound "tun", rejects blocked.example, and
+// sends the rest to "select".
+type hSiteRouter struct{ adapter.Router }
+
+func (hSiteRouter) SiteOutbound(site string, from *adapter.InboundContext) (string, bool) {
+	switch {
+	case site == "blocked.example":
+		return "", false
+	case site == "private.example" && from != nil && from.Inbound == "tun":
+		return "primary", true
+	}
+	return "select", true
+}
+
+// The site whose name was not resolved is told with the outbound that the route rules would send its
+// connection to, for the one who asked; nothing is told of one they reject.
+func TestH_ALookupIsToldWithTheRouteOfTheSite(t *testing.T) {
+	recorder := &hLookupRecorder{}
+	ctx := service.ContextWithDefaultRegistry(context.Background())
+	ctx = service.ContextWith[adapter.DialObserver](ctx, recorder)
+	ctx = service.ContextWith[adapter.Router](ctx, hSiteRouter{})
+	client := NewClient(ClientOptions{Context: ctx, DisableCache: true})
+	client.Start()
+	ctx = adapter.WithContext(ctx, &adapter.InboundContext{Inbound: "tun"})
+	for _, name := range []string{"site.example.", "private.example.", "blocked.example."} {
+		message := new(dns.Msg)
+		message.SetQuestion(name, dns.TypeA)
+		_, _ = client.Exchange(ctx, newHLookupTransport(C.DNSTypeUDP, "remote", "select"), message, adapter.DNSQueryOptions{}, nil)
+	}
+	require.Equal(t, []string{"site.example select", "private.example primary"}, recorder.routes)
+	require.Equal(t, []string{"select site.example", "select private.example"}, recorder.failed)
 }

@@ -8012,6 +8012,9 @@
         },
         "min_interval": {
           "$ref": "#/$defs/Duration"
+        },
+        "disable_comparison": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false

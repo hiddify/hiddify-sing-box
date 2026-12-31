@@ -27,6 +27,13 @@ type hDial struct {
 type hDialRecorder struct {
 	mu    sync.Mutex
 	dials []hDial
+	route string // the last one told, with its destination
+}
+
+func (r *hDialRecorder) ObserveRoute(destination string, outbound string) {
+	r.mu.Lock()
+	r.route = destination + " " + outbound
+	r.mu.Unlock()
 }
 
 func (r *hDialRecorder) ObserveDial(tag string, destination string, err error) {
@@ -147,7 +154,8 @@ func TestH_DialObserverHearsAFailedOpen(t *testing.T) {
 	require.NoError(t, err)
 	defer packetConn.Close()
 	manager.NewPacketConnection(ctx, &hDialOutbound{err: refused}, bufio.NewPacketConn(packetConn),
-		adapter.InboundContext{Network: N.NetworkUDP, Destination: M.ParseSocksaddr("site.example:443")}, func(error) {})
+		adapter.InboundContext{Network: N.NetworkUDP, Destination: M.ParseSocksaddr("site.example:443"), RouteOutbound: "select"}, func(error) {})
+	require.Equal(t, "site.example select", recorder.route, "with what the rules chose, to be tried through nothing else")
 	dials := recorder.all()
 	require.Len(t, dials, 2)
 	for _, dial := range dials {

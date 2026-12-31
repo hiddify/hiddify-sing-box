@@ -69,6 +69,10 @@ type FailureCheckOptions struct {
 	// MinInterval is how long after its last test an outbound may be marked for its failures, and
 	// the least time between two failure checks of it; 30s when 0.
 	MinInterval badoption.Duration `json:"min_interval,omitempty"`
+	// DisableComparison keeps failure checks from trying a failed site through another outbound,
+	// which would show it the name of the site. Without it only the outbounds that the route rules
+	// allow the site are tried. Sites that never answered then start no check.
+	DisableComparison bool `json:"disable_comparison,omitempty"`
 }
 
 // TransferCheckOptions are the options of the transfer check (common/monitoring/h_transfer.go). A

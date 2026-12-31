@@ -60,7 +60,11 @@ func (m *ConnectionManager) hObserveDial(this N.Dialer, metadata *adapter.Inboun
 	if observer, isObserver := this.(adapter.AnswerObserver); isObserver && err == nil {
 		observer.ObserveAnswer()
 	}
-	m.hDial.ObserveDial(outbound.Tag(), adapter.ObservedSite(metadata), err)
+	site := adapter.ObservedSite(metadata)
+	if err != nil {
+		m.hDial.ObserveRoute(site, metadata.RouteOutbound)
+	}
+	m.hDial.ObserveDial(outbound.Tag(), site, err)
 }
 
 // hAnswerWatch follows a connection that opened through an outbound, for the dial observer. An

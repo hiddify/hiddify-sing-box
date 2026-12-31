@@ -1,6 +1,8 @@
 package dns
 
 import (
+	"context"
+
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing/service"
@@ -10,7 +12,7 @@ import (
 
 // observeLookup tells the dial observer (the outbound monitoring, for its failure check) that
 // transport gave no answer for a site's name, if it reaches its servers through an outbound.
-func (c *Client) observeLookup(transport adapter.DNSTransport, message *dns.Msg, err error) {
+func (c *Client) observeLookup(ctx context.Context, transport adapter.DNSTransport, message *dns.Msg, err error) {
 	if c.dialObserver == nil || len(message.Question) == 0 {
 		return
 	}
@@ -20,7 +22,15 @@ func (c *Client) observeLookup(transport adapter.DNSTransport, message *dns.Msg,
 		return
 	}
 	if detour := c.detourOf(transport); detour != "" {
-		c.dialObserver.ObserveLookupFailure(detour, FqdnToDomain(message.Question[0].Name), err)
+		name := FqdnToDomain(message.Question[0].Name)
+		if router, isRouter := service.FromContext[adapter.Router](c.ctx).(adapter.SiteRouter); isRouter {
+			route, routed := router.SiteOutbound(name, adapter.ContextFrom(ctx))
+			if !routed {
+				return // no outbound would carry the site
+			}
+			c.dialObserver.ObserveRoute(name, route)
+		}
+		c.dialObserver.ObserveLookupFailure(detour, name, err)
 	}
 }
 

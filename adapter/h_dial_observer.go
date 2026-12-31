@@ -25,9 +25,18 @@ type AnswerObserver interface {
 // block: it is called on every connection.
 type DialObserver interface {
 	ObserveDial(outboundTag string, destination string, err error)
+	// ObserveRoute tells the outbound, a group maybe, that the route rules chose for a destination
+	// that failed; before the failure itself. It is what the destination may be tried through.
+	ObserveRoute(destination string, outboundTag string)
 	// ObserveLookupFailure tells that a site's name could not be looked up through outboundTag (a
 	// DNS server's detour, a group maybe), with why: no answer came back, as opposed to an answer
 	// that the name does not exist. Through an outbound that carries nothing no name is ever
 	// resolved, so the apps open no connection that could fail.
 	ObserveLookupFailure(outboundTag string, name string, err error)
+}
+
+// SiteRouter tells the outbound the route rules choose for a TLS connection to site, a host, from
+// the one who asked for its name; not routed when they reject it. The router implements it.
+type SiteRouter interface {
+	SiteOutbound(site string, from *InboundContext) (outboundTag string, routed bool)
 }

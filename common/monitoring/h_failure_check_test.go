@@ -73,6 +73,7 @@ func failSites(m *OutboundMonitoring, sites int, err error) {
 // failSite fails host through "proxy" after it answered through another outbound.
 func failSite(m *OutboundMonitoring, host string, err error) {
 	m.ObserveDial("other", host, nil)
+	m.ObserveRoute(host, "select")
 	m.ObserveDial("proxy", host, err)
 }
 
