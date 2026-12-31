@@ -64,6 +64,7 @@ type serverSession struct {
 	addresses        []netip.Addr
 	advertisedRoutes []AddressRange
 	peerRoutes       []AddressRange
+	released         chan struct{} //H: closed when its addresses are free
 }
 
 func NewServer(options ServerOptions) (*Server, error) {
@@ -144,7 +145,14 @@ func NewServer(options ServerOptions) (*Server, error) {
 }
 
 func (s *Server) NewTunnelRequest(ctx context.Context, request transportHTTP.TunnelRequest) {
+	s.serveTunnel(ctx, request, false) //H
+} //H
+
+func (s *Server) serveTunnel(ctx context.Context, request transportHTTP.TunnelRequest, cloudflare bool) { //H
 	scope, matched, err := s.template.Match(request.Request().URL)
+	if cloudflare { //H: see h_server_cloudflare.go
+		scope, matched, err = Scope{}, true, nil //H
+	} //H
 	if !matched {
 		s.logger.ErrorContext(ctx, "process connection from ", request.Source(), ": unexpected path: ", request.Request().URL.Path)
 		request.Reject(http.StatusNotFound, nil)
@@ -175,12 +183,16 @@ func (s *Server) NewTunnelRequest(ctx context.Context, request transportHTTP.Tun
 		builder.AddSet(s.advertiseRoutes)
 	}
 	current := &serverSession{
-		server: s,
-		ctx:    ctx,
+		server:   s,
+		ctx:      ctx,
+		released: make(chan struct{}), //H
 	}
 	current.user, _ = auth.UserFromContext[string](ctx)
 	for _, pool := range s.pools {
 		address, allocated := pool.allocate(current.user)
+		if !allocated && cloudflare { //H: the tunnel before, which the client left
+			address, allocated = s.takeOver(ctx, current.user, pool) //H
+		} //H
 		if !allocated {
 			continue
 		}
@@ -222,6 +234,7 @@ func (s *Server) NewTunnelRequest(ctx context.Context, request transportHTTP.Tun
 		return
 	}
 	current.session = newSession(s.ctx, stream, current, s.receivedPacketHeadroom)
+	current.session.omitCapsuleContextID = cloudflare && current.session.datagrams == nil //H
 	current.queue = s.handler.NewOutboundQueue(func(packetBuffers []*buf.Buffer) {
 		err := current.writePackets(packetBuffers)
 		if err != nil {
@@ -275,6 +288,7 @@ func (s *Server) releaseSession(current *serverSession) {
 			}
 		}
 	}
+	close(current.released) //H
 }
 
 func (s *Server) lookup(destination netip.Addr, protocol uint8) *serverSession {

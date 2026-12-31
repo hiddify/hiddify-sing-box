@@ -406,10 +406,6 @@ func (r *resetRoute) attempt(ctx context.Context, index, ttl int, options *Optio
 	return conn, nil
 }
 
-func (o *Options) keepAlive() net.KeepAliveConfig {
-	return net.KeepAliveConfig{Enable: true, Idle: o.KeepAlive, Interval: o.KeepAlive, Count: -1}
-}
-
 func resetSleep(ctx context.Context, d time.Duration) error {
 	if d <= 0 {
 		return ctx.Err()

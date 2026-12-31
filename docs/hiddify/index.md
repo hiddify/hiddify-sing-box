@@ -32,9 +32,9 @@ an English and a Persian version.
 
 - [WARP](features/protocols/warp.en.md): Cloudflare WARP over WireGuard, AmneziaWG or MASQUE, with free account registration, noise packets and an endpoint scanner that fails over per network.
 - [WARP scanner and noise](features/protocols/warp-scanner.en.md): how the endpoint scanner, the noise modes and presets (DNS, QUIC, SIP, random), the noise search and auto mode find a way through.
-- [WARP over MASQUE](features/protocols/warp-masque.en.md): the standalone `masque` outbound for WARP over HTTP/3, HTTP/2 or both, with a device enrolled elsewhere; to register one, use the `warp` endpoint with `mode` `masque`; for a self-hosted MASQUE server, use upstream `masque-client`.
+- [WARP over MASQUE](features/protocols/warp-masque.en.md): the standalone `masque` outbound for WARP over HTTP/3, HTTP/2 or both, with a device enrolled elsewhere; to register one, use the `warp` endpoint with `mode` `masque`; for a self-hosted MASQUE server, use upstream `masque-client`, or a `masque-server` whose users have a key.
 - [AmneziaWG](features/protocols/amneziawg.en.md): WireGuard with junk packets, padded handshakes and custom message types that defeat WireGuard fingerprinting.
-- [WireGuard: Hiddify additions](features/protocols/wireguard-hiddify.en.md): noise packets before handshakes, per-peer user names, socket recovery and UDP fragmentation on by default.
+- [WireGuard: Hiddify additions](features/protocols/wireguard-hiddify.en.md): noise packets before handshakes, per-peer user names, socket recovery, port rotation and UDP fragmentation on by default.
 - [WireGuard outbound (legacy format)](features/protocols/wireguard-legacy.en.md): the old WireGuard outbound that upstream removed, kept so old configs still load.
 - [VLESS encryption](features/protocols/vless-encryption.en.md): Xray's post-quantum VLESS encryption, with Vision over it even without TLS.
 - [Sudoku](features/protocols/sudoku.en.md): an encrypted TCP proxy that sends its bytes as sudoku clues, so traffic looks like text or has low randomness, with optional HTTP tunnels (build tag `with_sudoku`).
@@ -132,7 +132,7 @@ Hiddify's features build on these projects. Each feature page names what it take
 - [shtorm-7/sing-dns](https://github.com/shtorm-7/sing-dns) and [shtorm-7/dnscrypt](https://github.com/shtorm-7/dnscrypt): the forks sing-box-extended uses.
 - [starifly/sing-vmess](https://github.com/starifly/sing-vmess): VLESS encryption.
 - [refraction-networking/utls](https://github.com/refraction-networking/utls) and [metacubex/utls](https://github.com/metacubex/utls): TLS fingerprints.
-- [GFW-knocker](https://github.com/GFW-knocker): the WireGuard noise packets, and the `ghost` and `tcp-reset` finalmasks.
+- [GFW-knocker](https://github.com/GFW-knocker): the WireGuard noise packets, the `ghost` and `tcp-reset` finalmasks, the packets of the `noise` one, WireGuard port rotation, and MASQUE with a browser fingerprint and a server for clients with a key.
 - [cretz/bine](https://github.com/cretz/bine): the embedded Tor.
 - [xtaci/kcp-go](https://github.com/xtaci/kcp-go): mKCP.
 - [Pion](https://github.com/pion): WebRTC for the call tunnel.

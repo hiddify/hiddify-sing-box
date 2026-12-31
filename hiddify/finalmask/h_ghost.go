@@ -33,6 +33,7 @@ var ghostName = regexp.MustCompile(`^[a-z0-9_]([a-z0-9_-]*[a-z0-9])?(\.[a-z0-9_]
 // connection that is not a socket, such as one through a detour, is left as it is: the filter does not
 // see its ClientHello.
 type GhostMask struct {
+	Method string      `json:"method"` // "ghost" when set: another method is not this mask
 	SNI    names       `json:"sni"`    // one is picked for each connection
 	Delay  *Int32Range `json:"delay"`  // milliseconds between the parts, 20 when unset
 	Strict bool        `json:"strict"` // fail in place of sending the real server name
@@ -58,6 +59,9 @@ func (n *names) UnmarshalJSON(data []byte) error {
 }
 
 func (c *GhostMask) BuildTcpmask() (internet.TCPMask, error) {
+	if c.Method != "" && !strings.EqualFold(c.Method, ghostType) {
+		return nil, errors.New("unknown method: " + c.Method)
+	}
 	if len(c.SNI) == 0 {
 		return nil, errors.New("sni is required")
 	}

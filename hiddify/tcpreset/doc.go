@@ -8,10 +8,11 @@
 // within microseconds of each other and wait for the answer that the server repeats after a second, so a
 // connection takes more than a second to open, and several attempts run at the same time.
 //
-// It needs no root, only Linux 5.7 or later (Android 12 and later with such a kernel) and IPv4.
+// It needs no root, only Linux 5.7 or later (Android 12 and later with such a kernel) and IPv4. Windows does it in
+// another way, and needs the Npcap driver: see reset_windows.go.
 //
 // Ported from https://github.com/GFW-knocker/Xray-core (transport/internet/tcpreset*.go and hops.go at
-// 282c0e195e9c, Mozilla Public License 2.0). Changes: the sockets get the controls of the caller's
+// 282c0e195e9c, and tcpreset_windows.go at 95a8ed951851, Mozilla Public License 2.0). Changes: the sockets get the controls of the caller's
 // net.Dialer, except its binding to an interface, which has to wait; a socket whose usual route is not
 // the one of the dialer (a TUN is up) is refused; the logs go through sing-box's logger.
 package tcpreset

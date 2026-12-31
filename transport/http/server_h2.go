@@ -89,6 +89,9 @@ func (h *httpHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		if protocol == "" && request.ProtoMajor == 3 && !strings.HasPrefix(request.Proto, "HTTP/") {
 			protocol = request.Proto
 		}
+		if protocol == "" && request.ProtoMajor == 2 { //H
+			protocol = h.server.cloudflareProtocol(request) //H
+		} //H
 	}
 	tunnelHandler := h.server.tunnels[protocol]
 	if tunnelHandler != nil {
@@ -98,6 +101,11 @@ func (h *httpHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 			return                                                                                                                   //H
 		} //H
 		tunnelCtx, authErr := h.server.authenticate(ctx, request, "Authorization")
+		if authErr != nil && hasOwnReject(tunnelHandler) { //H
+			h.server.logger.ErrorContext(ctx, E.Cause(authErr, "process connection from ", connectionSource)) //H
+			writer.WriteHeader(http.StatusForbidden)                                                          //H
+			return                                                                                            //H
+		} //H
 		if authErr != nil {
 			h.server.logger.ErrorContext(ctx, E.Cause(authErr, "process connection from ", connectionSource))
 			writer.Header().Set("WWW-Authenticate", `Basic realm="`+realm+`", charset="UTF-8"`)

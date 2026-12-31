@@ -34,6 +34,10 @@ type WireGuardEndpointOptions struct {
 	// FallbackAddress are tried in turn, on the peer's port, when the only peer's address gets no //H
 	// handshake. //H
 	FallbackAddress badoption.Listable[netip.Addr] `json:"fallback_address,omitempty"` //H
+	// PortRotation is after how many packets the tunnel makes a new handshake from a new local port; //H
+	// off when 0. WRotation is its other name, see Rotation. //H
+	PortRotation int `json:"port_rotation,omitempty"` //H
+	WRotation    int `json:"wrotation,omitempty"`     //H
 }
 
 type WireGuardPeer struct {

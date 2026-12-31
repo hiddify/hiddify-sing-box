@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !windows
 
 package tcpreset
 
@@ -16,5 +16,5 @@ func (o *Options) dial(_ context.Context, _ net.Dialer, address string) (net.Con
 	if _, err := remoteOf(address); err != nil {
 		return nil, err
 	}
-	return nil, E.New("it needs Linux or Android")
+	return nil, E.New("it needs Linux, Android or Windows")
 }

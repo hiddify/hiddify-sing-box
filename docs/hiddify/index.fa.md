@@ -34,9 +34,9 @@
 
 - [WARP](features/protocols/warp.fa.md): WARP کلادفلر روی WireGuard، AmneziaWG یا MASQUE، با ثبت حساب رایگان، بسته‌های نویز و اسکنری که برای هر شبکه جدا به نشانی دیگری می‌رود.
 - [اسکنر و noise در WARP](features/protocols/warp-scanner.fa.md): اسکنر endpoint، حالت‌ها و پیش‌تنظیم‌های noise (DNS، QUIC، SIP، تصادفی)، جست‌وجوی noise و حالت auto چطور راهی برای عبور پیدا می‌کنند.
-- [WARP روی MASQUE](features/protocols/warp-masque.fa.md): outbound مستقل `masque` برای WARP روی HTTP/3، HTTP/2 یا هر دو، با دستگاهی که جای دیگری ثبت شده؛ برای ثبت دستگاه، endpoint ‏`warp` با `mode` برابر `masque` را به کار ببرید؛ برای سرور MASQUE شخصی، از `masque-client` در sing-box اصلی استفاده کنید.
+- [WARP روی MASQUE](features/protocols/warp-masque.fa.md): outbound مستقل `masque` برای WARP روی HTTP/3، HTTP/2 یا هر دو، با دستگاهی که جای دیگری ثبت شده؛ برای ثبت دستگاه، endpoint ‏`warp` با `mode` برابر `masque` را به کار ببرید؛ برای سرور MASQUE شخصی، از `masque-client` در sing-box اصلی یا `masque-server` با کاربران کلیددار استفاده کنید.
 - [AmneziaWG](features/protocols/amneziawg.fa.md): WireGuard با بسته‌های بی‌معنی، handshakeهای padding‌دار و نوع پیام‌های دلخواه که شناسایی WireGuard را خنثی می‌کنند.
-- [WireGuard: افزوده‌های هیدیفای](features/protocols/wireguard-hiddify.fa.md): بسته‌های نویز پیش از handshake، نام کاربر برای هر peer، بازیابی سوکت و تکه‌تکه کردن UDP که به‌طور پیش‌فرض روشن است.
+- [WireGuard: افزوده‌های هیدیفای](features/protocols/wireguard-hiddify.fa.md): بسته‌های نویز پیش از handshake، نام کاربر برای هر peer، بازیابی سوکت، عوض کردن پورت و تکه‌تکه کردن UDP که به‌طور پیش‌فرض روشن است.
 - [خروجی WireGuard (قالب قدیمی)](features/protocols/wireguard-legacy.fa.md): خروجی قدیمی WireGuard که sing-box اصلی حذفش کرد، نگه داشته شده تا کانفیگ‌های قدیمی هنوز بارگذاری شوند.
 - [رمزگذاری VLESS](features/protocols/vless-encryption.fa.md): رمزگذاری پساکوانتومی VLESS از Xray، با Vision روی آن حتی بدون TLS.
 - [Sudoku](features/protocols/sudoku.fa.md): یک پراکسی رمزشدهٔ TCP که بایت‌هایش را به شکل سرنخ‌های سودوکو می‌فرستد تا ترافیک شبیه متن باشد یا تصادفی بودن کمی داشته باشد، با تونل‌های HTTP اختیاری (build tag `with_sudoku`).
@@ -134,7 +134,7 @@
 - [shtorm-7/sing-dns](https://github.com/shtorm-7/sing-dns) و [shtorm-7/dnscrypt](https://github.com/shtorm-7/dnscrypt): فورک‌هایی که sing-box-extended به کار می‌برد.
 - [starifly/sing-vmess](https://github.com/starifly/sing-vmess): رمزنگاری VLESS.
 - [refraction-networking/utls](https://github.com/refraction-networking/utls) و [metacubex/utls](https://github.com/metacubex/utls): اثرانگشت‌های TLS.
-- [GFW-knocker](https://github.com/GFW-knocker): بسته‌های noise در WireGuard، و ماسک‌های finalmask با نام `ghost` و `tcp-reset`.
+- [GFW-knocker](https://github.com/GFW-knocker): بسته‌های noise در WireGuard، ماسک‌های finalmask با نام `ghost` و `tcp-reset`، بسته‌های ماسک `noise`، عوض کردن پورت WireGuard، و MASQUE با اثر انگشت مرورگر و سرور برای کلاینت‌های کلیددار.
 - [cretz/bine](https://github.com/cretz/bine): Tor درون برنامه.
 - [xtaci/kcp-go](https://github.com/xtaci/kcp-go): mKCP.
 - [Pion](https://github.com/pion): WebRTC برای تونل تماس.

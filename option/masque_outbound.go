@@ -29,6 +29,10 @@ type MASQUEOutboundTLSOptions struct { //H
 	// It cannot be combined with fragment or record_fragment, which split the ClientHello at the
 	// server name. //H
 	DisableSNI bool `json:"disable_sni,omitempty"`
+	// UTLS sends the ClientHello of a browser on the HTTP/2 connections; HTTP/3 has no such choice. Fingerprint is
+	// Xray's name for its fingerprint, see TLSFingerprint. //H
+	UTLS        *OutboundUTLSOptions `json:"utls,omitempty"`
+	Fingerprint string               `json:"fingerprint,omitempty"`
 }
 
 type MASQUEOutboundOptions struct { //H

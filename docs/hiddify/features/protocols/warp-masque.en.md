@@ -17,7 +17,8 @@ This page is about MASQUE to WARP. The same tunnel runs in two places:
 
 For your own MASQUE server, use the `masque-client` and `masque-server` types from upstream
 sing-box (RFC 9484 CONNECT-IP, with a path, a username and password, and the usual TLS
-settings). They are documented there.
+settings). They are documented there. The server can also take the clients made for WARP: see
+[Your own server](#your-own-server-for-these-clients).
 
 ## Why use it
 
@@ -370,6 +371,10 @@ The other scanner fields and their defaults are the same as in [WARP](warp.en.md
 | `record_fragment` | bool | `false` | Split the ClientHello into TLS records (HTTP/2). |
 | `kernel_tx`, `kernel_rx` | bool | `false` | Use kernel TLS. Linux only. |
 | `disable_sni` | bool | `false` | Send no server name for `server_name`. The key pin still checks the server. It cannot be combined with `fragment` or `record_fragment`, which split the ClientHello at its server name: such a config fails to load. |
+| `utls` | object | | `{"enabled": true, "fingerprint": "chrome"}`: send the ClientHello of a browser (HTTP/2; HTTP/3 has no such choice). `fingerprint` alone, Xray's name for it, does the same. |
+
+A tcp mask of [finalmask](../transports/finalmask.en.md) works over HTTP/2: `ghost` and `decoy222` hide the server name, as
+`sniSpoof` in GFW-knocker's Xray-core does. With `ghost` the fingerprint is `chrome` when none is set.
 
 ### `data_check`
 
@@ -403,6 +408,36 @@ endpoint's `masque` block too, with the same meaning, and apply when it runs MAS
 `masque`, or `auto` once it picks MASQUE). `handshake_detour` cannot be the warp endpoint
 itself.
 
+### Your own server for these clients
+
+A `masque-server` endpoint also takes the clients made for WARP, this outbound and the MASQUE outbound of GFW-knocker's
+Xray-core, when its users have a `public_key`. A client is then known by its key, and needs no password.
+
+```json
+{
+  "type": "masque-server",
+  "listen": "::",
+  "listen_port": 443,
+  "address": ["172.16.0.1/24"],
+  "private_key": "<base64 or PEM>",
+  "users": [{ "username": "phone", "public_key": "<base64 or PEM>", "address": ["172.16.0.2/32"] }]
+}
+```
+
+| Field | Other name | Meaning |
+|---|---|---|
+| `private_key` | `privateKey` | The P-256 key the server is known by. The certificate is made from it, and clients pin its public key. Leave it out when `tls` has a certificate. |
+| `users` | `clients` | The users. One can have a password, a key or both. |
+| `users[].public_key` | `publicKey` | The P-256 public key of the client's device. |
+| `users[].username` | `email` | Its name. Without one it is the start of the key's hash. |
+| `version` | `transport` | `2`, `3` or both; as `transport`, `h2`, `h3` or `both`. |
+
+- The other names are those of GFW-knocker's Xray-core, and mean the same.
+- This outbound uses the address of its `device`, not the one the server gives. So give the user that `address`, inside the
+  server's network. Xray's client takes what it is given.
+- When a device connects again and its address is in use, its tunnel before is ended.
+- The key made with `openssl ecparam -name prime256v1 -genkey -noout` works, as SEC 1 or PKCS #8.
+
 Notes:
 
 - The outbound needs the `with_masque` build tag. It is in the default tags of the Makefile.
@@ -421,6 +456,8 @@ Parts of this feature come from these projects. Thanks to their authors.
 - [Diniboy1123/connect-ip-go](https://github.com/Diniboy1123/connect-ip-go): CONNECT-IP for Cloudflare's WARP, a fork of [quic-go/connect-ip-go](https://github.com/quic-go/connect-ip-go). Its version of December 2026 is copied into `transport/masque/connectip`.
 - [Leadaxe/sing-box-lx](https://github.com/Leadaxe/sing-box-lx): `vhttp` auto, `server_name` and endpoint failover follow it.
 - [CluvexStudio/Aether](https://github.com/CluvexStudio/Aether): the opener, the data check, and the handoff of `handshake_detour` (its `--handshake-via`).
+
+- [GFW-knocker/Xray-core](https://github.com/GFW-knocker/Xray-core): the browser fingerprint, and the server for clients with a key.
 
 Related projects:
 

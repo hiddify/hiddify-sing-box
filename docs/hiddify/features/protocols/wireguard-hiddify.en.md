@@ -97,6 +97,17 @@ alone. When the path changes (the detour's connection is made again, the network
 starts again from the peer's own address, the preferred one. It works with or without a
 `detour`. hiddify-core puts an IPv6 WARP exit hop on an IPv4 address and keeps the IPv6 one here.
 
+### Port rotation
+
+Some filters let a UDP flow carry a while and then drop it. With `port_rotation`, the tunnel makes a new handshake from a new
+local port after that many packets on one port, so each flow stays short. The server learns the new port from the handshake
+and needs no change. The traffic goes on over the old port until the new one is ready. Handshakes are at least 40 ms
+apart, so on a fast line some more packets than that use one port; begin with a few thousand. The noise goes out on each new port too. When a flow is cut before its time, which shows
+as a second without an answer, the tunnel moves to a new port at once.
+
+It is `wrotation` in GFW-knocker's Xray-core, and that name works here too. It is not for AmneziaWG, nor for the `warp`
+endpoint, which has its own way to leave a flow that was cut.
+
 ### UDP fragmentation
 
 The endpoint now lets the system fragment its UDP packets, as official WireGuard does. Before, the
@@ -213,6 +224,8 @@ A range is written as a number (`3`), a string (`"2-4"` or `"3"`), or an object
 | `mtu_discovery` | bool | `true` | Find the MTU that gets through the layers under the tunnel (see MTU discovery). `false` keeps `mtu`. |
 | `fallback_address` | list of IPs | none | Other addresses of the only peer, on its port, tried in turn when the address in use gets no handshake (see Fallback addresses). Needs a single peer given by an IP address. |
 
+| `port_rotation`, or `wrotation` | number | `0` | Packets on one local port before the tunnel goes on from a new one (see Port rotation). `0` is off. Needs one peer with an address, and no `listen_port`. |
+
 ### Notes
 
 - The `warp` endpoint takes the same `noise` block and passes it to its WireGuard connection.
@@ -225,6 +238,7 @@ A range is written as a number (`3`), a string (`"2-4"` or `"3"`), or an object
 Parts of this feature come from these projects. Thanks to their authors.
 
 - [XTLS/Xray-core](https://github.com/XTLS/Xray-core): the `raw` noise follows Xray's random noise.
+- [GFW-knocker/Xray-core](https://github.com/GFW-knocker/Xray-core): the port rotation.
 - [reF1nd/sing-box](https://github.com/reF1nd/sing-box): the recovery after a network loss comes from it.
 
 Related projects:

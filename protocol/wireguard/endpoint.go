@@ -92,6 +92,7 @@ type Endpoint struct {
 	hStarted       chan struct{}    //H
 
 	noise        hiddify.FakePacketOptions //H: sent before each handshake initiation
+	rotation     int                       //H: packets on one local port, see h_port_rotation.go
 	peerUsers    *peeruser.Users           //H
 	life         devicelife.Life           //H
 	hClosed      atomic.Bool               //H
@@ -125,6 +126,10 @@ func newEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 	if err := options.Noise.FakePacket.Validate(); err != nil { //H: a bad template fails the config, not the handshake
 		return nil, E.Cause(err, "wireguard") //H
 	} //H
+	rotation, err := options.Rotation() //H
+	if err != nil {                     //H
+		return nil, E.Cause(err, "wireguard") //H
+	} //H
 	ep := &Endpoint{
 		Adapter:        endpoint.NewAdapterWithDialerOptions(C.TypeWireGuard, tag, []string{N.NetworkTCP, N.NetworkUDP, N.NetworkICMP}, options.DialerOptions),
 		ctx:            ctx,
@@ -139,6 +144,7 @@ func newEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		workers:        options.Workers,
 
 		noise:        options.Noise.FakePacket,                             //H
+		rotation:     rotation,                                             //H
 		mtuDiscovery: options.MTUDiscovery == nil || *options.MTUDiscovery, //H: on unless false
 	}
 	if options.Detour.Tag != "" && options.ListenPort != 0 {
@@ -361,10 +367,10 @@ func (w *Endpoint) newLink(wgDevice *wireguard.Device[struct{}]) *udp.Link[struc
 			return w.dnsRouter.Lookup(ctx, domain, w.outboundDialer.(dialer.ResolveDialer).QueryOptions())
 		},
 	}
-	roamer := portroam.FromContext(w.ctx)    //H
-	if w.udpDialer == nil || roamer != nil { //H: a roaming session has many sockets, as a detour's has one
-		w.detour = newDetourDialer(roamer.Dialer(w.outboundDialer), w.pathChanged) //H
-		return udp.NewDetourLink(w.ctx, wgDevice, options, w.detour)               //H
+	roamer := portroam.FromContext(w.ctx)                      //H
+	if w.udpDialer == nil || roamer != nil || w.rotation > 0 { //H: a roaming session has many sockets, as a detour's has one
+		w.detour = newDetourDialer(w.rotatePorts(roamer.Dialer(w.outboundDialer), roamer), w.pathChanged) //H
+		return udp.NewDetourLink(w.ctx, wgDevice, options, w.detour)                                      //H
 	}
 	options.Listener = w.udpDialer
 	if w.masks != nil { //H

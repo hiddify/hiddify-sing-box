@@ -5655,6 +5655,10 @@
                 }
               ]
             },
+            "private_key": {
+              "type": "string",
+              "x-sensitive": true
+            },
             "tls": {
               "$ref": "#/$defs/InboundTLSOptions"
             },
@@ -8100,6 +8104,12 @@
                 }
               ],
               "x-sensitive": true
+            },
+            "port_rotation": {
+              "type": "integer"
+            },
+            "wrotation": {
+              "type": "integer"
             }
           },
           "required": [
@@ -14173,6 +14183,12 @@
         },
         "disable_sni": {
           "type": "boolean"
+        },
+        "utls": {
+          "$ref": "#/$defs/OutboundUTLSOptions"
+        },
+        "fingerprint": {
+          "type": "string"
         }
       },
       "additionalProperties": false
@@ -14214,6 +14230,10 @@
               }
             }
           ]
+        },
+        "public_key": {
+          "type": "string",
+          "x-sensitive": true
         }
       },
       "additionalProperties": false

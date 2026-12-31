@@ -159,7 +159,8 @@ func warpTLS(ctx context.Context, logger logger.ContextLogger, options option.MA
 	if err != nil {
 		return nil, E.New("failed to generate cert: ", err)
 	}
-	serverName := options.ServerName //H
+	options.MASQUEOutboundTLSOptions = tcpMaskFingerprint(ctx, logger, options) //H
+	serverName := options.ServerName                                            //H
 	if serverName == "" {
 		serverName = defaultServerName
 	}

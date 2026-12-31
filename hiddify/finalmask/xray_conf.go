@@ -308,6 +308,9 @@ type NoiseItem struct {
 	Type      string          `json:"type"`
 	Packet    json.RawMessage `json:"packet"`
 	Delay     Int32Range      `json:"delay"`
+	// Gen and Count are GFW-knocker's, see h_noise.go
+	Gen   string      `json:"gen"`
+	Count *Int32Range `json:"count"`
 }
 
 type NoiseMask struct {

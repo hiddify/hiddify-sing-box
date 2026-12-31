@@ -66,7 +66,7 @@ func (c *TCPResetMask) build() (*tcpreset.Options, error) {
 		options.KeepAlive = time.Duration(*c.KeepAlive) * time.Second
 	}
 	if c.Strict && !tcpreset.Supported {
-		return nil, errors.New("strict works only on Linux and Android")
+		return nil, errors.New("strict works only on Linux, Android and Windows")
 	}
 	return options, nil
 }

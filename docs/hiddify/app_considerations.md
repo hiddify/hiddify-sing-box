@@ -50,12 +50,21 @@ do about it. Items marked **Required** break or misbehave until they are handled
   `fragment-max-delay` (ms, 0 is 150), and leaves the user's fragment out for a proxy whose link has the mask. The app can offer
   `sni` in its fragment packets setting; it does not yet. See [TLS fragment](features/tls-fragment.en.md).
 
+## UDP noise
+
+- **finalmask `noise` with `gen` and `count` (hiddify-core#317).** They make the start of a UDP flow look like a call or QUIC, as in GFW-knocker's
+  Xray-core. ray2sing writes the mask for `wnoise=rtp` and `wnoise=srtp` of a `wireguard://` link. The app needs no change.
+  See [finalmask](features/transports/finalmask.en.md).
+- **WireGuard `port_rotation` (hiddify-core#317).** Off unless a link has `wrotation=` or an imported Xray config sets it. The app needs no
+  change. See [WireGuard](features/protocols/wireguard-hiddify.en.md).
+
 ## SNI spoof
 
 - **finalmask `ghost` and `tcp-reset` (hiddify-core#316).** GFW-knocker's `tlsSettings.sniSpoof` and `sockopt.tcpReset` of an Xray config are
   these masks (hiddify-core writes them into the link's `fm=`). `ghost` needs the ClientHello in one piece, so hiddify-core leaves its TLS
   fragment out of such a proxy. With `tcp-reset` a connection takes one to four seconds to open, so a test that opens one is slow and may time out.
-  The app needs no change. See [finalmask](features/transports/finalmask.en.md).
+  On Windows `tcp-reset` needs the user to install
+  Npcap; the app can say so. See [finalmask](features/transports/finalmask.en.md).
 
 - **finalmask `decoy222`.** patterniha's `dialMode=Decoy222.<mode>` of a link is this mask (ray2sing writes it). It needs the
   ClientHello in one piece, so hiddify-core leaves the user's TLS fragment out for such a proxy. The app has nothing to do.
@@ -593,7 +602,7 @@ do about it. Items marked **Required** break or misbehave until they are handled
   API (often blocked). ray2sing writes `masque://` links to this option, and their `inner=` link as
   a second outbound whose detour is the first.
 - **Self-hosted MASQUE.** Use upstream's `masque-client` (and `masque-server`). The Hiddify
-  `masque` type is WARP only.
+  `masque` type is for WARP, and for a `masque-server` whose users have a `public_key`.
 - **Display types.** WARP shows `WARP · WG`, `WARP · AWG` or `WARP · MASQUE`; the `masque`
   outbound shows `WARP · MASQUE`. After them comes the endpoint the scanner chose
   (` · 🔍 <address:port>`, or ` · 🔍 Not found`). If the app maps display types to icons or

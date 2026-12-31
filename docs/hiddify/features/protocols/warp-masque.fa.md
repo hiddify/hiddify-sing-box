@@ -11,7 +11,7 @@ WARP روی MASQUE شما را با MASQUE، پروتکلی که اپ‌های �
 - **endpoint ‏`warp` با `masque` تنظیم‌شده** (پیشنهادی): یک endpoint که دستگاه را ثبت می‌کند، endpointها را پیدا می‌کند و WireGuard، AmneziaWG یا MASQUE را اجرا می‌کند. نوع نمایشی آن `WARP · MASQUE` است. [WARP](warp.fa.md) را ببینید.
 - **outbound ‏`masque`**، که اینجا توضیح داده شده و دستگاهی را که به آن داده شده (`device`) اجرا می‌کند و دستگاهی ثبت نمی‌کند.
 
-برای سرور MASQUE شخصی خودتان، از نوع‌های `masque-client` و `masque-server` در sing-box اصلی استفاده کنید (CONNECT-IP طبق RFC 9484، با path، نام کاربری و گذرواژه، و تنظیمات معمول TLS). این‌ها در مستندات آن توضیح داده شده‌اند.
+برای سرور MASQUE شخصی خودتان، از نوع‌های `masque-client` و `masque-server` در sing-box اصلی استفاده کنید (CONNECT-IP طبق RFC 9484، با path، نام کاربری و گذرواژه، و تنظیمات معمول TLS). این‌ها در مستندات آن توضیح داده شده‌اند. سرور می‌تواند کلاینت‌های ساخته‌شده برای WARP را هم بپذیرد: «سرور خودتان برای این کلاینت‌ها» را ببینید.
 
 ## چرا از آن استفاده کنیم
 
@@ -225,6 +225,10 @@ WARP روی MASQUE شما را با MASQUE، پروتکلی که اپ‌های �
 | `record_fragment` | bool | `false` | تکه کردن ClientHello در چند رکورد TLS ‏(HTTP/2). |
 | `kernel_tx`، `kernel_rx` | bool | `false` | استفاده از TLS کرنل. فقط لینوکس. |
 | `disable_sni` | bool | `false` | برای `server_name` هیچ نام سروری نفرست. پین کلید همچنان سرور را بررسی می‌کند. با `fragment` یا `record_fragment`، که ClientHello را در محل نام سرور تکه می‌کنند، ترکیب نمی‌شود: چنین کانفیگی بارگذاری نمی‌شود. |
+| `utls` | شیء | | `{"enabled": true, "fingerprint": "chrome"}`: ClientHello یک مرورگر را بفرست (HTTP/2؛ در HTTP/3 چنین انتخابی نیست). `fingerprint` به‌تنهایی، که نامش در Xray است، همین کار را می‌کند. |
+
+ماسک‌های tcp در [finalmask](../transports/finalmask.fa.md) روی HTTP/2 کار می‌کنند: `ghost` و `decoy222` نام سرور را پنهان می‌کنند، مثل `sniSpoof` در
+Xray-core نسخهٔ GFW-knocker. با `ghost`، اگر اثر انگشتی تعیین نشده باشد `chrome` به کار می‌رود.
 
 ### `data_check`
 
@@ -248,6 +252,36 @@ WARP روی MASQUE شما را با MASQUE، پروتکلی که اپ‌های �
 آنچه بلوک `masque` در endpoint ‏`warp` نگفته باشد برای خط فیلترشده تنظیم می‌شود، همان‌طور که لینک Aether وصل می‌شود: `opener` برابر `auto` است، اگر نام سروری داده نشده باشد `server_names` هشت نام رایج روی کلادفلر است، و `data_check` روشن است. `opener: "off"`، یک `server_name` یا `data_check: {"enabled": false}` هر کدام را خاموش می‌کند.
 
 `server_names`، `server_name_labels`، `refused_retries`، `opener`، `opener_wait`، `opener_refresh`، `data_check`، `stall_timeout`، `disable_connection_id`، `handshake_detour`، `handshake_detour_timeout`، `handoff_timeout`، `handoff_try`، `handoff_settle` و `tls.disable_sni` در بلوک `masque` در endpoint ‏warp هم قرار می‌گیرند، با همین معنا، و وقتی آن endpoint ‏MASQUE را اجرا می‌کند (`mode` برابر `masque`، یا `auto` وقتی MASQUE را برگزیند) اعمال می‌شوند. `handshake_detour` نمی‌تواند خود endpoint ‏warp باشد.
+
+### سرور خودتان برای این کلاینت‌ها
+
+endpoint ‏`masque-server` کلاینت‌های ساخته‌شده برای WARP را هم می‌پذیرد، یعنی همین outbound و outbound ‏MASQUE در Xray-core نسخهٔ GFW-knocker،
+وقتی کاربرانش `public_key` داشته باشند. آن وقت کلاینت با کلیدش شناخته می‌شود و گذرواژه لازم ندارد.
+
+```json
+{
+  "type": "masque-server",
+  "listen": "::",
+  "listen_port": 443,
+  "address": ["172.16.0.1/24"],
+  "private_key": "<base64 or PEM>",
+  "users": [{ "username": "phone", "public_key": "<base64 or PEM>", "address": ["172.16.0.2/32"] }]
+}
+```
+
+| فیلد | نام دیگر | معنا |
+|---|---|---|
+| `private_key` | `privateKey` | کلید P-256 که سرور با آن شناخته می‌شود. گواهی از روی آن ساخته می‌شود و کلاینت‌ها کلید عمومی‌اش را پین می‌کنند. اگر `tls` گواهی دارد، آن را ننویسید. |
+| `users` | `clients` | کاربران. هر کدام می‌تواند گذرواژه، کلید یا هر دو را داشته باشد. |
+| `users[].public_key` | `publicKey` | کلید عمومی P-256 دستگاه کلاینت. |
+| `users[].username` | `email` | نام کاربر. بدون آن، ابتدای هش کلید نام می‌شود. |
+| `version` | `transport` | `2`، `3` یا هر دو؛ با نام `transport`، یکی از `h2`، `h3` یا `both`. |
+
+- نام‌های دیگر از Xray-core نسخهٔ GFW-knocker هستند و همان معنا را دارند.
+- این outbound نشانی `device` خودش را به کار می‌برد، نه نشانی‌ای که سرور می‌دهد. پس همان را در `address` کاربر بنویسید، داخل شبکهٔ سرور.
+  کلاینت Xray نشانی‌ای را که می‌گیرد به کار می‌برد.
+- وقتی دستگاهی دوباره وصل شود و نشانی‌اش در حال استفاده باشد، تونل قبلی آن بسته می‌شود.
+- کلید ساخته‌شده با `openssl ecparam -name prime256v1 -genkey -noout` کار می‌کند، به شکل SEC 1 یا PKCS #8.
 
 نکته‌ها:
 

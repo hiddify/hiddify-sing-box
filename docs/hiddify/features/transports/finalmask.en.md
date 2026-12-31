@@ -111,7 +111,7 @@ Supported mask types:
 | `oob` | yes | — | Sends each of the first writes with one more byte as TCP urgent (out-of-band) data, which the server drops and a filter may misread. Xray's (patterniha's) `dialMode` `oob.<bytes>`. | see below |
 | `decoy222` | yes | — | Sends the first bytes of the TLS ClientHello as a decoy that names an allowed site and is dropped before the server; the real ones follow as a retransmission. No root. Xray's (patterniha's) `dialMode` `Decoy222.<mode>`. | see below |
 | `ghost` | yes | — | Shows a filter an allowed server name: five bytes of the TLS ClientHello go out as TCP urgent data, which the server drops, and a filter that counts them reads that name and takes the rest for padding. No root. GFW-knocker's `sniSpoof` method `ghost`. | see below |
-| `tcp-reset` | yes | — | Makes a filter forget the connection: a second socket with the same ports is closed with a reset that does not count for the server. No root, Linux and Android only, slow to open. GFW-knocker's `sockopt.tcpReset`. | see below |
+| `tcp-reset` | yes | — | Makes a filter forget the connection: a second socket with the same ports is closed with a reset that does not count for the server. No root on Linux and Android, slow to open; Windows needs Npcap. GFW-knocker's `sockopt.tcpReset`. | see below |
 | `mirage` | yes | — | Splits the TLS ClientHello into two TLS records, written on their own or in one write, so a filter cannot match the server name. PoriyaVali's Mirage library. | `offset`, `layout` |
 | `sni-fragment` | yes | — | Sends the TLS ClientHello in small pieces up to the end of the server name and the rest in one write, with a limit on all the pauses together. Hiddify's own. | see below |
 | `fake-ttl` | yes | — | Sends a fake (a ClientHello naming `sni`, or `packet`) before the first write with a TTL too small to reach the server; the kernel then retransmits the real bytes in its place. No root, Linux and Android only. See [SNI spoof without root](../sni-spoof-fake-ttl.en.md). | `sni`, `packet`, `ttl` |
@@ -119,7 +119,7 @@ Supported mask types:
 | `sudoku` | yes | yes | Sudoku obfuscation, keyed by a password. | `password`, `ascii`, `customTable`, `customTables`, `paddingMin`, `paddingMax` |
 | `xmc` | yes | — | Makes the stream look like a Minecraft connection. | see below |
 | `proxy-protocol` | yes | — | Sends a PROXY protocol header with the client's address first. Put it last in `tcp`. | `version` (`1` or `2`, default `2`) |
-| `noise` | — | yes | Sends random or fixed packets before the real ones; a `type` `exp` packet is built from an expression. | `noise` (list of `rand`, `randRange`, `type`, `packet`, `delay`), `reset`, `script` |
+| `noise` | — | yes | Sends random or fixed packets before the real ones; a `type` `exp` packet is built from an expression. | `noise` (list of `rand`, `randRange`, `type`, `packet`, `delay`, `gen`, `count`), `reset`, `script` |
 | `salamander` | — | yes | Hysteria2's Salamander obfuscation; with `packetSize`, the Gecko variant that also changes packet sizes. | `password`, `packetSize` (at most 2048) |
 | `mkcp-legacy` | — | yes | mKCP's old packet headers (`dns`, `dtls`, `srtp`, `utp`, `wechat`, `wireguard`) or its AES-GCM layer. | `header`, `value` |
 | `xdns` | — | yes | Carries UDP in DNS queries to the server's domain, through DNS resolvers over UDP, TCP or DoH. | see below |
@@ -148,6 +148,28 @@ A range is `"from-to"` or a number; a range list is an array of them, or a singl
 bytes in hex, `<r 10-20>` random bytes, `<rc 8>` random letters, `<rd 4>` random digits, `<t>` a
 timestamp, `<c>` a counter, `<n>` a nonce. `script` is the path of a local `.lua` file that makes
 the packets instead of `noise` (Xray has turned inline scripts off for now).
+
+An item of `noise` can have two more settings, from GFW-knocker's Xray-core:
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `count` | number or range | `1` | How many packets the item sends, 1 to 50, with `delay` after each. |
+| `gen` | string | — | The kind of packet, in place of `packet` and `type`. Each one is new. Only `quic` and `quicv1` can have `rand` with it. |
+
+| `gen` | Packet |
+|---|---|
+| `stun` | A STUN check, as a video call in a browser sends. |
+| `sip` | A SIP OPTIONS request, as an internet phone sends. |
+| `rtp`, `srtp` | The start of an audio stream: at least 3 packets that count up. `srtp` is like a browser's. |
+| `quicinit` | A packet of 1200 bytes shaped as a QUIC version 2 Initial. |
+| `quic`, `quicv1` | The header of a QUIC version 2 or 1 packet, with `rand` random bytes after it. |
+
+```json
+{ "type": "noise", "settings": { "noise": [{ "gen": "srtp", "count": "5-10", "delay": "5-10" }] } }
+```
+
+A `wireguard://` link with GFW-knocker's `wnoise=rtp` or `wnoise=srtp` gets this mask, unless it has an `fm=` of its own,
+and so do `quicinit`, `quicv1` and a start in hex. In a `masque://` link every `wnoise` is this mask.
 
 `xdns` settings, for the client:
 
@@ -295,10 +317,14 @@ needed on any system.
 `tcp-reset` changes how the socket is opened and not its bytes, so its place in `tcp` does not matter, and it can stand next to `ghost` or
 `decoy222`. A connection takes from one to four seconds to open, as it waits for an answer that the server repeats after a second. With
 some servers it does not work at all: then a usual connection follows after nine seconds. Use it where nothing else helps, best with a
-transport that keeps few connections open. It works only on Linux and Android, with kernel 5.7 or later, and for IPv4; elsewhere the
+transport that keeps few connections open. It works on Linux and Android with kernel 5.7 or later, on Windows, and only for IPv4; elsewhere the
 connection is a usual one, and `strict` fails to load. It cannot be used with `tcp_fast_open`, `tcp_multi_path` or `netns`, and does
 nothing through a `detour`. While a TUN takes the traffic of sockets that are not bound to an interface (a TUN without `auto_redirect` on
 Linux), the connection is a usual one too.
+
+On Windows the reset is a forged packet, sent with [Npcap](https://npcap.com), a driver that the user has to install; without it the
+connection is a usual one. There a connection does not wait for the repeated answer, but it works over Ethernet and Wi-Fi only. The
+adapter must be open to the user who runs the core, which Npcap can restrict to administrators when it is installed.
 
 An Xray config with GFW-knocker's `tlsSettings.sniSpoof` or `sockopt.tcpReset` is read by hiddify-core: the method `ghost` becomes the mask
 `ghost`, the method `decoy` the mask `decoy222` with the first of its names (its `margin`, `delay` and `fingerprint` are not used), and `tcpReset` the mask `tcp-reset`.
@@ -313,7 +339,7 @@ Parts of this feature come from these projects. Thanks to their authors.
 
 - [XTLS/Xray-core](https://github.com/XTLS/Xray-core): the finalmask masks come from it.
 - [patterniha/Xray-core](https://github.com/patterniha/Xray-core): the `merge`, `oob` and `decoy222` masks.
-- [GFW-knocker/Xray-core](https://github.com/GFW-knocker/Xray-core): the `ghost` and `tcp-reset` masks.
+- [GFW-knocker/Xray-core](https://github.com/GFW-knocker/Xray-core): the `ghost` and `tcp-reset` masks, and `gen` and `count` of `noise`.
 - [PoriyaVali/mirage](https://github.com/PoriyaVali/mirage): the `mirage` TCP mask.
 - [SNiBypass Android](https://github.com/mado3ein/SNiBypass-Android): the idea of `sni-fragment` (no code).
 

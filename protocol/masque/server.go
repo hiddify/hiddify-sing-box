@@ -2,6 +2,7 @@ package masque
 
 import (
 	"context"
+	stdTLS "crypto/tls" //H
 	"math"
 	"net"
 	"net/netip"
@@ -61,6 +62,10 @@ func NewServerEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 	if options.MTU == 0 {
 		options.MTU = masque.DefaultMTU
 	}
+	keys, err := prepareServerKeys(&options) //H
+	if err != nil {                          //H
+		return nil, err //H
+	} //H
 	versions := options.Versions()
 	if len(options.Version) == 0 && http.ConfigureHTTP3ListenerFunc == nil {
 		logger.Warn("QUIC is not included in this build, HTTP/3 is disabled")
@@ -114,15 +119,22 @@ func NewServerEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		return nil, err
 	}
 	serverEndpoint.server = server
+	tunnels := map[string]http.TunnelHandler{"connect-ip": server} //H
+	var tlsUser func(state *stdTLS.ConnectionState) (string, bool) //H
+	if len(keys) > 0 {                                             //H
+		tunnels[http.CloudflareProtocol] = server.Cloudflare() //H
+		tlsUser = keys.user                                    //H
+	} //H
 	serverEndpoint.httpServer = http.NewServer(http.ServerOptions{
-		Authenticator: auth.NewAuthenticator(common.Map(options.Users, func(user option.MASQUEServerUser) auth.User {
+		HTLSUser: tlsUser, //H
+		Authenticator: auth.NewAuthenticator(common.Map(passwordUsers(options.Users), func(user option.MASQUEServerUser) auth.User {
 			return auth.User{Username: user.Username, Password: user.Password}
 		})),
 		Logger:       logger,
 		HTTP1:        serveHTTP1,
 		HTTP2:        serveHTTP2,
 		HTTP2Options: options.HTTP2Options,
-		Tunnels:      map[string]http.TunnelHandler{"connect-ip": server},
+		Tunnels:      tunnels, //H
 	})
 	if options.TLS != nil {
 		tlsConfig, tlsErr := tls.NewServerWithOptions(tls.ServerOptions{

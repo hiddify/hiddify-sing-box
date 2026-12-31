@@ -102,6 +102,12 @@ func NewMASQUEClient(ctx context.Context, logger logger.ContextLogger, serverNam
 			}
 		}
 	}
+	if fingerprint := options.TLSFingerprint(); fingerprint != "" { //H
+		var err error                                                                                                                                //H
+		if config, err = newMASQUEUTLSClient(ctx, logger, config, clientHello, fingerprint, options.ECH != nil && options.ECH.Enabled); err != nil { //H
+			return nil, err //H
+		} //H
+	} //H
 	if options.KernelRx || options.KernelTx {
 		if !C.IsLinux {
 			return nil, E.New("kTLS is only supported on Linux")
