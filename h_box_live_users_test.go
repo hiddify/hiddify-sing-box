@@ -727,9 +727,11 @@ func hWithin(timeout time.Duration, conn io.Closer, do func() error) error {
 
 func hExchangeUDP(conn net.PacketConn, to M.Socksaddr) error {
 	return hWithin(3*time.Second, conn, func() error {
-		stop := make(chan struct{})
-		defer close(stop)
+		stop, stopped := make(chan struct{}), make(chan struct{})
+		// The next exchange writes too, and not every client allows two at once.
+		defer func() { close(stop); <-stopped }()
 		go func() {
+			defer close(stopped)
 			for {
 				conn.WriteTo([]byte("hello"), to.UDPAddr())
 				select {
