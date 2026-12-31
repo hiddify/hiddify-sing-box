@@ -184,7 +184,7 @@ func (h *Inbound) NewConnection(ctx context.Context, rawConn net.Conn, metadata 
 	go ssh.DiscardRequests(reqs)
 
 	for newChannel := range chans {
-		h.logger.Debug("channel connection", fmt.Sprintf("%+v", newChannel))
+		h.logger.Debug("channel connection ", newChannel.ChannelType())
 		if newChannel.ChannelType() != "direct-tcpip" {
 			h.logger.Debug("not direct-tcpip connection", fmt.Sprintf("%+v", newChannel.ChannelType()))
 			newChannel.Reject(ssh.UnknownChannelType, "unsupported")
