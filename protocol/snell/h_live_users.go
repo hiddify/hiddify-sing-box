@@ -1,6 +1,10 @@
 package snell
 
 import (
+	"context"
+	"io"
+	"net"
+
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/inbound"
 	"github.com/sagernet/sing-box/option"
@@ -8,6 +12,7 @@ import (
 	"github.com/sagernet/sing-snell/snellv5"
 	"github.com/sagernet/sing-snell/snellv6"
 	"github.com/sagernet/sing/common"
+	N "github.com/sagernet/sing/common/network"
 )
 
 var _ adapter.LiveUsersInbound = (*Inbound)(nil)
@@ -28,6 +33,22 @@ func (h *Inbound) hService() snellprotocol.Service {
 		return *service
 	}
 	return h.service
+}
+
+type hTransport struct{}
+
+// hWithTransport keeps the connection under those of the protocol for hEnter.
+func hWithTransport(ctx context.Context, conn net.Conn) context.Context {
+	return context.WithValue(ctx, hTransport{}, conn)
+}
+
+// hEnter is Users.Enter. A connection of the protocol ends in one direction only when it is closed, so
+// that its transport can be used again, and what the user sends would go on: the transport ends with it.
+func (h *Inbound) hEnter(ctx context.Context, number int, conn io.Closer, onClose N.CloseHandlerFunc) (string, N.CloseHandlerFunc, bool) {
+	if transport, isKept := ctx.Value(hTransport{}).(net.Conn); isKept {
+		conn = transport
+	}
+	return h.hUsers.Enter(number, conn, onClose)
 }
 
 // UpdateLiveUsers implements adapter.LiveUsersInbound.

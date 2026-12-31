@@ -134,7 +134,7 @@ func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 }
 
 func (h *Inbound) NewConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
-	err := h.hService().NewConnection(adapter.WithContext(ctx, &metadata), conn, metadata.Source, onClose) //H
+	err := h.hService().NewConnection(hWithTransport(adapter.WithContext(ctx, &metadata), conn), conn, metadata.Source, onClose) //H
 	if err != nil {
 		N.CloseOnHandshakeFailure(conn, onClose, err)
 		if E.IsClosedOrCanceled(err) {
@@ -176,8 +176,8 @@ func (h *Inbound) newConnection(ctx context.Context, conn net.Conn, metadata ada
 			N.CloseOnHandshakeFailure(conn, onClose, os.ErrInvalid)
 			return
 		}
-		user, onEnd, loaded := h.hUsers.Enter(userIndex, conn, onClose) //H
-		if !loaded {                                                    //H
+		user, onEnd, loaded := h.hEnter(ctx, userIndex, conn, onClose) //H
+		if !loaded {                                                   //H
 			N.CloseOnHandshakeFailure(conn, onClose, inbound.ErrUserRemoved) //H
 			return                                                           //H
 		} //H
@@ -205,8 +205,8 @@ func (h *Inbound) newPacketConnection(ctx context.Context, conn N.PacketConn, me
 			N.CloseOnHandshakeFailure(conn, onClose, os.ErrInvalid)
 			return
 		}
-		user, onEnd, loaded := h.hUsers.Enter(userIndex, conn, onClose) //H
-		if !loaded {                                                    //H
+		user, onEnd, loaded := h.hEnter(ctx, userIndex, conn, onClose) //H
+		if !loaded {                                                   //H
 			N.CloseOnHandshakeFailure(conn, onClose, inbound.ErrUserRemoved) //H
 			return                                                           //H
 		} //H
