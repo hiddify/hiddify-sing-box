@@ -24,7 +24,9 @@ type Users struct {
 	next    int
 }
 
-// userKey is what makes a user: with another secret it is another user, and the old secret ends.
+// userKey is what makes a user: with another secret it is another user, and the old secret ends. With only another name it is the same
+// user: a session (QUIC, multiplex) goes on, because the client knows nothing of the name and would wait on a refused session until it
+// times out. The connections inside it end, so the rules for the new name count at once.
 type userKey struct {
 	name   string
 	secret string
@@ -55,11 +57,25 @@ func (u *Users) Update(names []string, secrets []string) (numbers []int, apply f
 	defer u.access.Unlock()
 	list := make(map[userKey]int, len(names))
 	numbers = make([]int, len(names))
+	wanted := make(map[userKey]bool, len(names))
+	for i, name := range names {
+		wanted[userKey{name, secrets[i]}] = true
+	}
+	renamed := make(map[string]int) // by secret, users whose name is gone
+	for key, number := range u.numbers {
+		if !wanted[key] && key.secret != "" {
+			renamed[key.secret] = number
+		}
+	}
 	for i, name := range names {
 		key := userKey{name, secrets[i]}
 		number, loaded := list[key]
 		if !loaded {
 			number, loaded = u.numbers[key]
+		}
+		if !loaded {
+			number, loaded = renamed[key.secret]
+			delete(renamed, key.secret) // for one of them, if several have this secret now
 		}
 		if !loaded {
 			number = u.next
@@ -81,6 +97,12 @@ func (u *Users) apply(list map[userKey]int) {
 	for key, number := range list {
 		u.names[key.name] = number
 		stay[number] = true
+		if user := u.users[number]; user.name != key.name {
+			user.name = key.name
+			for connection := range user.connections {
+				go connection.closer.Close()
+			}
+		}
 	}
 	for number, user := range u.users {
 		if stay[number] {

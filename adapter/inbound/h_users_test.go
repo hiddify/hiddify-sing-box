@@ -77,3 +77,30 @@ func TestH_UsersWithoutNames(t *testing.T) {
 	require.True(t, hIsClosed(first))
 	require.False(t, hIsClosed(second))
 }
+
+// With another name and the same secret it is the same user: the session goes on, and what is open in it ends.
+func TestH_UsersWithAnotherName(t *testing.T) {
+	users, numbers := NewUsers([]string{"anna", "ben"}, []string{"1", "2"})
+	anna, ben := make(hTestConn), make(hTestConn)
+	users.Enter(numbers[0], anna, nil)
+	users.Enter(numbers[1], ben, nil)
+	again, apply := users.Update([]string{"ben", "anna.vip", "anna.too"}, []string{"2", "1", "1"})
+	require.Equal(t, numbers[1], again[0])
+	require.Equal(t, numbers[0], again[1])
+	require.NotContains(t, numbers, again[2])
+	name, _, _ := users.Enter(numbers[0], make(hTestConn), nil)
+	require.Equal(t, "anna", name, "until the list is applied")
+	apply()
+	require.True(t, hIsClosed(anna))
+	require.False(t, hIsClosed(ben))
+	name, _, loaded := users.Enter(numbers[0], make(hTestConn), nil)
+	require.True(t, loaded, "the session goes on")
+	require.Equal(t, "anna.vip", name)
+	_, loaded = users.Find("anna", "1")
+	require.False(t, loaded)
+
+	// without a secret nobody can say that it is the same one
+	users, numbers = NewUsers([]string{"anna"}, []string{""})
+	again, _ = users.Update([]string{"ben"}, []string{""})
+	require.NotEqual(t, numbers, again)
+}

@@ -25,7 +25,9 @@ differs only in `users`, it keeps running, with its port and its connections, an
   carries many connections (QUIC, multiplex, AnyTLS) may stay open until it is idle, but every new
   connection through it is refused.
 - **A changed password, UUID, key or flow** makes another user: connections with the old one are closed.
-  A changed name does the same.
+- **A changed name** with the same secret is the same user. The open connections are closed, so the rules
+  for the new name count at once, and the client goes on with the session it has. With `mieru`, `naive` and
+  `ssh` the client signs in with the name, so there it is another user.
 - **The others** notice nothing. The order of the list does not matter, and traffic is still counted for
   the right user.
 

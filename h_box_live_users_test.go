@@ -583,6 +583,41 @@ func TestH_LiveUsers(t *testing.T) {
 	}
 }
 
+// A user with another name and the same secret goes on with the session it has: the client knows nothing of the change.
+func TestH_LiveUsersWithAnotherName(t *testing.T) {
+	for _, protocol := range hLiveProtocols(t) {
+		if strings.HasPrefix(protocol.name, "mieru") || protocol.name == "ssh" { // the client signs in with the name
+			continue
+		}
+		t.Run(protocol.name, func(t *testing.T) {
+			t.Parallel()
+			server := hStartLiveServer(t, protocol, hAnna, hBen)
+			echo := hEchoTCP(t)
+			anna, ben := server.client(hAnna), server.client(hBen)
+			annaConn, err := hDialTCP(anna, echo)
+			require.NoError(t, err)
+			benConn, err := hDialTCP(ben, echo)
+			require.NoError(t, err)
+
+			result := server.update(hBen, hLiveUser{"anna.vip", hAnna.uuid})
+			require.Equal(t, []string{"in"}, result.Users)
+			require.NoError(t, hExchange(benConn, 1000), "ben was disconnected")
+			err = hWithin(5*time.Second, annaConn, func() error {
+				_, err := annaConn.Read(make([]byte, 1))
+				return err
+			})
+			require.Error(t, err)
+			require.NotErrorIs(t, err, errHTooLate, "what was open under the old name has the old rules")
+			another, err := hDialTCP(anna, echo)
+			require.NoError(t, err, "anna's client has to wait")
+			require.NoError(t, hExchange(another, 10_000))
+			if protocol.name != "shadowtls" { // there the inner inbound has the last word about the user
+				require.InDelta(t, 20_000, server.traffic()["anna.vip"], 300)
+			}
+		})
+	}
+}
+
 // Naive's client is Chromium, so this speaks its handshake itself: CONNECT over HTTP/2 with a login.
 func TestH_LiveUsersNaive(t *testing.T) {
 	certificate, key := hSelfSignedPEM(t)
