@@ -2,6 +2,7 @@ package shadowsocks
 
 import (
 	"io"
+	"net"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/inbound"
@@ -28,10 +29,19 @@ func (h *MultiInbound) hNumberUsers(users []option.ShadowsocksUser) []multiUser 
 	return numbered(numbers, users)
 }
 
-// hEnter is Users.Enter; the users of the ssm-api service, which has its own list, are not counted.
+// hEnter is Users.Enter; the users of the ssm-api service, which has its own list, are not counted. What
+// ends is the transport: the connection of the library must not be closed while something is written to it,
+// and is closed by who uses it.
 func (h *MultiInbound) hEnter(user multiUser, conn io.Closer) (leave func(), loaded bool) {
 	if h.hUsers == nil {
 		return func() {}, true
+	}
+	if _, isStream := conn.(net.Conn); isStream {
+		if wrapper, isWrapper := conn.(common.WithUpstream); isWrapper {
+			if transport, isConn := wrapper.Upstream().(net.Conn); isConn {
+				conn = transport
+			}
+		}
 	}
 	_, onClose, loaded := h.hUsers.Enter(user.index, conn, nil)
 	return func() { onClose(nil) }, loaded
