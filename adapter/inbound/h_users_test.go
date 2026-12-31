@@ -1,0 +1,79 @@
+package inbound
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+type hTestConn chan struct{}
+
+func (c hTestConn) Close() error {
+	close(c)
+	return nil
+}
+
+func hIsClosed(c hTestConn) bool {
+	select {
+	case <-c:
+		return true
+	case <-time.After(50 * time.Millisecond):
+		return false
+	}
+}
+
+func TestH_Users(t *testing.T) {
+	users, numbers := NewUsers([]string{"anna", "ben"}, []string{"1", "2"})
+	require.Equal(t, []int{0, 1}, numbers)
+	anna, ben := make(hTestConn), make(hTestConn)
+	name, _, loaded := users.Enter(0, anna, nil)
+	require.True(t, loaded)
+	require.Equal(t, "anna", name)
+	var ended bool
+	_, leave, loaded := users.Enter(1, ben, func(error) { ended = true })
+	require.True(t, loaded)
+
+	// a list that is not applied changes nothing for those who are there
+	_, _ = users.Update([]string{"cleo"}, []string{"3"})
+	_, loaded = users.Find("ben", "2")
+	require.True(t, loaded)
+	require.False(t, hIsClosed(ben))
+
+	numbers, apply := users.Update([]string{"cleo", "ben"}, []string{"3", "2"})
+	require.Equal(t, 1, numbers[1], "ben keeps his number")
+	require.NotContains(t, []int{0, 1}, numbers[0], "nobody gets the number of another")
+	_, _, loaded = users.Enter(0, make(hTestConn), nil)
+	require.True(t, loaded, "anna is there until the list is applied")
+	apply()
+	require.True(t, hIsClosed(anna))
+	require.False(t, hIsClosed(ben))
+	_, _, loaded = users.Enter(0, make(hTestConn), nil)
+	require.False(t, loaded, "anna's old session")
+	require.Len(t, users.users, 2)
+
+	require.Equal(t, 1, users.Count())
+	leave(nil)
+	require.True(t, ended)
+	require.Zero(t, users.Count())
+
+	// another secret is another user, and who comes back is a new one
+	again, apply := users.Update([]string{"ben", "anna"}, []string{"4", "1"})
+	apply()
+	require.NotContains(t, []int{0, 1, numbers[0]}, again[0])
+	require.NotContains(t, []int{0, 1, numbers[0]}, again[1])
+	_, loaded = users.Find("ben", "2")
+	require.False(t, loaded)
+}
+
+// Users without a name, or with the same one, are still different users.
+func TestH_UsersWithoutNames(t *testing.T) {
+	users, numbers := NewUsers([]string{"", ""}, []string{"1", "2"})
+	first, second := make(hTestConn), make(hTestConn)
+	users.Enter(numbers[0], first, nil)
+	users.Enter(numbers[1], second, nil)
+	_, apply := users.Update([]string{""}, []string{"2"})
+	apply()
+	require.True(t, hIsClosed(first))
+	require.False(t, hIsClosed(second))
+}

@@ -1,0 +1,85 @@
+# Live users
+
+[فارسی](live-users.fa.md) · [All Hiddify features](../index.md)
+
+Users of a running server are added and removed by a hot reload, and nobody else is disconnected. A
+removed user is disconnected at once, on the connections that are open too.
+
+## Why use it
+
+A panel changes the users of its server all day: one pays, one runs out of traffic, one is new. The
+core used to replace the whole inbound for that, which cut the connections of every user on it, each
+time. Now a change of one user is felt by that user only.
+
+## How it gets past filtering
+
+It does not. It keeps a server usable while its users change.
+
+## How it works
+
+A hot reload (`HotReload` of the box) compares the new config with the running one. When an inbound
+differs only in `users`, it keeps running, with its port and its connections, and takes the new list:
+
+- **A new user** can connect at once.
+- **A removed user** cannot connect any more, and the open connections are closed. A session that
+  carries many connections (QUIC, multiplex, AnyTLS) may stay open until it is idle, but every new
+  connection through it is refused.
+- **A changed password, UUID, key or flow** makes another user: connections with the old one are closed.
+  A changed name does the same.
+- **The others** notice nothing. The order of the list does not matter, and traffic is still counted for
+  the right user.
+
+When more than `users` changes, the inbound is replaced and its connections end, as before.
+`HotReloadResult.Users` names the inbounds that took a new list; the replaced ones are in
+`HotReloadResult.Inbounds.Replaced`.
+
+| Inbound | A change of `users` |
+|---|---|
+| `vless` | live, with every transport and multiplex. Replaced when a user gets a `flow` and the server had started with kernel TLS (`kernel_tx`, `kernel_rx`) for users without one |
+| `vmess` | live. Replaced when a user, old or new, has an `alterId` above 0 |
+| `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `naive`, `ssh` | live |
+| `shadowtls` | live with version 3; versions 1 and 2 have no users |
+| `shadowsocks` | live. Replaced between no users and some users, and with `destinations` |
+| `snell` | live. Replaced between no users and some users |
+| `mieru` | live. Replaced when a name comes with another password than it had before |
+| every other inbound with users (`http`, `mixed`, `socks`, `juicity`, `shadowquic`, `trusttunnel`) | replaced |
+
+## Configuration
+
+The users need nothing: change `users` of the inbound and reload.
+
+The traffic counters of the V2Ray API name their users in the config, and a change of that list needs a
+restart. With `all_users` they count everyone, also a user who comes later:
+
+```json
+{
+  "experimental": {
+    "v2ray_api": {
+      "listen": "127.0.0.1:8080",
+      "stats": {
+        "enabled": true,
+        "all_users": true
+      }
+    }
+  }
+}
+```
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `experimental.v2ray_api.stats.all_users` | boolean | `false` | Count the traffic of every user with a name; `users` is not needed then. Needs the build tag `with_v2ray_api`. |
+
+## Notes
+
+- Give every user a name. The counters and the rules with `auth_user` know a user by the name, and two
+  users with one name are counted together.
+- The counters of a removed user stay until the core stops, so the last traffic can still be read.
+- A list the inbound cannot take (a wrong UUID, a missing key) is an error of the hot reload, and the
+  inbound keeps the users it had.
+- A mieru server holds a refused connection open for up to a minute on purpose, and a client goes on using
+  it. Who tried before the user was added gets in after that, or at once with a restarted client.
+- hiddify-core's `srun` does a hot reload on `SIGHUP`, and restarts only when that is not possible.
+
+## See also
+
+- [App considerations](../app_considerations.md)

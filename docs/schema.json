@@ -26998,6 +26998,9 @@
           "items": {
             "type": "string"
           }
+        },
+        "all_users": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false

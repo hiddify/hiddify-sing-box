@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"os"
+	"sync/atomic" //H
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/inbound"
@@ -40,8 +41,9 @@ type Inbound struct {
 	router    adapter.ConnectionRouterEx
 	logger    logger.ContextLogger
 	listener  *listener.Listener
-	service   *vmess.Service[int]
-	users     []option.VMessUser
+	service   atomic.Pointer[vmess.Service[int]] //H: another one for another list of users
+	hUsers    *inbound.Users                     //H: in place of users, for a list that changes
+	hLegacy   bool                               //H: a user has an alterId
 	tlsConfig tls.ServerConfig
 	transport adapter.V2RayServerTransport
 }
@@ -52,7 +54,6 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		ctx:     ctx,
 		router:  uot.NewRouter(router, logger),
 		logger:  logger,
-		users:   options.Users,
 	}
 	var err error
 	inbound.router, err = mux.NewRouterWithOptions(inbound.router, logger, common.PtrValueOrDefault(options.Multiplex))
@@ -67,10 +68,9 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		serviceOptions = append(serviceOptions, vmess.ServiceWithDisableHeaderProtection())
 	}
 	service := vmess.NewService[int](adapter.NewUpstreamContextHandler(inbound.newConnectionEx, inbound.newPacketConnectionEx), serviceOptions...)
-	inbound.service = service
-	err = service.UpdateUsers(common.MapIndexed(options.Users, func(index int, it option.VMessUser) int {
-		return index
-	}), common.Map(options.Users, func(it option.VMessUser) string {
+	inbound.service.Store(service)                 //H
+	numbers := inbound.hNumberUsers(options.Users) //H
+	err = service.UpdateUsers(numbers, common.Map(options.Users, func(it option.VMessUser) string {
 		return it.UUID
 	}), common.Map(options.Users, func(it option.VMessUser) int {
 		return it.AlterId
@@ -104,11 +104,11 @@ func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	if stage != adapter.StartStateStart {
 		return nil
 	}
-	err := h.service.Start()
+	err := h.service.Load().Start() //H
 	if err != nil {
 		return err
 	}
-	scope.Add(h.service.Close)
+	scope.Add(h.service.Load().Close) //H
 	if h.tlsConfig != nil {
 		err = h.tlsConfig.Start()
 		if err != nil {
@@ -163,7 +163,7 @@ func (h *Inbound) NewConnection(ctx context.Context, conn net.Conn, metadata ada
 		}
 		conn = tlsConn
 	}
-	err := h.service.NewConnection(adapter.WithContext(ctx, &metadata), conn, metadata.Source, onClose)
+	err := h.service.Load().NewConnection(adapter.WithContext(ctx, &metadata), conn, metadata.Source, onClose) //H
 	if err != nil {
 		N.CloseOnHandshakeFailure(conn, onClose, err)
 		h.logger.ErrorContext(ctx, E.Cause(err, "process connection from ", metadata.Source))
@@ -178,7 +178,11 @@ func (h *Inbound) newConnectionEx(ctx context.Context, conn net.Conn, metadata a
 		N.CloseOnHandshakeFailure(conn, onClose, os.ErrInvalid)
 		return
 	}
-	user := h.users[userIndex].Name
+	user, onClose, loaded := h.hUsers.Enter(userIndex, conn, onClose) //H
+	if !loaded {                                                      //H
+		N.CloseOnHandshakeFailure(conn, onClose, inbound.ErrUserRemoved) //H
+		return                                                           //H
+	} //H
 	if user == "" {
 		user = F.ToString(userIndex)
 	} else {
@@ -196,7 +200,11 @@ func (h *Inbound) newPacketConnectionEx(ctx context.Context, conn N.PacketConn, 
 		N.CloseOnHandshakeFailure(conn, onClose, os.ErrInvalid)
 		return
 	}
-	user := h.users[userIndex].Name
+	user, onClose, loaded := h.hUsers.Enter(userIndex, conn, onClose) //H
+	if !loaded {                                                      //H
+		N.CloseOnHandshakeFailure(conn, onClose, inbound.ErrUserRemoved) //H
+		return                                                           //H
+	} //H
 	if user == "" {
 		user = F.ToString(userIndex)
 	} else {

@@ -23,7 +23,8 @@ import (
 
 // H: hot reload: apply new options to a running box without restarting it.
 //
-// Reloadable: outbounds, endpoints, inbounds (TUN too: closed, then opened again), DNS
+// Reloadable: outbounds, endpoints, inbounds (TUN too: closed, then opened again; one with only other
+// "users" keeps running and its other users stay connected, see adapter.LiveUsersInbound), DNS
 // servers/rules/final, route rules/rule_set/final, the log level, and the monitoring's keep top,
 // interval, idle timeout, jitter measuring and test URLs. Anything else must stay the same (see
 // CheckHotReload).
@@ -43,7 +44,8 @@ type HotReloadResult struct {
 	Outbounds  HotReloadChanges // outbounds and endpoints
 	DNSServers HotReloadChanges
 	Inbounds   HotReloadChanges
-	RouteRules bool // route rules or rule-sets were reloaded
+	Users      []string // inbounds that took a new list of users and kept running
+	RouteRules bool     // route rules or rule-sets were reloaded
 	DNSRules   bool
 	RouteFinal bool
 	DNSFinal   bool
@@ -59,7 +61,7 @@ type HotReloadResult struct {
 
 // IsEmpty says that nothing has to be rebuilt; a new log level is set either way.
 func (r HotReloadResult) IsEmpty() bool {
-	return r.Outbounds.IsEmpty() && r.DNSServers.IsEmpty() && r.Inbounds.IsEmpty() &&
+	return r.Outbounds.IsEmpty() && r.DNSServers.IsEmpty() && r.Inbounds.IsEmpty() && len(r.Users) == 0 &&
 		!r.RouteRules && !r.DNSRules && !r.RouteFinal && !r.DNSFinal && !r.KeepTop && !r.MonitoringSchedule && !r.MonitoringURLs
 }
 
@@ -96,7 +98,7 @@ func (s *Box) HotReloadWithResult(ctx context.Context, options *option.Options) 
 		}
 		s.logger.Info("hot reloaded: outbounds ", changesSummary(plan.result.Outbounds),
 			", dns servers ", changesSummary(plan.result.DNSServers),
-			", inbounds ", changesSummary(plan.result.Inbounds),
+			", inbounds ", changesSummary(plan.result.Inbounds), ", new users for ", len(plan.result.Users),
 			", route rules ", plan.result.RouteRules, ", dns rules ", plan.result.DNSRules)
 	}
 	s.runningOptions = *options
@@ -765,12 +767,19 @@ func (s *Box) applyHotReload(ctx context.Context, plan *hotReloadPlan) error {
 		// chose a filtering server
 		s.dnsRouter.ClearCache()
 	}
-	// inbounds: the old one goes first, so a changed inbound can listen on the same port
+	// inbounds: one with nothing new but its users keeps running. Of the others the old one goes
+	// first, so a changed inbound can listen on the same port
 	inbounds := plan.inbounds
+	if err := s.updateLiveUsers(plan); err != nil {
+		return err
+	}
 	for _, tag := range append(append([]string(nil), plan.result.Inbounds.Removed...), plan.result.Inbounds.Replaced...) {
 		s.hotReloadRemove(inbounds.oldItems[tag])
 	}
 	for _, tag := range inbounds.order {
+		if slices.Contains(plan.result.Users, tag) {
+			continue
+		}
 		if err := s.hotReloadCreate(inbounds.newItems[tag]); err != nil {
 			return err
 		}

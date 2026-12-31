@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"strings"
+	"sync/atomic" //H
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -38,7 +39,8 @@ type Inbound struct {
 	router   adapter.ConnectionRouterEx
 	logger   logger.ContextLogger
 	listener *listener.Listener
-	users    map[string]option.SSHUser
+	users    *atomic.Pointer[map[string]hUser] //H: the list can change
+	hUsers   *inbound.Users                    //H
 	config   *ssh.ServerConfig
 }
 
@@ -51,10 +53,9 @@ func NewInbound(
 	options option.SSHInboundOptions,
 ) (adapter.Inbound, error) {
 
-	users := map[string]option.SSHUser{}
-	for _, u := range options.Users {
-		users[u.User] = u
-	}
+	users := new(atomic.Pointer[map[string]hUser])                //H
+	hUsers, numbers := inbound.NewUsers(liveUsers(options.Users)) //H
+	users.Store(hUserMap(numbers, options.Users))                 //H
 
 	serverConfig := &ssh.ServerConfig{}
 	if options.ServerVersion != "" {
@@ -67,7 +68,7 @@ func NewInbound(
 
 	// Password auth
 	serverConfig.PasswordCallback = func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
-		u, ok := users[c.User()]
+		u, ok := (*users.Load())[c.User()] //H
 		logger.Debug("checking user pass ", c.User())
 		if !ok || u.Password == "" {
 			return nil, fmt.Errorf("invalid user")
@@ -75,12 +76,12 @@ func NewInbound(
 		if u.Password != string(pass) {
 			return nil, fmt.Errorf("invalid password")
 		}
-		return &ssh.Permissions{}, nil
+		return u.permissions(), nil //H
 	}
 
 	// PublicKey auth
 	serverConfig.PublicKeyCallback = func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
-		u, ok := users[c.User()]
+		u, ok := (*users.Load())[c.User()] //H
 		logger.Debug("checking user pub ", c.User())
 		if !ok || u.PublicKey == "" {
 			return nil, fmt.Errorf("invalid user")
@@ -93,7 +94,7 @@ func NewInbound(
 
 		// Compare by Marshal (KeysEqual may not exist)
 		if string(parsedKey.Marshal()) == string(key.Marshal()) {
-			return &ssh.Permissions{}, nil
+			return u.permissions(), nil //H
 		}
 		return nil, fmt.Errorf("invalid key")
 	}
@@ -131,6 +132,7 @@ func NewInbound(
 		logger:  logger,
 
 		users:  users,
+		hUsers: hUsers, //H
 		config: serverConfig,
 	}
 	in.listener = listener.New(listener.Options{
@@ -172,6 +174,11 @@ func (h *Inbound) NewConnection(ctx context.Context, rawConn net.Conn, metadata 
 		return
 	}
 	defer sshConn.Close()
+	_, leave, loaded := h.hUsers.Enter(hNumberOf(sshConn), sshConn, nil) //H
+	if !loaded {                                                         //H
+		return //H
+	} //H
+	defer leave(nil) //H
 	h.logger.Debug("user:", sshConn.User())
 
 	go ssh.DiscardRequests(reqs)
