@@ -54,7 +54,7 @@ func (w *Endpoint) moveTo(endpoint wireguard.Endpoint, address M.Socksaddr) bool
 		w.detour.abort() // the move waits for a dial on its way
 		reconnects = w.detour.reconnects(address)
 	}
-	(*w.hPeers.Load())[0].Move(func() { w.link.Move(endpoint, address) })
+	w.hPeers.Load().peers[0].Move(func() { w.link.Move(endpoint, address) })
 	return reconnects
 }
 
@@ -64,7 +64,7 @@ func (w *Endpoint) peerStatus() (handshake time.Time, sent uint64) {
 	if peers == nil {
 		return
 	}
-	for _, peer := range *peers {
+	for _, peer := range peers.peers {
 		status := peer.Status()
 		sent += status.Sent
 		if status.Handshake.After(handshake) {
@@ -82,7 +82,7 @@ func (w *Endpoint) IpcGet() (string, error) {
 		return "", E.New("WireGuard is not ready yet")
 	}
 	var state strings.Builder
-	for i, peer := range *peers {
+	for i, peer := range peers.peers {
 		status := peer.Status()
 		publicKey := peer.PublicKey()
 		const digits = "0123456789abcdef"
@@ -91,7 +91,7 @@ func (w *Endpoint) IpcGet() (string, error) {
 			state.WriteByte(digits[b>>4])
 			state.WriteByte(digits[b&15])
 		}
-		if address := w.link.Address(w.hEndpoints[i]); address.IsIP() {
+		if address := w.link.Address(peers.endpoints[i]); address.IsIP() {
 			state.WriteString("\nendpoint=" + address.String())
 		}
 		var seconds, nanoseconds int64

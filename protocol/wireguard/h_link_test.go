@@ -180,9 +180,9 @@ func TestH_SilentDialDoesNotHoldTheEndpoint(t *testing.T) {
 	<-dials
 	hWithin(t, "resting", func() { ep.setIdle(true) })
 	ep.setIdle(false)
-	(*ep.hPeers.Load())[0].Restart()
+	ep.hPeers.Load().peers[0].Restart()
 	<-dials
-	hWithin(t, "a move", func() { ep.moveTo(ep.hEndpoints[0], M.ParseSocksaddr("127.0.0.2:9")) })
+	hWithin(t, "a move", func() { ep.moveTo(ep.hPeers.Load().endpoints[0], M.ParseSocksaddr("127.0.0.2:9")) })
 	<-dials
 	hWithin(t, "the close", func() { ep.close() })
 }
@@ -243,7 +243,7 @@ func TestH_MoveMakesOneHandshake(t *testing.T) {
 		hStart(t, ep)
 		require.Eventually(t, func() bool { return ep.detour.reconnects(M.ParseSocksaddr("127.0.0.1:9")) }, 3*time.Second, time.Millisecond)
 
-		require.True(t, ep.moveTo(ep.hEndpoints[0], M.SocksaddrFromNet(peer.LocalAddr())))
+		require.True(t, ep.moveTo(ep.hPeers.Load().endpoints[0], M.SocksaddrFromNet(peer.LocalAddr())))
 		require.NoError(t, peer.SetReadDeadline(time.Now().Add(300*time.Millisecond)))
 		buffer, count := make([]byte, 2048), 0
 		for {

@@ -32,7 +32,8 @@ type Inbound struct {
 	router    adapter.ConnectionRouterEx
 	logger    logger.ContextLogger
 	listener  *listener.Listener
-	service   *anytls.MultiService[string]
+	service   *anytls.MultiService[int]
+	hUsers    *inbound.Users //H
 }
 
 func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.AnyTLSInboundOptions) (adapter.Inbound, error) {
@@ -55,7 +56,7 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		paddingScheme = []byte(strings.Join(options.PaddingScheme, "\n"))
 	}
 
-	service, err := anytls.NewMultiService[string](anytls.ServiceOptions{
+	service, err := anytls.NewMultiService[int](anytls.ServiceOptions{
 		PaddingScheme: paddingScheme,
 		Handler:       (*inboundHandler)(inbound),
 		Logger:        logger,
@@ -64,7 +65,7 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		return nil, err
 	}
 	err = service.UpdateUsers(
-		common.Map(options.Users, func(it option.AnyTLSUser) string { return it.Name }),
+		inbound.hNumberUsers(options.Users), //H
 		common.Map(options.Users, func(it option.AnyTLSUser) string { return it.Password }),
 	)
 	if err != nil {
@@ -128,7 +129,13 @@ func (h *inboundHandler) NewConnectionEx(ctx context.Context, conn net.Conn, sou
 	//nolint:staticcheck
 	metadata.Source = source
 	metadata.Destination = destination.Unwrap()
-	if userName, _ := auth.UserFromContext[string](ctx); userName != "" {
+	userNumber, _ := auth.UserFromContext[int](ctx)                        //H
+	userName, onClose, loaded := h.hUsers.Enter(userNumber, conn, onClose) //H
+	if !loaded {                                                           //H
+		N.CloseOnHandshakeFailure(conn, onClose, inbound.ErrUserRemoved) //H
+		return                                                           //H
+	} //H
+	if userName != "" { //H
 		metadata.User = userName
 		h.logger.InfoContext(ctx, "[", userName, "] inbound connection to ", metadata.Destination)
 	} else {

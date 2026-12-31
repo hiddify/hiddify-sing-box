@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"os"
+	"sync/atomic" //H
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/inbound"
@@ -36,6 +37,8 @@ type Inbound struct {
 	listener *listener.Listener
 	service  snellprotocol.Service
 	users    []option.SnellUser
+	hUsers   *inbound.Users                        //H: names and connections, for a list that changes
+	hNext    atomic.Pointer[snellprotocol.Service] //H: in place of service, for another list of users
 }
 
 func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.SnellInboundOptions) (adapter.Inbound, error) {
@@ -48,10 +51,9 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 	var userList []int
 	var keyList [][]byte
 	if len(options.Users) > 0 {
-		userList = make([]int, len(options.Users))
+		userList = inbound.hNumberUsers(options.Users) //H
 		keyList = make([][]byte, len(options.Users))
 		for index, user := range options.Users {
-			userList[index] = index
 			keyList[index] = []byte(user.UserKey)
 		}
 	}
@@ -132,7 +134,7 @@ func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 }
 
 func (h *Inbound) NewConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
-	err := h.service.NewConnection(adapter.WithContext(ctx, &metadata), conn, metadata.Source, onClose)
+	err := h.hService().NewConnection(hWithTransport(adapter.WithContext(ctx, &metadata), conn), conn, metadata.Source, onClose) //H
 	if err != nil {
 		N.CloseOnHandshakeFailure(conn, onClose, err)
 		if E.IsClosedOrCanceled(err) {
@@ -174,7 +176,12 @@ func (h *Inbound) newConnection(ctx context.Context, conn net.Conn, metadata ada
 			N.CloseOnHandshakeFailure(conn, onClose, os.ErrInvalid)
 			return
 		}
-		user := h.users[userIndex].Name
+		user, onEnd, loaded := h.hEnter(ctx, userIndex, conn, onClose) //H
+		if !loaded {                                                   //H
+			N.CloseOnHandshakeFailure(conn, onClose, inbound.ErrUserRemoved) //H
+			return                                                           //H
+		} //H
+		onClose = onEnd //H
 		if user == "" {
 			user = F.ToString(userIndex)
 		} else {
@@ -198,7 +205,12 @@ func (h *Inbound) newPacketConnection(ctx context.Context, conn N.PacketConn, me
 			N.CloseOnHandshakeFailure(conn, onClose, os.ErrInvalid)
 			return
 		}
-		user := h.users[userIndex].Name
+		user, onEnd, loaded := h.hEnter(ctx, userIndex, conn, onClose) //H
+		if !loaded {                                                   //H
+			N.CloseOnHandshakeFailure(conn, onClose, inbound.ErrUserRemoved) //H
+			return                                                           //H
+		} //H
+		onClose = onEnd //H
 		if user == "" {
 			user = F.ToString(userIndex)
 		} else {

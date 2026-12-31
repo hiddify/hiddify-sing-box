@@ -26,6 +26,7 @@ an English and a Persian version.
 - [Log rotation](features/log-rotation.en.md): each run writes its own log file, the last ones are kept zipped, and all of them together stay under `output_max_size`.
 - [Half-closed connections](features/half-closed-connections.en.md): a connection with one side finished and no data for 2 minutes is closed.
 - [Refused QUIC](features/refused-quic.en.md): a QUIC site refused by a rule stays refused when the browser repeats the connection.
+- [Live users](features/live-users.en.md): a hot reload that changes only the users of a server, or the peers of a WireGuard one, adds and removes them without disconnecting anybody else.
 
 ## Protocols
 

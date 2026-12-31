@@ -15,7 +15,6 @@ import (
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/transport/http"
 	"github.com/sagernet/sing/common"
-	"github.com/sagernet/sing/common/auth"
 	E "github.com/sagernet/sing/common/exceptions"
 	N "github.com/sagernet/sing/common/network"
 )
@@ -33,7 +32,7 @@ type Inbound struct {
 	logger      log.ContextLogger
 	listener    *listener.Listener
 	server      *http.Server
-	requireAuth bool
+	hUsers      *inbound.Logins //H: in place of requireAuth, for a list that changes
 	tlsConfig   tls.ServerConfig
 	http3       bool
 	quicOptions option.QUICOptions
@@ -50,20 +49,21 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 	if !serveHTTP1 && !serveHTTP2 && options.SetSystemProxy {
 		return nil, E.New("set_system_proxy requires HTTP/1 or HTTP/2")
 	}
+	users := inbound.NewLogins(options.Users) //H
 	inbound := &Inbound{
 		Adapter: inbound.NewAdapter(C.TypeHTTP, tag),
 		ctx:     ctx,
 		router:  uot.NewRouter(router, logger),
 		logger:  logger,
 		server: http.NewServer(http.ServerOptions{
-			Authenticator: auth.NewAuthenticator(options.Users),
+			HAuthenticate: users.Authenticator, //H
 			Logger:        logger,
 			HTTP1:         serveHTTP1,
 			HTTP2:         serveHTTP2,
 			HTTP2Options:  options.HTTP2Options,
 			UDP:           true,
 		}),
-		requireAuth: len(options.Users) > 0,
+		hUsers:      users, //H
 		http3:       serveHTTP3,
 		quicOptions: options.HTTP3Options,
 	}
@@ -148,8 +148,12 @@ func (h *Inbound) NewConnection(ctx context.Context, conn net.Conn, metadata ada
 func (h *Inbound) newUserConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
 	metadata.Inbound = h.Tag()
 	metadata.InboundType = h.Type()
-	user, loaded := auth.UserFromContext[string](ctx)
-	if !h.requireAuth || !loaded {
+	user, onClose, loaded := h.hUsers.Enter(ctx, conn, onClose) //H
+	if !loaded {                                                //H
+		N.CloseOnHandshakeFailure(conn, onClose, inbound.ErrUserRemoved) //H
+		return                                                           //H
+	} //H
+	if user == "" { //H
 		h.logger.InfoContext(ctx, "inbound connection to ", metadata.Destination)
 		h.router.RouteConnectionEx(ctx, conn, metadata, onClose)
 		return
@@ -162,8 +166,12 @@ func (h *Inbound) newUserConnection(ctx context.Context, conn net.Conn, metadata
 func (h *Inbound) streamUserPacketConnection(ctx context.Context, conn N.PacketConn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
 	metadata.Inbound = h.Tag()
 	metadata.InboundType = h.Type()
-	user, loaded := auth.UserFromContext[string](ctx)
-	if !h.requireAuth || !loaded {
+	user, onClose, loaded := h.hUsers.Enter(ctx, conn, onClose) //H
+	if !loaded {                                                //H
+		N.CloseOnHandshakeFailure(conn, onClose, inbound.ErrUserRemoved) //H
+		return                                                           //H
+	} //H
+	if user == "" { //H
 		h.logger.InfoContext(ctx, "inbound packet connection to ", metadata.Destination)
 		h.router.RoutePacketConnectionEx(ctx, conn, metadata, onClose)
 		return

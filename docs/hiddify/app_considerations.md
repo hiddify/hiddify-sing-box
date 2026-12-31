@@ -327,6 +327,13 @@ do about it. Items marked **Required** break or misbehave until they are handled
   (`HotReloadResult.LogLevel`): Report a problem's verbose level, its end, or a level picked on
   the logs page no longer restart the core and the VPN. The rest of `log` (output, timestamp,
   disabled) still needs a restart.
+- **Users are hot reloaded without cutting the others.** A config that changes only the `users` of an
+  inbound or of an `openvpn-server`, or the `peers` of a `wireguard` or `awg` server, keeps it running
+  (`HotReloadResult.Users`; before, it was in `Inbounds.Replaced` or `Outbounds.Replaced`). For
+  a server: send the whole config again with `HotReload`, or `SIGHUP` to `srun`, and set
+  `experimental.v2ray_api.stats.all_users`, as a changed `stats.users` still needs a restart. Which
+  protocols can and which are replaced: [Live users](features/live-users.en.md). Clients need
+  nothing.
 - **Log lines with their level, at every level.** A `daemon.PlatformHandler` that also has
   `WriteMessage(level log.Level, message string)` (`daemon.LevelMessageWriter`) gets every line
   of the log, at every level and outside debug mode too, with its level; a handler without it

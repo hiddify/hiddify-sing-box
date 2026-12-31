@@ -67,3 +67,7 @@
 	path = replace/sing-openconnect
 	url = https://github.com/hiddify/sing-openconnect.git
 	branch = hiddify
+[submodule "replace/sing-quic"]
+	path = replace/sing-quic
+	url = https://github.com/hiddify/sing-quic.git
+	branch = hiddify

@@ -3,6 +3,7 @@ package shadowtls
 import (
 	"context"
 	"net"
+	"sync/atomic" //H
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/inbound"
@@ -12,8 +13,6 @@ import (
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-shadowtls"
-	"github.com/sagernet/sing/common"
-	"github.com/sagernet/sing/common/auth"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
@@ -29,7 +28,9 @@ type Inbound struct {
 	router     adapter.Router
 	logger     logger.ContextLogger
 	listener   *listener.Listener
-	service    *shadowtls.Service
+	service    atomic.Pointer[shadowtls.Service] //H: another one for another list of users
+	hConfig    shadowtls.ServiceConfig           //H
+	hUsers     *inbound.Users                    //H
 	references []string
 }
 
@@ -74,12 +75,10 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 	if options.Handshake.Detour.Tag != "" {
 		inbound.references = append(inbound.references, options.Handshake.Detour.Tag)
 	}
-	service, err := shadowtls.NewService(shadowtls.ServiceConfig{
+	inbound.hConfig = shadowtls.ServiceConfig{ //H
 		Version:  options.Version,
 		Password: options.Password,
-		Users: common.Map(options.Users, func(it option.ShadowTLSUser) shadowtls.User {
-			return shadowtls.User(it)
-		}),
+		Users:    inbound.hNumberUsers(options.Users), //H
 		Handshake: shadowtls.HandshakeConfig{
 			Server: options.Handshake.ServerOptions.Build(),
 			Dialer: handshakeDialer,
@@ -89,11 +88,12 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		WildcardSNI:            shadowtls.WildcardSNI(options.WildcardSNI),
 		Handler:                (*inboundHandler)(inbound),
 		Logger:                 logger,
-	})
+	} //H
+	service, err := shadowtls.NewService(inbound.hConfig) //H
 	if err != nil {
 		return nil, err
 	}
-	inbound.service = service
+	inbound.service.Store(service) //H
 	inbound.listener = listener.New(listener.Options{
 		Context:           ctx,
 		Logger:            logger,
@@ -117,7 +117,7 @@ func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 }
 
 func (h *Inbound) NewConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
-	err := h.service.NewConnection(adapter.WithContext(log.ContextWithNewID(ctx), &metadata), conn, metadata.Source, metadata.Destination, onClose)
+	err := h.service.Load().NewConnection(adapter.WithContext(log.ContextWithNewID(ctx), &metadata), conn, metadata.Source, metadata.Destination, onClose) //H
 	N.CloseOnHandshakeFailure(conn, onClose, err)
 	if err != nil {
 		if E.IsClosedOrCanceled(err) {
@@ -139,7 +139,12 @@ func (h *inboundHandler) NewConnectionEx(ctx context.Context, conn net.Conn, sou
 	//nolint:staticcheck
 	metadata.Source = source
 	metadata.Destination = destination
-	if userName, _ := auth.UserFromContext[string](ctx); userName != "" {
+	userName, onClose, loaded := h.hEnter(ctx, conn, onClose) //H
+	if !loaded {                                              //H
+		N.CloseOnHandshakeFailure(conn, onClose, inbound.ErrUserRemoved) //H
+		return                                                           //H
+	} //H
+	if userName != "" { //H
 		metadata.User = userName
 		h.logger.InfoContext(ctx, "[", userName, "] inbound connection to ", metadata.Destination)
 	} else {
