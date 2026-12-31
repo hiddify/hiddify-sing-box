@@ -774,6 +774,10 @@ do about it. Items marked **Required** break or misbehave until they are handled
   top on or off replaces the profile's proxies (still a hot reload). `keep-tags` (keep chosen)
   still drops the other proxies from the config. A proxy the filters leave out but a running one
   goes through (its detour) still runs, as `keep_top.helpers`: no group and no list has it.
+- **Fields that can not be read.** A link with an optional field that can not be read (`fm`, `dialMode`, `quicParams`, the
+  XHTTP `extra`) keeps its server, which runs without the field. ray2sing puts the field and the reason in the dialer
+  option `field_errors`, which changes nothing in how the proxy runs; hiddify-core tells them in
+  `OutboundInfo.field_errors`, and the app lists them in the proxy's details.
 - **finalmask follows Xray v26.10.** `xdns` takes `domains` as `{"names": [...]}` and
   `resolvers` as `{"addrs": [...]}`, with DoH resolvers (`https://…` plus `tlsConfig`); the older
   string forms still load. New masks: `udphop`, noise `type: "exp"` and `script`. Masks are now

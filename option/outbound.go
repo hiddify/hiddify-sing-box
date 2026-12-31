@@ -99,6 +99,8 @@ type DialerOptions struct {
 	FinalMask *FinalMaskOptions `json:"finalmask,omitempty"`
 	// H: repairs what the line loses, see MendOptions
 	Mend *MendOptions `json:"mend,omitempty"`
+	// H: what of the proxy's link could not be read, see FieldError
+	FieldErrors []FieldError `json:"field_errors,omitempty"`
 	// H: dialer-level TLS ClientHello fragmentation (size/sleep). Distinct from
 	// route-action tls_fragment (bool) and tls.fragment (bool).
 	TLSFragment TLSFragmentOptions `json:"tls_fragment,omitempty"`

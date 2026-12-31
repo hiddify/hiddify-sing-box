@@ -997,6 +997,12 @@
         "mend": {
           "$ref": "#/$defs/MendOptions"
         },
+        "field_errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FieldError"
+          }
+        },
         "tls_fragment": {
           "$ref": "#/$defs/TLSFragmentOptions"
         },
@@ -2265,6 +2271,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -2494,6 +2506,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -2688,6 +2706,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -2861,6 +2885,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -3002,6 +3032,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -3157,6 +3193,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -3348,6 +3390,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -3506,6 +3554,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -3693,6 +3747,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -3827,6 +3887,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -3965,6 +4031,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -4137,6 +4209,12 @@
         },
         "mend": {
           "$ref": "#/$defs/MendOptions"
+        },
+        "field_errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FieldError"
+          }
         },
         "tls_fragment": {
           "$ref": "#/$defs/TLSFragmentOptions"
@@ -4360,6 +4438,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -4532,6 +4616,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -5146,6 +5236,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -5654,6 +5750,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -5954,6 +6056,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -6663,6 +6771,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -7136,6 +7250,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -7526,6 +7646,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -7844,6 +7970,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -8067,6 +8199,18 @@
       },
       "additionalProperties": false
     },
+    "FieldError": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
     "FinalMaskItem": {
       "type": "object",
       "properties": {
@@ -8154,6 +8298,12 @@
         },
         "mend": {
           "$ref": "#/$defs/MendOptions"
+        },
+        "field_errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FieldError"
+          }
         },
         "tls_fragment": {
           "$ref": "#/$defs/TLSFragmentOptions"
@@ -8343,6 +8493,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -9338,6 +9494,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -11901,6 +12063,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -13161,6 +13329,12 @@
         "mend": {
           "$ref": "#/$defs/MendOptions"
         },
+        "field_errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FieldError"
+          }
+        },
         "tls_fragment": {
           "$ref": "#/$defs/TLSFragmentOptions"
         },
@@ -14233,6 +14407,12 @@
         },
         "mend": {
           "$ref": "#/$defs/MendOptions"
+        },
+        "field_errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FieldError"
+          }
         },
         "tls_fragment": {
           "$ref": "#/$defs/TLSFragmentOptions"
@@ -16555,6 +16735,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -16856,6 +17042,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -17011,6 +17203,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -17141,6 +17339,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -17379,6 +17583,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -17583,6 +17793,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -17789,6 +18005,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -18043,6 +18265,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -18319,6 +18547,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -18537,6 +18771,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -18772,6 +19012,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -19035,6 +19281,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -19213,6 +19465,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -19450,6 +19708,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -19663,6 +19927,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -19857,6 +20127,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -20075,6 +20351,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -20229,6 +20511,12 @@
                 },
                 "mend": {
                   "$ref": "#/$defs/MendOptions"
+                },
+                "field_errors": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/FieldError"
+                  }
                 },
                 "tls_fragment": {
                   "$ref": "#/$defs/TLSFragmentOptions"
@@ -20413,6 +20701,12 @@
                 "mend": {
                   "$ref": "#/$defs/MendOptions"
                 },
+                "field_errors": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/FieldError"
+                  }
+                },
                 "tls_fragment": {
                   "$ref": "#/$defs/TLSFragmentOptions"
                 },
@@ -20590,6 +20884,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -20778,6 +21078,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -20975,6 +21281,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -21248,6 +21560,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -21509,6 +21827,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -21634,6 +21958,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -21778,6 +22108,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -21948,6 +22284,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -22102,6 +22444,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -22381,6 +22729,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -22558,6 +22912,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -22754,6 +23114,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -22975,6 +23341,12 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
             },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
@@ -25321,6 +25693,12 @@
                         "mend": {
                           "$ref": "#/$defs/MendOptions"
                         },
+                        "field_errors": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/$defs/FieldError"
+                          }
+                        },
                         "tls_fragment": {
                           "$ref": "#/$defs/TLSFragmentOptions"
                         },
@@ -25518,6 +25896,12 @@
                           },
                           "mend": {
                             "$ref": "#/$defs/MendOptions"
+                          },
+                          "field_errors": {
+                            "type": "array",
+                            "items": {
+                              "$ref": "#/$defs/FieldError"
+                            }
                           },
                           "tls_fragment": {
                             "$ref": "#/$defs/TLSFragmentOptions"
@@ -26183,6 +26567,12 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "field_errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              }
+            },
             "tls_fragment": {
               "$ref": "#/$defs/TLSFragmentOptions"
             },
@@ -26550,6 +26940,12 @@
         },
         "mend": {
           "$ref": "#/$defs/MendOptions"
+        },
+        "field_errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FieldError"
+          }
         },
         "tls_fragment": {
           "$ref": "#/$defs/TLSFragmentOptions"
