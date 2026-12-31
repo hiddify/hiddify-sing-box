@@ -372,7 +372,15 @@ func (s *Server) ReadFrom(p []byte) (int, net.Addr, error) {
 		case isDTLSRecord(packet):
 			// a packet that is none of the handshake changes nothing
 			answer, _ := client.handshake.handle(addr.String(), packet)
-			if keys := client.handshake.keys; keys != nil {
+			if keys := client.handshake.keys; keys != nil && keys != client.keys.Load() {
+				if client.keys.Load() != nil {
+					// The client connected again from the same port. Its new keys go with new packet numbers: a
+					// packet has only the lower half of its number, and the client takes the upper one for 0.
+					client = &session{handshake: client.handshake}
+					client.media.init()
+					client.seen.Store(now)
+					s.sessions.Store(addr.String(), client)
+				}
 				client.keys.Store(keys)
 			}
 			if answer != nil {
