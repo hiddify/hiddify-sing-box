@@ -39,6 +39,7 @@ type Handler interface {
 
 type ServerOptions struct {
 	Authenticator *auth.Authenticator
+	HAuthenticate func(ctx context.Context) (context.Context, *auth.Authenticator) //H: for each request, in place of Authenticator
 	Logger        logger.ContextLogger
 	HTTP1         bool
 	HTTP2         bool
@@ -49,6 +50,7 @@ type ServerOptions struct {
 
 type Server struct {
 	authenticator *auth.Authenticator
+	hAuthenticate func(ctx context.Context) (context.Context, *auth.Authenticator) //H
 	logger        logger.ContextLogger
 	http1         bool
 	http2Server   *http2.Server
@@ -59,6 +61,7 @@ type Server struct {
 func NewServer(options ServerOptions) *Server {
 	server := &Server{
 		authenticator: options.Authenticator,
+		hAuthenticate: options.HAuthenticate, //H
 		logger:        options.Logger,
 		http1:         options.HTTP1,
 		udp:           options.UDP,
