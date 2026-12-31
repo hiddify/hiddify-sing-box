@@ -15103,6 +15103,19 @@
                 }
               ]
             },
+            "auth_user_regex": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            },
             "protocol": {
               "anyOf": [
                 {
@@ -23814,6 +23827,19 @@
                   ]
                 },
                 "auth_user": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                },
+                "auth_user_regex": {
                   "anyOf": [
                     {
                       "type": "string"

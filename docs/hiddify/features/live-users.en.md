@@ -69,6 +69,24 @@ restart. With `all_users` they count everyone, also a user who comes later:
 |---|---|---|---|
 | `experimental.v2ray_api.stats.all_users` | boolean | `false` | Count the traffic of every user with a name; `users` is not needed then. Needs the build tag `with_v2ray_api`. |
 
+Rules cover users who come later with `auth_user_regex`. A rule with `auth_user` lists its users, so every
+change of the list is a change of the rules, and that does more than taking a new user list. Put the group at
+the end of the name instead, and move a user into it by changing the name:
+
+```json
+{
+  "route": {
+    "rules": [
+      { "auth_user_regex": "\\.vip$", "outbound": "fast" }
+    ]
+  }
+}
+```
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `route.rules[].auth_user_regex` | list of strings | empty | Matches when the name of the inbound user fits one of these [expressions](https://pkg.go.dev/regexp/syntax). A connection without a user never matches. |
+
 ## Notes
 
 - Give every user a name. The counters and the rules with `auth_user` know a user by the name, and two
