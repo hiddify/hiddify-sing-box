@@ -25,6 +25,7 @@ require (
 	github.com/dunglas/httpsfv v1.0.2
 	github.com/enfein/mieru/v3 v3.41.0
 	github.com/flynn/noise v1.1.0
+	github.com/gaissmai/bart v0.29.0
 	github.com/getlantern/soar v0.2.4
 	github.com/go-chi/chi/v5 v5.2.5
 	github.com/go-chi/render v1.0.3
@@ -165,7 +166,6 @@ require (
 	github.com/florianl/go-nfqueue/v2 v2.1.0 // indirect
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.3 // indirect
-	github.com/gaissmai/bart v0.29.0 // indirect
 	github.com/go-jose/go-jose/v4 v4.1.5 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/gobwas/httphead v0.1.0 // indirect
@@ -304,6 +304,8 @@ replace github.com/sagernet/sing-tailscale => ./replace/sing-tailscale
 replace github.com/Psiphon-Labs/quic-go => ./replace/psiphon-quic-go
 
 replace github.com/sagernet/quic-go => ./replace/quic-go
+
+replace github.com/sagernet/sing-quic => ./replace/sing-quic
 
 replace github.com/Psiphon-Labs/psiphon-tls => ./replace/psiphon-tls
 

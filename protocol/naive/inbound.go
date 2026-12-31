@@ -48,7 +48,7 @@ type Inbound struct {
 	listener         *listener.Listener
 	network          []string
 	networkIsDefault bool
-	authenticator    *auth.Authenticator
+	hUsers           *inbound.Users //H: in place of authenticator, for a list that changes
 	tlsConfig        tls.ServerConfig
 	httpServer       *http.Server
 }
@@ -67,7 +67,6 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		}),
 		networkIsDefault: options.Network == "",
 		network:          options.Network.Build(),
-		authenticator:    auth.NewAuthenticator(options.Users),
 	}
 	if common.Contains(inbound.network, N.NetworkUDP) {
 		if options.TLS == nil || !options.TLS.Enabled {
@@ -77,6 +76,7 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 	if len(options.Users) == 0 {
 		return nil, E.New("missing users")
 	}
+	inbound.hNumberUsers(options.Users) //H
 	if options.TLS != nil {
 		tlsConfig, err := tls.NewServer(ctx, logger, common.PtrValueOrDefault(options.TLS))
 		if err != nil {
@@ -161,7 +161,9 @@ func (n *Inbound) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	}
 	userName, password, authOk := badhttp.ParseBasicAuth(request.Header.Get("Proxy-Authorization"))
 	if authOk {
-		authOk = n.authenticator.Verify(userName, password)
+		var number int                                     //H
+		number, authOk = n.hUsers.Find(userName, password) //H
+		ctx = auth.ContextWithUser(ctx, number)            //H
 	}
 	if !authOk {
 		rejectHTTP(writer, http.StatusProxyAuthRequired)
@@ -228,12 +230,19 @@ func (n *Inbound) newConnection(ctx context.Context, waitForClose bool, conn net
 	metadata.Destination = destination
 	metadata.OriginDestination = M.SocksaddrFromNet(conn.LocalAddr()).Unwrap()
 	metadata.User = userName
+	number, _ := auth.UserFromContext[int](ctx)             //H
+	_, onClose, loaded := n.hUsers.Enter(number, conn, nil) //H
+	if !loaded {                                            //H
+		conn.Close() //H
+		return       //H
+	} //H
 	if !waitForClose {
-		n.router.RouteConnectionEx(ctx, conn, metadata, nil)
+		n.router.RouteConnectionEx(ctx, conn, metadata, onClose) //H
 	} else {
 		done := make(chan struct{})
 		wrapper := v2rayhttp.NewHTTP2Wrapper(ctx, conn)
 		n.router.RouteConnectionEx(ctx, wrapper, metadata, N.OnceClose(func(it error) {
+			onClose(it) //H
 			close(done)
 		}))
 		<-done

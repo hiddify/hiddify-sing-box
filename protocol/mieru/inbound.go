@@ -50,6 +50,8 @@ type Inbound struct {
 	listener  *listener.Listener
 	server    sessionServer //H: see h_server.go
 	userNames []string
+	hUsers    *inbound.Users    //H
+	hSecrets  map[string]string //H: name to password, of every user since the start
 
 	mu sync.Mutex
 }
@@ -73,6 +75,7 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		server:    s,
 		userNames: userNames,
 	}
+	inboundInstance.hInitUsers(options.Users) //H
 	inboundInstance.listener = listener.New(listener.Options{
 		Context: ctx,
 		Logger:  logger,
@@ -191,6 +194,12 @@ func (h *Inbound) handleConnection(conn net.Conn, request *mierumodel.Request) {
 		metadata.User = userCtx.UserName()
 	}
 
+	onClose, loaded := h.hUsers.EnterName(metadata.User, conn) //H
+	if !loaded {                                               //H
+		conn.Close() //H
+		return       //H
+	} //H
+
 	// Handle request.
 	switch request.Command {
 	case mieruconstant.Socks5ConnectCmd:
@@ -198,26 +207,27 @@ func (h *Inbound) handleConnection(conn net.Conn, request *mierumodel.Request) {
 		if metadata.User != "" {
 			h.logger.InfoContext(ctx, "[", metadata.User, "] inbound TCP connection")
 		}
-		h.router.RouteConnectionEx(ctx, conn, metadata, nil)
+		h.router.RouteConnectionEx(ctx, conn, metadata, onClose) //H
 	case mieruconstant.Socks5UDPAssociateCmd:
 		h.logger.InfoContext(ctx, "inbound UDP connection from ", metadata.Source, " to ", metadata.Destination)
 		if metadata.User != "" {
 			h.logger.InfoContext(ctx, "[", metadata.User, "] inbound UDP connection")
 		}
-		h.handleUDP(ctx, conn, metadata)
+		h.handleUDP(ctx, conn, metadata, onClose) //H
 	default:
+		onClose(nil) //H
 		conn.Close()
 		h.logger.WarnContext(ctx, "unsupported mieru command: ", request.Command)
 	}
 }
 
-func (h *Inbound) handleUDP(ctx context.Context, conn net.Conn, metadata adapter.InboundContext) {
+func (h *Inbound) handleUDP(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) { //H
 	pc := mierucommon.NewPacketOverStreamTunnel(conn)
 	packetConn := &mieruPacketConn{
 		PacketConn:  pc,
 		destination: metadata.Destination,
 	}
-	h.router.RoutePacketConnectionEx(ctx, packetConn, metadata, nil)
+	h.router.RoutePacketConnectionEx(ctx, packetConn, metadata, onClose) //H
 }
 
 // mieruPacketConn wraps mieru's PacketConn to implement N.PacketConn

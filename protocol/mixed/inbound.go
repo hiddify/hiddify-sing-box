@@ -15,7 +15,6 @@ import (
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/transport/http"
 	"github.com/sagernet/sing/common"
-	"github.com/sagernet/sing/common/auth"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -35,7 +34,7 @@ type Inbound struct {
 	router        adapter.ConnectionRouterEx
 	logger        log.ContextLogger
 	listener      *listener.Listener
-	authenticator *auth.Authenticator
+	authenticator *inbound.Logins //H: for a list that changes
 	server        *http.Server
 	tlsConfig     tls.ServerConfig
 	udpTimeout    time.Duration
@@ -52,11 +51,11 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		Adapter:       inbound.NewAdapter(C.TypeMixed, tag),
 		router:        uot.NewRouter(router, logger),
 		logger:        logger,
-		authenticator: auth.NewAuthenticator(options.Users),
+		authenticator: inbound.NewLogins(options.Users), //H
 		udpTimeout:    udpTimeout,
 	}
 	inbound.server = http.NewServer(http.ServerOptions{
-		Authenticator: inbound.authenticator,
+		HAuthenticate: inbound.authenticator.Authenticator, //H
 		Logger:        logger,
 		HTTP1:         true,
 		HTTP2:         true,
@@ -129,7 +128,8 @@ func (h *Inbound) NewConnection(ctx context.Context, conn net.Conn, metadata ada
 	handler := adapter.NewUpstreamHandler(metadata, h.newUserConnection, h.streamUserPacketConnection)
 	switch headerBytes[0] {
 	case socks4.Version, socks5.Version:
-		err = socks.HandleConnectionEx(ctx, conn, reader.Reader, h.authenticator, handler, h.listener, h.udpTimeout, metadata.Source, onClose)
+		ctx, authenticator := h.authenticator.Authenticator(ctx)                                                                             //H
+		err = socks.HandleConnectionEx(ctx, conn, reader.Reader, authenticator, handler, h.listener, h.udpTimeout, metadata.Source, onClose) //H
 		if err != nil {
 			N.CloseOnHandshakeFailure(conn, onClose, err)
 			if E.IsClosedOrCanceled(err) {
@@ -146,8 +146,12 @@ func (h *Inbound) NewConnection(ctx context.Context, conn net.Conn, metadata ada
 func (h *Inbound) newUserConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
 	metadata.Inbound = h.Tag()
 	metadata.InboundType = h.Type()
-	user, loaded := auth.UserFromContext[string](ctx)
-	if h.authenticator == nil || !loaded {
+	user, onClose, loaded := h.authenticator.Enter(ctx, conn, onClose) //H
+	if !loaded {                                                       //H
+		N.CloseOnHandshakeFailure(conn, onClose, inbound.ErrUserRemoved) //H
+		return                                                           //H
+	} //H
+	if user == "" { //H
 		h.logger.InfoContext(ctx, "inbound connection to ", metadata.Destination)
 		h.router.RouteConnectionEx(ctx, conn, metadata, onClose)
 		return
@@ -161,8 +165,12 @@ func (h *Inbound) streamUserPacketConnection(ctx context.Context, conn N.PacketC
 	metadata.Inbound = h.Tag()
 	metadata.InboundType = h.Type()
 	metadata.OriginDestination = M.SocksaddrFromNet(conn.LocalAddr()).Unwrap()
-	user, loaded := auth.UserFromContext[string](ctx)
-	if h.authenticator == nil || !loaded {
+	user, onClose, loaded := h.authenticator.Enter(ctx, conn, onClose) //H
+	if !loaded {                                                       //H
+		N.CloseOnHandshakeFailure(conn, onClose, inbound.ErrUserRemoved) //H
+		return                                                           //H
+	} //H
+	if user == "" { //H
 		if !metadata.Destination.IsValid() {
 			h.logger.InfoContext(ctx, "inbound packet connection")
 		} else {

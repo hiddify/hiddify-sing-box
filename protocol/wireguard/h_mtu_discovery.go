@@ -223,7 +223,7 @@ func (p *mtuProber) run(ctx context.Context, handshake bool) {
 // renewHandshakes makes a new handshake with each peer, unless one was just made.
 func (w *Endpoint) renewHandshakes() {
 	if peers := w.hPeers.Load(); peers != nil {
-		for _, peer := range *peers {
+		for _, peer := range peers.peers {
 			peer.Renew()
 		}
 	}

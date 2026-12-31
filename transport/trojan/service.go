@@ -61,7 +61,7 @@ func (s *Service[K]) UpdateUsers(userList []K, passwordList []string) error {
 
 func (s *Service[K]) NewConnection(ctx context.Context, conn net.Conn, source M.Socksaddr, onClose N.CloseHandlerFunc) error {
 	var key [KeyLength]byte
-	n, err := conn.Read(key[:])
+	n, err := hReadKey(conn, key[:]) //H: conn.Read gave less than the key when it came in pieces
 	if err != nil {
 		return err
 	} else if n != KeyLength {

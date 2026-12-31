@@ -32,6 +32,7 @@ type StatsService struct {
 	inbounds  map[string]bool
 	outbounds map[string]bool
 	users     map[string]bool
+	hAllUsers bool //H
 	access    sync.Mutex
 	counters  map[string]*atomic.Int64
 }
@@ -57,6 +58,7 @@ func NewStatsService(options option.V2RayStatsServiceOptions) *StatsService {
 		inbounds:  inbounds,
 		outbounds: outbounds,
 		users:     users,
+		hAllUsers: options.AllUsers, //H
 		counters:  make(map[string]*atomic.Int64),
 	}
 }
@@ -69,7 +71,7 @@ func (s *StatsService) RoutedConnection(ctx context.Context, conn net.Conn, meta
 	var writeCounter []*atomic.Int64
 	countInbound := inbound != "" && s.inbounds[inbound]
 	countOutbound := outbound != "" && s.outbounds[outbound]
-	countUser := user != "" && s.users[user]
+	countUser := user != "" && (s.hAllUsers || s.users[user]) //H
 	if !countInbound && !countOutbound && !countUser {
 		return conn
 	}
@@ -98,7 +100,7 @@ func (s *StatsService) RoutedPacketConnection(ctx context.Context, conn N.Packet
 	var writeCounter []*atomic.Int64
 	countInbound := inbound != "" && s.inbounds[inbound]
 	countOutbound := outbound != "" && s.outbounds[outbound]
-	countUser := user != "" && s.users[user]
+	countUser := user != "" && (s.hAllUsers || s.users[user]) //H
 	if !countInbound && !countOutbound && !countUser {
 		return conn
 	}
@@ -127,7 +129,7 @@ func (s *StatsService) RoutedFlow(ctx context.Context, metadata adapter.InboundC
 	var downlinkCounter []*atomic.Int64
 	countInbound := inbound != "" && s.inbounds[inbound]
 	countOutbound := outbound != "" && s.outbounds[outbound]
-	countUser := user != "" && s.users[user]
+	countUser := user != "" && (s.hAllUsers || s.users[user]) //H
 	if !countInbound && !countOutbound && !countUser {
 		return nil
 	}

@@ -68,4 +68,5 @@ type V2RayStatsServiceOptions struct {
 	Inbounds  []string `json:"inbounds,omitempty"`
 	Outbounds []string `json:"outbounds,omitempty"`
 	Users     []string `json:"users,omitempty"`
+	AllUsers  bool     `json:"all_users,omitempty"` //H: every user, also one that a hot reload adds
 }

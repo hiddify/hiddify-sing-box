@@ -15103,6 +15103,19 @@
                 }
               ]
             },
+            "auth_user_regex": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            },
             "protocol": {
               "anyOf": [
                 {
@@ -23826,6 +23839,19 @@
                     }
                   ]
                 },
+                "auth_user_regex": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                },
                 "protocol": {
                   "anyOf": [
                     {
@@ -26998,6 +27024,9 @@
           "items": {
             "type": "string"
           }
+        },
+        "all_users": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false

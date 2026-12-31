@@ -95,6 +95,14 @@ func NewDefaultRule(ctx context.Context, logger log.ContextLogger, options optio
 		rule.items = append(rule.items, item)
 		rule.allItems = append(rule.allItems, item)
 	}
+	if len(options.AuthUserRegex) > 0 { //H
+		item, err := NewAuthUserRegexItem(options.AuthUserRegex) //H
+		if err != nil {                                          //H
+			return nil, E.Cause(err, "auth_user_regex") //H
+		} //H
+		rule.items = append(rule.items, item)       //H
+		rule.allItems = append(rule.allItems, item) //H
+	} //H
 	if len(options.Protocol) > 0 {
 		item := NewProtocolItem(options.Protocol)
 		rule.items = append(rule.items, item)

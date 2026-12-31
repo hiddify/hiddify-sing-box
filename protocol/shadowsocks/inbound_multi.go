@@ -41,7 +41,8 @@ type MultiInbound struct {
 	listener *listener.Listener
 	service  shadowsocks.MultiService[multiUser]
 	tracker  adapter.SSMTracker
-	obfs     obfsServer //H
+	obfs     obfsServer     //H
+	hUsers   *inbound.Users //H
 }
 
 type multiUser struct {
@@ -93,9 +94,7 @@ func newMultiInbound(ctx context.Context, router adapter.Router, logger log.Cont
 		return nil, err
 	}
 	if len(options.Users) > 0 {
-		err = service.UpdateUsersWithPasswords(common.MapIndexed(options.Users, func(index int, user option.ShadowsocksUser) multiUser {
-			return multiUser{index: index, name: user.Name}
-		}), common.Map(options.Users, func(user option.ShadowsocksUser) string {
+		err = service.UpdateUsersWithPasswords(inbound.hNumberUsers(options.Users) /*H*/, common.Map(options.Users, func(user option.ShadowsocksUser) string {
 			return user.Password
 		}))
 		if err != nil {
@@ -159,6 +158,11 @@ func (h *MultiInbound) newConnection(ctx context.Context, conn net.Conn, metadat
 	if !loaded {
 		return os.ErrInvalid
 	}
+	leave, loaded := h.hEnter(user, conn) //H
+	if !loaded {                          //H
+		return inbound.ErrUserRemoved //H
+	} //H
+	defer leave() //H
 	userName := user.name
 	if userName == "" {
 		userName = F.ToString(user.index)
@@ -182,6 +186,11 @@ func (h *MultiInbound) newPacketConnection(ctx context.Context, conn N.PacketCon
 	if !loaded {
 		return os.ErrInvalid
 	}
+	leave, loaded := h.hEnter(user, conn) //H
+	if !loaded {                          //H
+		return inbound.ErrUserRemoved //H
+	} //H
+	defer leave() //H
 	userName := user.name
 	if userName == "" {
 		userName = F.ToString(user.index)
