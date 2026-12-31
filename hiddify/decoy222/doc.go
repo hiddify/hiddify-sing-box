@@ -43,6 +43,9 @@ func OwnSocket(conn net.Conn) bool {
 	return isSocket
 }
 
+// Socket is the socket of conn when OwnSocket holds.
+func Socket(conn net.Conn) (*net.TCPConn, bool) { return socketOf(conn) }
+
 // socketOf does not go under a layer that changes what is written, as common.Cast does.
 func socketOf(conn net.Conn) (*net.TCPConn, bool) {
 	if counter, isCounter := conn.(*bufio.CounterConn); isCounter {
@@ -59,15 +62,16 @@ func ContextWithLogger(ctx context.Context, logger log.ContextLogger) context.Co
 	return context.WithValue(ctx, loggerKey{}, logger)
 }
 
-func loggerOf(ctx context.Context) log.ContextLogger {
+// LoggerOf is the logger of ContextWithLogger, one that writes nothing without it.
+func LoggerOf(ctx context.Context) log.ContextLogger {
 	if logger, hasLogger := ctx.Value(loggerKey{}).(log.ContextLogger); hasLogger {
 		return logger
 	}
 	return log.NewNOPFactory().Logger()
 }
 
-func logWarning(ctx context.Context, args ...any) { loggerOf(ctx).WarnContext(ctx, args...) }
+func logWarning(ctx context.Context, args ...any) { LoggerOf(ctx).WarnContext(ctx, args...) }
 
-func logInfo(ctx context.Context, args ...any) { loggerOf(ctx).InfoContext(ctx, args...) }
+func logInfo(ctx context.Context, args ...any) { LoggerOf(ctx).InfoContext(ctx, args...) }
 
-func logDebug(ctx context.Context, args ...any) { loggerOf(ctx).DebugContext(ctx, args...) }
+func logDebug(ctx context.Context, args ...any) { LoggerOf(ctx).DebugContext(ctx, args...) }

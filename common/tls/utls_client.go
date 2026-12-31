@@ -191,6 +191,9 @@ func (c *utlsALPNWrapper) HandshakeContext(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := hPrepareGhost(c.UConn); err != nil { //H
+		return err //H
+	} //H
 	return c.utlsConnWrapper.HandshakeContext(ctx)
 }
 

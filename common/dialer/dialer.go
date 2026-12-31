@@ -74,6 +74,9 @@ func NewWithOptions(options Options) (N.Dialer, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = hSetTCPReset(dialer, masks, dialOptions); err != nil { //H
+		return nil, err //H
+	} //H
 	dialer = newFinalMaskDialer(options.Context, dialer, masks)
 	dialer, err = newMendDialer(options.Context, dialer, dialOptions.Mend) //H
 	if err != nil {                                                        //H

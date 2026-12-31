@@ -17,6 +17,7 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/hiddify/decoy222" //H
 	"github.com/sagernet/sing-box/hiddify/tcpcc"    //H
+	"github.com/sagernet/sing-box/hiddify/tcpreset" //H
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/service/powerreport"
 	"github.com/sagernet/sing-tun"
@@ -56,7 +57,8 @@ type DefaultDialer struct {
 	fallbackNetworkType    []C.InterfaceType
 	networkFallbackDelay   time.Duration
 	networkLastFallback    common.TypedValue[time.Time]
-	hSpread                *hSpread //H
+	hSpread                *hSpread          //H
+	hReset                 *tcpreset.Options //H
 }
 
 func NewDefault(ctx context.Context, options option.DialerOptions) (*DefaultDialer, error) {
@@ -96,7 +98,7 @@ func NewDefault(ctx context.Context, options option.DialerOptions) (*DefaultDial
 				return control.BindToInterface0(nil, conn, network, address, options.BindInterface, -1, true)
 			}
 		}
-		dialer.Control = control.Append(dialer.Control, bindFunc)
+		dialer.Control = control.Append(dialer.Control, tcpreset.BindControl(bindFunc)) //H
 		listenConfig.Control = control.Append(listenConfig.Control, bindFunc)
 		bindInterface = options.BindInterface
 	}
@@ -145,13 +147,13 @@ func NewDefault(ctx context.Context, options option.DialerOptions) (*DefaultDial
 			} else {
 				bindFunc := networkManager.AutoDetectInterfaceFunc()
 				if spread == nil { //H: else appended last, below
-					dialer.Control = control.Append(dialer.Control, bindFunc)
+					dialer.Control = control.Append(dialer.Control, tcpreset.BindControl(bindFunc)) //H
 				} //H
 				autoDetectBindFunc = bindFunc
 			}
 		} else if defaultOptions.BindInterface != "" && !disableDefaultBind && options.NetNs == "" {
 			bindFunc := control.BindToInterface(networkManager.InterfaceFinder(), defaultOptions.BindInterface, -1)
-			dialer.Control = control.Append(dialer.Control, bindFunc)
+			dialer.Control = control.Append(dialer.Control, tcpreset.BindControl(bindFunc)) //H
 			listenConfig.Control = control.Append(listenConfig.Control, bindFunc)
 			bindInterface = defaultOptions.BindInterface
 		}
@@ -235,7 +237,7 @@ func NewDefault(ctx context.Context, options option.DialerOptions) (*DefaultDial
 	if spread != nil { //H
 		spread.dialer = dialer         //H
 		if autoDetectBindFunc != nil { //H
-			dialer.Control = control.Append(dialer.Control, autoDetectBindFunc) //H
+			dialer.Control = control.Append(dialer.Control, tcpreset.BindControl(autoDetectBindFunc)) //H
 		} //H
 	} //H
 	var sourceAddresses *sourceaddr.Table
@@ -323,8 +325,8 @@ func (d *DefaultDialer) DialContext(ctx context.Context, network string, address
 				return d.newSlowOpenConn(ctx, network, address), nil
 			}
 			if networkName == N.NetworkTCP || networkName == N.NetworkUDP {
-				probeDialer := decoy222.ProbeDialer(ctx, dialer.Dialer)        //H
-				return probeDialer.DialContext(ctx, network, address.String()) //H
+				probeDialer := decoy222.ProbeDialer(ctx, dialer.Dialer)     //H
+				return d.hDial(ctx, probeDialer, network, address.String()) //H
 			}
 			return dialer.Dialer.DialContext(ctx, network, address.AddrString())
 		})

@@ -17,6 +17,11 @@ func ContextWithProbeTTL(ctx context.Context, ttl int) context.Context {
 	return context.WithValue(ctx, probeTTLKey{}, ttl)
 }
 
+// IsProbe reports whether ctx is one of ContextWithProbeTTL.
+func IsProbe(ctx context.Context) bool {
+	return ctx.Value(probeTTLKey{}) != nil
+}
+
 // ProbeDialer is dialer with the TTL of ContextWithProbeTTL, dialer itself without one.
 func ProbeDialer(ctx context.Context, dialer net.Dialer) net.Dialer {
 	if ttl, isProbe := ctx.Value(probeTTLKey{}).(int); isProbe {

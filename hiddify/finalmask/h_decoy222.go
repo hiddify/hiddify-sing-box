@@ -64,15 +64,7 @@ func (m *decoy222Tcpmask) WrapConnServer(_ context.Context, conn net.Conn) (net.
 
 // HasDecoy222 tells whether a decoy222 mask is among the tcp masks of options.
 func HasDecoy222(options *option.FinalMaskOptions) bool {
-	if options == nil {
-		return false
-	}
-	for _, mask := range options.TCP {
-		if strings.EqualFold(mask.Type, decoy222Type) {
-			return true
-		}
-	}
-	return false
+	return hasTCPMask(options, decoy222Type)
 }
 
 // DecoyCarrier lets the TLS client find a decoy222 mask that takes its decoy from it.

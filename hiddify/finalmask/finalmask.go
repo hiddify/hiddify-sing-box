@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/sagernet/sing-box/hiddify/tcpreset"
 	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
 
@@ -22,6 +23,8 @@ import (
 type Masks struct {
 	tcp []internet.TCPMask
 	udp []internet.UDPMask
+	// reset is how to open the socket, nil for the usual way
+	reset *tcpreset.Options
 }
 
 // Build parses and validates options; it returns nil when there is nothing to apply.
@@ -31,6 +34,12 @@ func Build(options *option.FinalMaskOptions) (*Masks, error) {
 	}
 	masks := &Masks{}
 	for i, item := range options.TCP {
+		if strings.EqualFold(item.Type, tcpResetType) {
+			if err := masks.takeTCPReset(item); err != nil {
+				return nil, E.Cause(err, "finalmask.tcp[", i, "] ", item.Type)
+			}
+			continue
+		}
 		config, err := buildMask(item, true)
 		if err != nil {
 			return nil, E.Cause(err, "finalmask.tcp[", i, "] ", item.Type)
@@ -99,6 +108,8 @@ func newMaskConfig(maskType string, tcp bool) any {
 		switch maskType {
 		case "header-custom":
 			return new(HeaderCustomTCP)
+		case ghostType:
+			return new(GhostMask)
 		case decoy222Type:
 			return new(Decoy222Mask)
 		case "fake-ttl":

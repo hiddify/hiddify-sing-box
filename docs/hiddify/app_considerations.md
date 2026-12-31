@@ -52,6 +52,11 @@ do about it. Items marked **Required** break or misbehave until they are handled
 
 ## SNI spoof
 
+- **finalmask `ghost` and `tcp-reset` (hiddify-core#316).** GFW-knocker's `tlsSettings.sniSpoof` and `sockopt.tcpReset` of an Xray config are
+  these masks (hiddify-core writes them into the link's `fm=`). `ghost` needs the ClientHello in one piece, so hiddify-core leaves its TLS
+  fragment out of such a proxy. With `tcp-reset` a connection takes one to four seconds to open, so a test that opens one is slow and may time out.
+  The app needs no change. See [finalmask](features/transports/finalmask.en.md).
+
 - **finalmask `decoy222`.** patterniha's `dialMode=Decoy222.<mode>` of a link is this mask (ray2sing writes it). It needs the
   ClientHello in one piece, so hiddify-core leaves the user's TLS fragment out for such a proxy. The app has nothing to do.
   See [finalmask](features/transports/finalmask.en.md).

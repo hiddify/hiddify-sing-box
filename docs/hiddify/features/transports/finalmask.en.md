@@ -24,7 +24,7 @@ not reassemble them cannot read the SNI. `noise` sends random packets first, so 
 does not start the flow. Header and wrapping masks make the traffic look like another protocol, or
 like random bytes.
 
-Masks that only change sizes and timing (`fragment`, `sni-fragment`, `merge`, `oob`, `mirage`, `noise`) work with any
+Masks that only change sizes and timing (`fragment`, `sni-fragment`, `merge`, `oob`, `mirage`, `ghost`, `noise`) and `tcp-reset` work with any
 server. Masks that change the content (headers, `salamander`, `sudoku`, `xdns`, `xicmp`, `xmc`,
 `mkcp-legacy`, `realm`) need the same mask on the server, which means an Xray or Hiddify server
 configured for it, and so does `proxy-protocol`. `turn` needs only a TURN server: the proxy server sees plain
@@ -53,7 +53,7 @@ DNS resolvers and `turn` through a relay, so the server's own address is never c
   `address` of a peer it is a client: the masks are on its way to the peer, and it does not listen. An AmneziaWG endpoint uses the masks to reach its
   peers only.
 - The masks are Xray-core's own code (from Xray-core v26.12.22), except `merge`, `oob` and
-  `decoy222`, which come from patterniha's Xray-core; their behavior and settings follow Xray's documentation for
+  `decoy222`, which come from patterniha's Xray-core, and `ghost` and `tcp-reset`, which come from GFW-knocker's; their behavior and settings follow Xray's documentation for
   `finalmask`. Xray's inbound-only `filter` mask is not available.
 
 ## Configuration
@@ -110,6 +110,8 @@ Supported mask types:
 | `merge` | yes | — | Holds quick writes and sends them as one, for the first writes of the connection. From patterniha's Xray-core. | see below |
 | `oob` | yes | — | Sends each of the first writes with one more byte as TCP urgent (out-of-band) data, which the server drops and a filter may misread. Xray's (patterniha's) `dialMode` `oob.<bytes>`. | see below |
 | `decoy222` | yes | — | Sends the first bytes of the TLS ClientHello as a decoy that names an allowed site and is dropped before the server; the real ones follow as a retransmission. No root. Xray's (patterniha's) `dialMode` `Decoy222.<mode>`. | see below |
+| `ghost` | yes | — | Shows a filter an allowed server name: five bytes of the TLS ClientHello go out as TCP urgent data, which the server drops, and a filter that counts them reads that name and takes the rest for padding. No root. GFW-knocker's `sniSpoof` method `ghost`. | see below |
+| `tcp-reset` | yes | — | Makes a filter forget the connection: a second socket with the same ports is closed with a reset that does not count for the server. No root, Linux and Android only, slow to open. GFW-knocker's `sockopt.tcpReset`. | see below |
 | `mirage` | yes | — | Splits the TLS ClientHello into two TLS records, written on their own or in one write, so a filter cannot match the server name. PoriyaVali's Mirage library. | `offset`, `layout` |
 | `sni-fragment` | yes | — | Sends the TLS ClientHello in small pieces up to the end of the server name and the rest in one write, with a limit on all the pauses together. Hiddify's own. | see below |
 | `fake-ttl` | yes | — | Sends a fake (a ClientHello naming `sni`, or `packet`) before the first write with a TTL too small to reach the server; the kernel then retransmits the real bytes in its place. No root, Linux and Android only. See [SNI spoof without root](../sni-spoof-fake-ttl.en.md). | `sni`, `packet`, `ttl` |
@@ -264,6 +266,43 @@ Apple's systems only `embed` can work, so the other methods with a name become `
 fail to load. `embed` needs a uTLS fingerprint. Xray's `transmitfile` is accepted and changes nothing: on Windows the
 mask always works that way, and never loads the WinDivert driver, so `md5` does not work there.
 
+`ghost` settings:
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `sni` | string or list | — | The allowed server names (at most 200 characters each); each connection shows one of them. A string may have several, with commas. Required. |
+| `delay` | number or range | `20` | Pause between the seven parts of the ClientHello in milliseconds, 1 to 2000. |
+| `strict` | boolean | `false` | Closes a connection that cannot be hidden. Without it, the connection goes on with its real server name, and the log says why. |
+
+```json
+{ "type": "ghost", "settings": { "sni": "www.example.com" } }
+```
+
+`ghost` works on the socket: put it last in `tcp`, and under no mask that splits the ClientHello. It cannot be used with
+`tcp_fast_open`, and does nothing through a `detour`. It needs a uTLS fingerprint, whose post-quantum key share it leaves out
+so that the ClientHello fits in one packet. It does not work with REALITY, which shows an allowed name anyway. No root is
+needed on any system.
+
+`tcp-reset` settings:
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `method` | string | `ttl` | `ttl`: the reset dies on the way, one hop before the server. `seq`: it reaches the server, which has to ignore it; many servers do not. |
+| `ttl` | number or `auto` | `auto` | TTL of the reset, for the method `ttl`. `auto` measures how many hops away the server is, at least 4, and goes lower after failures. |
+| `strict` | boolean | `false` | Fails in place of opening a usual connection. |
+| `keepAlive` | number | `5` | Seconds between TCP keep-alives: a filter that forgot the connection may drop what the server sends until the client sends something. |
+
+`tcp-reset` changes how the socket is opened and not its bytes, so its place in `tcp` does not matter, and it can stand next to `ghost` or
+`decoy222`. A connection takes from one to four seconds to open, as it waits for an answer that the server repeats after a second. With
+some servers it does not work at all: then a usual connection follows after nine seconds. Use it where nothing else helps, best with a
+transport that keeps few connections open. It works only on Linux and Android, with kernel 5.7 or later, and for IPv4; elsewhere the
+connection is a usual one, and `strict` fails to load. It cannot be used with `tcp_fast_open`, `tcp_multi_path` or `netns`, and does
+nothing through a `detour`. While a TUN takes the traffic of sockets that are not bound to an interface (a TUN without `auto_redirect` on
+Linux), the connection is a usual one too.
+
+An Xray config with GFW-knocker's `tlsSettings.sniSpoof` or `sockopt.tcpReset` is read by hiddify-core: the method `ghost` becomes the mask
+`ghost`, the method `decoy` the mask `decoy222` with the first of its names (its `margin`, `delay` and `fingerprint` are not used), and `tcpReset` the mask `tcp-reset`.
+
 Related options: the outbound's [`tls_fragment`](../tls-fragment.en.md) is added as the first
 `fragment` mask, or `sni-fragment` with its `sni` method. [`tls_tricks`](../tls-tricks.en.md) changes the ClientHello itself and is not a mask.
 `tls_fragment` cannot be used with `tcp_fast_open`.
@@ -274,6 +313,7 @@ Parts of this feature come from these projects. Thanks to their authors.
 
 - [XTLS/Xray-core](https://github.com/XTLS/Xray-core): the finalmask masks come from it.
 - [patterniha/Xray-core](https://github.com/patterniha/Xray-core): the `merge`, `oob` and `decoy222` masks.
+- [GFW-knocker/Xray-core](https://github.com/GFW-knocker/Xray-core): the `ghost` and `tcp-reset` masks.
 - [PoriyaVali/mirage](https://github.com/PoriyaVali/mirage): the `mirage` TCP mask.
 - [SNiBypass Android](https://github.com/mado3ein/SNiBypass-Android): the idea of `sni-fragment` (no code).
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/hiddify/tcpreset" //H
 	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/control"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -181,7 +182,7 @@ func (d *DefaultDialer) dialParallelInterfaceFastFallback(ctx context.Context, d
 
 func (d *DefaultDialer) dialInterface(ctx context.Context, dialer net.Dialer, network string, destination M.Socksaddr, destinationAddresses []netip.Addr, iif adapter.NetworkInterface, defaultInterface *control.Interface, fallbackDelay time.Duration) (net.Conn, error) {
 	if defaultInterface == nil || iif.Index != defaultInterface.Index {
-		dialer.Control = control.Append(dialer.Control, control.BindToInterface(nil, iif.Name, iif.Index))
+		dialer.Control = control.Append(dialer.Control, tcpreset.BindControl(control.BindToInterface(nil, iif.Name, iif.Index))) //H
 	}
 	boundDialer := &interfaceDialer{
 		parent:         d,
@@ -213,7 +214,7 @@ func (d *interfaceDialer) DialContext(ctx context.Context, network string, desti
 	if destination.Addr.Zone() == "" && isLinkScoped(destination.Addr) {
 		destination.Addr = destination.Addr.WithZone(strconv.Itoa(d.interfaceIndex))
 	}
-	conn, err := d.dialer.DialContext(ctx, network, destination.String())
+	conn, err := d.parent.hDial(ctx, d.dialer, network, destination.String()) //H
 	return d.parent.trackConn(ctx, destination, conn, err)
 }
 
