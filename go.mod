@@ -305,6 +305,8 @@ replace github.com/Psiphon-Labs/quic-go => ./replace/psiphon-quic-go
 
 replace github.com/sagernet/quic-go => ./replace/quic-go
 
+replace github.com/sagernet/sing-quic => ./replace/sing-quic
+
 replace github.com/Psiphon-Labs/psiphon-tls => ./replace/psiphon-tls
 
 replace github.com/net2share/vaydns => github.com/hiddify/vaydns v0.3.1-0.20261230175144-81f264cbf3b7
