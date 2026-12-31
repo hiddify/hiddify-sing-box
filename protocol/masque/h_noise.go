@@ -2,12 +2,14 @@ package masque
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/sagernet/sing-box/common/tls"
+	"github.com/sagernet/sing-box/hiddify/edgescan"
 	"github.com/sagernet/sing-box/hiddify/rating"
 	"github.com/sagernet/sing-box/hiddify/warpscan"
 	"github.com/sagernet/sing-box/option"
@@ -282,7 +284,7 @@ func (s *masqueScanner) scanNoises(ctx context.Context, network string, scan fun
 		results, err := scan(&options, s.probe(http2, noise))
 		if err != nil {
 			lastErr = err
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || errors.Is(err, edgescan.ErrUnwantedColo) { // another noise leads to the same data centers
 				break
 			}
 			failed = append(failed, warpscan.NoiseMethod(noise))

@@ -249,6 +249,21 @@ without them runs as before. They apply to the WireGuard, AmneziaWG and MASQUE s
   scanner already leaves out by itself, such as the one that just failed. When every endpoint is
   excluded, the scan finds nothing, and the tunnel uses the profile's endpoint as after any
   failed scan, even when it is excluded.
+- **Data centers.** A WARP address leads to the Cloudflare data center (colo) your network's routes
+  take it to, and the ranges may lead to different ones: from Russia some lead to Moscow (`DME`),
+  where WARP is throttled, and others abroad. `exclude_colos` lists data centers whose endpoints the
+  scanner does not use, and `colos` the only ones it uses, by the airport code Cloudflare names them
+  with; `exclude_colos` goes over `colos`. When an endpoint answers its handshake, the scanner asks
+  its range (a /24, or a /48 for IPv6) for the data center once, over HTTPS on port 443 through the
+  endpoint's own dialer (`cdn-cgi/trace`), and keeps the answer for 10 minutes or until the network
+  changes. An endpoint left out loses no score. A range that does not tell its data center is used
+  with `exclude_colos` alone, and not with `colos`. The last way, and the endpoint in use after a
+  network change (WireGuard and AmneziaWG), are checked too.
+  - MASQUE has one range, so there is nothing else to choose: in auto mode WARP takes MASQUE only
+    when no other tunnel connects, if its data center is left out.
+  - When every endpoint that answers is left out, the scan finds nothing after `search_timeout`, and
+    the tunnel uses the profile's endpoint, as with `exclude_addresses`.
+  - With a `detour`, the data center is the one the detour's server reaches.
 
 ### Noise search
 
@@ -396,6 +411,8 @@ A DNS-looking noise for plain WireGuard, written by hand:
 | `scanner.enough` | warp, masque | integer, default `0` (4): a round ends once this many endpoints answered. |
 | `scanner.port_order` | warp, masque | string, default `""` (`random`): `random`, `given` (the order of `ports`) or `alternate-first` (4443, 8095, 8443, 443, 4500, 1701, 500, then the rest). Applies to new endpoints only. Another value is a config error. |
 | `scanner.exclude_addresses` | warp, masque | list of strings, default empty: addresses (all ports) or addresses and ports the scanner never probes nor uses. A value that is neither is a config error. |
+| `scanner.colos` | warp, masque | list of strings, default empty (all): the only Cloudflare data centers to use, by airport code (`FRA`), in either case. A value that is not three letters is a config error. |
+| `scanner.exclude_colos` | warp, masque | list of strings, default empty: data centers never to use, such as `DME`. |
 | `noise.fake_packet.mode` | warp, wireguard | `""`, `raw` or `quic`. |
 | `noise.fake_packet.packets` | warp, wireguard | Templates sent first, in the AmneziaWG `i1`–`i5` syntax. |
 | `mode` | warp | `wg`, `awg`, `masque` or `auto`. |

@@ -50,6 +50,7 @@ type masqueScanner struct {
 	key         string
 	traceDialer N.Dialer
 	probes      map[bool]warpscan.Probe // per HTTP/2, with the configured server name
+	colos       *edgescan.ColoFilter    // nil when every data center will do
 	noises      *masqueNoises           // the TLS and probes of the other server names, see h_noise.go
 
 	status *warpscan.Status
@@ -102,6 +103,7 @@ func newMASQUEScanner(ctx context.Context, logger log.ContextLogger, key string,
 		key:         key,
 		traceDialer: traceDialer,
 		status:      status,
+		colos:       edgescan.NewColoFilter(logger, probeDialer, options.Scanner),
 		// the HTTP/3 probe sends no opener yet: the opener of the tunnel goes in through
 		// warpscan.MASQUEProbeWithOpener (here, in newMASQUENoises and in h_warp.go)
 		probes: map[bool]warpscan.Probe{
@@ -129,6 +131,7 @@ func newMASQUEScanner(ctx context.Context, logger log.ContextLogger, key string,
 // the new one (see currentNetwork).
 func (s *masqueScanner) forgetNetwork() {
 	s.store.NetworkChanged()
+	s.colos.Reset()
 	s.access.Lock()
 	s.network = warpscan.NetworkInfo{}
 	s.access.Unlock()
@@ -377,6 +380,7 @@ func (s *masqueScanner) scanRound(ctx context.Context, http2 bool, exclude []net
 			Exclude:  exclude,
 			Probe:    probe,
 			Limit:    limit,
+			Colos:    s.colos,
 		})
 	}, http2)
 	s.save()
@@ -420,6 +424,10 @@ func (s *masqueScanner) tryLastWay(http2 bool, exclude []netip.AddrPort) net.Add
 	})
 	if err != nil {
 		s.logger.InfoContext(s.ctx, "WARP scanner: the last way, ", way.Target.AddrPort, versionSuffix(http2), ", does not answer: ", err, "; searching")
+		return nil
+	}
+	if err := s.colos.Check(s.ctx, way.Target.AddrPort.Addr()); err != nil {
+		s.logger.InfoContext(s.ctx, "WARP scanner: the last way, ", way.Target.AddrPort, versionSuffix(http2), ", is not used: ", err, "; searching")
 		return nil
 	}
 	s.status.Begin() // Found counts one scan out

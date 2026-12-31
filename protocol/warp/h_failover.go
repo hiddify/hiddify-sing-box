@@ -3,6 +3,7 @@ package warp
 import (
 	"bufio"
 	"context"
+	"errors"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -487,10 +488,11 @@ func (w *WARPEndpoint) scanWith(ctx context.Context, failover *warpFailover, exc
 			Network:  network.Name,
 			Exclude:  exclude,
 			Probe:    probe,
+			Colos:    w.colos(),
 		})
 		if err != nil {
 			lastErr = err
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || errors.Is(err, edgescan.ErrUnwantedColo) { // another noise leads to the same data centers
 				break
 			}
 			failed = append(failed, warpscan.NoiseMethod(noise))
@@ -552,6 +554,7 @@ func (w *WARPEndpoint) InterfaceUpdated(ctx context.Context) {
 	w.fruitless.Store(0)      //H
 	w.wakeRace()              //H: a wait for the next race ends: it was for the last network
 	w.withoutData.clear()     //H
+	w.colos().Reset()         //H: the same addresses may lead to other data centers
 	w.ratedNetwork.Store(nil) // the tunnel ratings wait for the new network's name
 	w.mtx.Lock()
 	inner := w.endpoint
@@ -651,10 +654,16 @@ func (w *WARPEndpoint) check(session *warpSession, networkChanged bool) {
 		w.logger.ErrorContext(w.ctx, err)
 		return
 	}
+	var unwanted error // it answers, but on the new network it leads to a data center that is left out
 	for range probeAttempts {
 		ctx, cancel := context.WithTimeout(session.ctx, 3*time.Second)
 		rtt, err := probe(ctx, failover.current)
 		cancel()
+		if err == nil && networkChanged {
+			if unwanted = w.colos().Check(session.ctx, failover.current.Addr()); unwanted != nil && session.ctx.Err() == nil {
+				break
+			}
+		}
 		if err == nil {
 			failover.book.Success(network, failover.current, rtt, time.Now())
 			w.saveScores(failover)
@@ -664,14 +673,20 @@ func (w *WARPEndpoint) check(session *warpSession, networkChanged bool) {
 			return
 		}
 	}
-	w.logger.WarnContext(w.ctx, "WARP: endpoint ", failover.current, " does not answer, looking for another")
+	if unwanted != nil {
+		w.logger.WarnContext(w.ctx, "WARP: endpoint ", failover.current, " answers, but ", unwanted, "; looking for another")
+	} else {
+		w.logger.WarnContext(w.ctx, "WARP: endpoint ", failover.current, " does not answer, looking for another")
+	}
 	results, err := w.search(session.ctx, failover, []netip.AddrPort{failover.current})
 	if err != nil {
 		// no endpoint answers: the network is down, not the endpoint in use
 		w.logger.WarnContext(w.ctx, err, ", keeping ", failover.current)
 		return
 	}
-	failover.book.Failure(network, failover.current, time.Now()) // another answers: this one is the problem
+	if unwanted == nil {
+		failover.book.Failure(network, failover.current, time.Now()) // another answers: this one is the problem
+	}
 	w.saveScores(failover)
 	best := results[0].AddrPort
 	replaced, err := w.replaceInner(session.done, failover.config, best.Addr().String(), best.Port())

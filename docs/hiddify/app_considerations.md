@@ -699,7 +699,8 @@ do about it. Items marked **Required** break or misbehave until they are handled
     default, a behaviour change: an API peer outside WARP's ranges is dialed last) and
     `profile.check_on_reject` (on by default).
   - scanner: `mode: stealth`, `probe_interval`, `probe_jitter`, `enough`, `port_order`,
-    `exclude_addresses`.
+    `exclude_addresses`, `colos` and `exclude_colos` (keep to, or stay away from, Cloudflare data centers by
+    airport code; the app's scanner settings have both).
   The NAT64 gateways are run by third parties, who see the tunnel's timing and volume: that is
   why `nat64` stays off unless the config asks for it. hiddify-core turns `opener`
   and `nat64` on only for `aether://` links, as Aether does by default, and `data_check` for every

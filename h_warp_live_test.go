@@ -145,3 +145,10 @@ func TestH_WARPLiveMASQUEDataCheck(t *testing.T) {
 		})
 	}
 }
+
+// The endpoint leads to a data center colos allows. When every endpoint is left out, the profile's is used
+// (hiddify-app#3203).
+func TestH_WARPLiveColos(t *testing.T) {
+	hWARPTrace(t, `"endpoints": [{"type": "warp", "tag": "warp", "scanner": {"enabled": true, "exclude_colos": ["DME"]}}]`)
+	hWARPTrace(t, `"endpoints": [{"type": "warp", "tag": "warp", "scanner": {"enabled": true, "colos": ["ZZZ"], "search_timeout": "10s"}}]`)
+}

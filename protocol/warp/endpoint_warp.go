@@ -15,6 +15,7 @@ import (
 	"github.com/sagernet/sing-box/adapter/endpoint"
 	"github.com/sagernet/sing-box/common/cloudflare"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/hiddify/edgescan"
 	"github.com/sagernet/sing-box/hiddify/portroam" //H
 	"github.com/sagernet/sing-box/hiddify/warpscan"
 	"github.com/sagernet/sing-box/log"
@@ -63,6 +64,9 @@ type WARPEndpoint struct {
 	failedModes   sync.Map              // H: auto mode: the tunnels that did not connect
 
 	ratedNetwork atomic.Pointer[warpscan.NetworkInfo] // H: the network the tunnels are rated on, see h_tunnel_rating.go
+
+	coloOnce sync.Once            // H: see colos in h_colo.go
+	coloKept *edgescan.ColoFilter // H
 
 	waitingDetour atomic.Pointer[string] // H: the detour a start waits for, see h_detour_wait.go
 

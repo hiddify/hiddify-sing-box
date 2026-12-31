@@ -108,6 +108,7 @@ type exclusion struct {
 	addresses map[netip.Addr]bool
 	addrPorts map[netip.AddrPort]bool
 	ports     []uint16
+	colos     *ColoFilter // leaves out the ranges known to lead to a data center it does not allow
 }
 
 func newExclusion(addrPorts []netip.AddrPort, options *option.WARPScannerOptions) exclusion {
@@ -134,7 +135,7 @@ func (e exclusion) has(addrPort netip.AddrPort) bool {
 		return true
 	}
 	address := addrPort.Addr().Unmap()
-	return e.addresses[address] || e.addrPorts[netip.AddrPortFrom(address, addrPort.Port())]
+	return e.colos.Rejects(address) || e.addresses[address] || e.addrPorts[netip.AddrPortFrom(address, addrPort.Port())]
 }
 
 // Excluded reports whether options' exclude_addresses or ports rule addrPort out: an endpoint the

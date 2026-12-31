@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -507,7 +508,7 @@ func (w *WARPEndpoint) watchHealth(session *warpSession) {
 			}
 		}
 		if w.mode == modeAuto {
-			if best := w.pickTunnel(w.raceModes(done)); best != "" && best != w.activeMode() {
+			if best := w.pickTunnel(w.raceModes(done, w.masqueUnwanted(session.ctx))); best != "" && best != w.activeMode() {
 				w.restart("auto mode: " + best + " gets through")
 				return
 			}
@@ -535,8 +536,9 @@ func (w *WARPEndpoint) chooseMode(session *warpSession) string {
 	if !w.waitDetour(done) { // the network and the race go through it
 		return ""
 	}
+	masqueUnwanted := w.masqueUnwanted(session.ctx)
 	if w.scannerEnabled() {
-		if tunnel := w.lastTunnel(); tunnel != "" {
+		if tunnel := w.lastTunnel(); tunnel != "" && !(masqueUnwanted && tunnel == modeMASQUE) {
 			// the tunnel connected last: its start checks its last way, and races when that does
 			// not answer; the network is named meanwhile, for the ratings
 			if !w.publish(done, func() { session.lastTunnel = true }) {
@@ -548,7 +550,7 @@ func (w *WARPEndpoint) chooseMode(session *warpSession) string {
 		}
 	}
 	detected := w.detectNetwork(session.ctx)
-	race := w.raceModes(done)
+	race := w.raceModes(done, masqueUnwanted)
 	select {
 	case network, ok := <-detected:
 		if ok && !w.publish(done, func() { session.network = &network }) {
@@ -574,6 +576,9 @@ func (w *WARPEndpoint) chooseMode(session *warpSession) string {
 		if !w.modeFailed(mode) {
 			left = append(left, mode)
 		}
+	}
+	if masqueUnwanted && len(left) > 1 { // it is the last resort
+		left = slices.DeleteFunc(left, func(mode string) bool { return mode == modeMASQUE })
 	}
 	if len(left) > 0 {
 		mode := w.orderTunnels(left)[0]
@@ -642,8 +647,8 @@ func (w *WARPEndpoint) pickTunnel(race tunnelRace) string {
 }
 
 // raceModes makes a handshake with each tunnel at once. A start that ends meanwhile gets no
-// answers and no silent tunnels.
-func (w *WARPEndpoint) raceModes(done <-chan struct{}) tunnelRace {
+// answers and no silent tunnels. MASQUE is not in it when its data center is left out (see masqueUnwanted).
+func (w *WARPEndpoint) raceModes(done <-chan struct{}, masqueUnwanted bool) tunnelRace {
 	ctx, cancel := context.WithTimeout(w.ctx, raceTimeout)
 	defer cancel()
 	go func() {
@@ -689,7 +694,7 @@ func (w *WARPEndpoint) raceModes(done <-chan struct{}) tunnelRace {
 		peer := netip.AddrPortFrom(addr, port)
 		probes[mode] = func(ctx context.Context) (time.Duration, error) { return probe(ctx, peer) }
 	}
-	if masqueIncluded {
+	if masqueIncluded && !masqueUnwanted {
 		if profile := w.profiles.usable(kindMASQUE); profile != nil {
 			probes[modeMASQUE] = func(ctx context.Context) (time.Duration, error) { return w.probeMASQUE(ctx, profile) }
 		}
