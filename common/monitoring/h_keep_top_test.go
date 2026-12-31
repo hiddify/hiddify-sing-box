@@ -229,9 +229,12 @@ func TestH_KeepTopNoneAnswers(t *testing.T) {
 	require.Eventually(t, func() bool { return round() == 1 }, 20*time.Second, 5*time.Millisecond, "all were gone through")
 	require.False(t, m.KeepTopSearching(), "none is available now")
 	require.Equal(t, []string{"p0", "p1"}, usedLazies(m, lazies), "the groups keep something to use")
-	require.Eventually(t, func() bool { return lazies[0].tests.Load() == 2 && lazies[1].tests.Load() == 2 }, 20*time.Second, 5*time.Millisecond)
+	// the one whose failing began the round may still be ending its test: that is not made again at once (joinRunningTest)
+	again := func() int32 { return lazies[0].tests.Load() + lazies[1].tests.Load() - 2 }
+	require.Eventually(t, func() bool { return again() >= 1 }, 20*time.Second, 5*time.Millisecond, "through them again")
 	time.Sleep(300 * time.Millisecond)
 	require.Equal(t, 1, round(), "it holds: no other round at once")
+	require.LessOrEqual(t, max(lazies[0].tests.Load(), lazies[1].tests.Load()), int32(2))
 	require.EqualValues(t, 1, lazies[2].tests.Load())
 
 	lazies[1].delay.Store(20)
