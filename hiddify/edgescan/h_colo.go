@@ -46,6 +46,7 @@ type ColoFilter struct {
 	logger        logger.ContextLogger
 	dialer        N.Dialer
 	only, exclude map[string]bool
+	urls          []string // TraceURLs
 
 	access sync.Mutex
 	ranges map[netip.Prefix]*coloAnswer
@@ -69,7 +70,7 @@ func NewColoFilter(logger logger.ContextLogger, dialer N.Dialer, options *option
 		}
 		return names
 	}
-	return &ColoFilter{logger: logger, dialer: dialer, only: set(options.Colos), exclude: set(options.ExcludeColos), ranges: make(map[netip.Prefix]*coloAnswer)}
+	return &ColoFilter{logger: logger, dialer: dialer, only: set(options.Colos), exclude: set(options.ExcludeColos), urls: TraceURLs, ranges: make(map[netip.Prefix]*coloAnswer)}
 }
 
 // Reset forgets the answers: on another network the same addresses lead elsewhere.
@@ -188,7 +189,7 @@ func (f *ColoFilter) lookup(ctx context.Context, addresses []netip.Addr) string 
 	colos := make(chan string, len(addresses))
 	for _, address := range addresses {
 		go func() {
-			for _, url := range TraceURLs {
+			for _, url := range f.urls {
 				colo, err := f.trace(ctx, address, url)
 				if err == nil {
 					colos <- colo
