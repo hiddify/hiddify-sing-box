@@ -101,6 +101,10 @@ var resetSupported = sync.OnceValue(func() error {
 	return nil
 })
 
+// pcapInt calls proc. The args may be pointers to Go memory, as those of Proc.Call: without the directive the compiler
+// does not know, the variable stays on the stack, and Npcap writes to where it was when the stack moves meanwhile.
+//
+//go:uintptrescapes
 func pcapInt(proc *windows.Proc, args ...uintptr) int {
 	r, _, _ := proc.Call(args...)
 	return int(int32(r))
