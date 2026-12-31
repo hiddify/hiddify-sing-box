@@ -1,6 +1,7 @@
 package wireguard
 
 import (
+	"net"
 	"reflect"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -92,6 +93,11 @@ func (w *Endpoint) hServesPeers() bool {
 // updatePeers gives the running device other peers: those it has keep their session keys, and the address
 // they were last heard from.
 func (w *Endpoint) updatePeers(peers []peerConfig, running map[[32]byte]int) error {
+	w.bindAccess.Lock() // the end of the endpoint waits for it
+	defer w.bindAccess.Unlock()
+	if !w.started.Load() {
+		return net.ErrClosed // meanwhile: the peers would stay in the closed device
+	}
 	endpoints := w.hPeers.Load().endpoints
 	options := make([]wireguard.PeerOptions, len(peers))
 	for i, peer := range peers {

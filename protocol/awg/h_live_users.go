@@ -3,6 +3,7 @@ package awg
 import (
 	"encoding/base64"
 	"encoding/hex"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,6 +37,9 @@ func (w *Endpoint) PrepareLiveUsers(options any) (func() error, error) {
 	if err != nil {
 		return nil, err
 	}
+	if sharesAddresses(w.hOptions.Peers) || sharesAddresses(next.Peers) {
+		return nil, nil
+	}
 	return func() error {
 		w.hOptions = next
 		w.peerUsers.Update(liveUsers(next.Peers))
@@ -48,6 +52,22 @@ func servesPeers(options option.AwgEndpointOptions) bool {
 	return len(options.Peers) > 0 && common.All(options.Peers, func(it option.AwgPeerOptions) bool {
 		return it.Address == "" && len(it.AllowedIPs) > 0 && len(it.Reserved) == 0
 	})
+}
+
+// sharesAddresses says that a range of addresses is of two peers. In the device it is of the one written last, so it
+// would have to be written again for each change of either.
+func sharesAddresses(peers []option.AwgPeerOptions) bool {
+	owners := make(map[netip.Prefix]bool)
+	for _, peer := range peers {
+		for _, prefix := range peer.AllowedIPs {
+			prefix = prefix.Masked()
+			if owners[prefix] {
+				return true
+			}
+			owners[prefix] = true
+		}
+	}
+	return false
 }
 
 // peerChanges is the UAPI configuration that makes the old peers the new ones. A peer with another

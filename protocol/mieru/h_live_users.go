@@ -19,7 +19,7 @@ func liveUsers(users []option.MieruUser) (names []string, secrets []string) {
 }
 
 func (h *Inbound) hInitUsers(users []option.MieruUser) {
-	h.hUsers, _ = inbound.NewUsers(liveUsers(users))
+	h.hUsers, _ = inbound.NewUsersByName(liveUsers(users))
 	h.hSecrets = make(map[string]string)
 	h.keepsSecrets(users)
 }

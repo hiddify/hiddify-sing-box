@@ -52,7 +52,7 @@ that goes through the endpoint.
 
 | Endpoint | A change of its users |
 |---|---|
-| `wireguard`, `awg` with `listen_port` | live (`peers`), see below. Replaced with `system` or `useIntegratedTun`, whose routes are of the peers, with a `tag`, a `fallback_address`, a domain as `address` or no `allowed_ips` in a peer, and when a peer that has an `address` comes, goes or changes; with `awg` when any peer has an `address` or `reserved` |
+| `wireguard`, `awg` with `listen_port` | live (`peers`), see below. Replaced with `system` or `useIntegratedTun`, whose routes are of the peers, with a `tag`, a `fallback_address`, a domain as `address` or no `allowed_ips` in a peer, and when a peer that has an `address` comes, goes or changes; with `awg` when any peer has an `address` or `reserved`, or when two share an address |
 | `openvpn-server` | live (`users`), see below. Replaced between no users and some users, and when a name has two passwords |
 | `ikev2-server`, `sstp-server`, `masque-server`, `tunnel_server` | replaced |
 | every client | replaced: its peers are its way out |
@@ -123,7 +123,8 @@ the end of the name instead, and move a user into it by changing the name:
   users with one name are counted together.
 - The counters of a removed user stay until the core stops, so the last traffic can still be read.
 - A list the server cannot take (a wrong UUID, a missing key, a peer twice) is an error of the hot reload,
-  and the server keeps the users it had.
+  and the server keeps the users it had. When something else of the same reload was applied before it, neither config runs whole: the next hot
+  reload then asks for a restart.
 - A mieru server holds a refused connection open for up to a minute on purpose, and a client goes on using
   it. Who tried before the user was added gets in after that, or at once with a restarted client.
 - hiddify-core's `srun` does a hot reload on `SIGHUP`, and restarts only when that is not possible.

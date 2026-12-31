@@ -53,9 +53,9 @@ func NewInbound(
 	options option.SSHInboundOptions,
 ) (adapter.Inbound, error) {
 
-	users := new(atomic.Pointer[map[string]hUser])                //H
-	hUsers, numbers := inbound.NewUsers(liveUsers(options.Users)) //H
-	users.Store(hUserMap(numbers, options.Users))                 //H
+	users := new(atomic.Pointer[map[string]hUser])                      //H
+	hUsers, numbers := inbound.NewUsersByName(liveUsers(options.Users)) //H
+	users.Store(hUserMap(numbers, options.Users))                       //H
 
 	serverConfig := &ssh.ServerConfig{}
 	if options.ServerVersion != "" {

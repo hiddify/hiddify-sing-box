@@ -33,7 +33,7 @@ type login struct{ list atomic.Pointer[loginList] }
 func NewLogins(users []auth.User) *Logins {
 	l := &Logins{}
 	var numbers []int
-	l.users, numbers = NewUsers(loginUsers(users))
+	l.users, numbers = NewUsersByName(loginUsers(users))
 	l.list.Store(newLoginList(users, numbers))
 	return l
 }
@@ -56,6 +56,9 @@ func newLoginList(users []auth.User, numbers []int) *loginList {
 func (l *Logins) Authenticator(ctx context.Context) (context.Context, *auth.Authenticator) {
 	list := l.list.Load()
 	if list.authenticator == nil {
+		if ctx.Value(loginKey{}) != nil { // of the inbound that has this one as its detour: it is not a login here
+			ctx = context.WithValue(ctx, loginKey{}, (*login)(nil))
+		}
 		return ctx, nil
 	}
 	checked := new(login)
@@ -67,7 +70,7 @@ func (l *Logins) Authenticator(ctx context.Context) (context.Context, *auth.Auth
 // connection has no user.
 func (l *Logins) Enter(ctx context.Context, conn io.Closer, onClose N.CloseHandlerFunc) (user string, newOnClose N.CloseHandlerFunc, loaded bool) {
 	checked, isLogin := ctx.Value(loginKey{}).(*login)
-	if !isLogin {
+	if !isLogin || checked == nil {
 		return "", onClose, true
 	}
 	name, hasUser := auth.UserFromContext[string](ctx)

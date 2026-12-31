@@ -22,6 +22,7 @@ type Users struct {
 	names   map[string]int
 	users   map[int]*liveUser
 	next    int
+	byName  bool // the name is a part of the login, see NewUsersByName
 }
 
 // userKey is what makes a user: with another secret it is another user, and the old secret ends. With only another name it is the same
@@ -49,6 +50,14 @@ func NewUsers(names []string, secrets []string) (*Users, []int) {
 	return users, numbers
 }
 
+// NewUsersByName is NewUsers for a protocol whose login has the name: another name is another user, also with the same
+// secret, and who signed in as the one who is gone does not go on as the new one.
+func NewUsersByName(names []string, secrets []string) (*Users, []int) {
+	users, numbers := NewUsers(names, secrets)
+	users.byName = true
+	return users, numbers
+}
+
 // Update numbers the users of a new list: give the numbers to the protocol library, then call apply.
 // Only apply ends the users who are gone, with their connections, so a list the library refuses
 // changes nothing, and nobody comes back in between.
@@ -63,7 +72,7 @@ func (u *Users) Update(names []string, secrets []string) (numbers []int, apply f
 	}
 	renamed := make(map[string]int) // by secret, users whose name is gone
 	for key, number := range u.numbers {
-		if !wanted[key] && key.secret != "" {
+		if !u.byName && !wanted[key] && key.secret != "" {
 			renamed[key.secret] = number
 		}
 	}

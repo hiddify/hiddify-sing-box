@@ -67,6 +67,7 @@ type Box struct {
 	ntpService          *ntp.Service
 	scope               *adapter.Scope
 	runningOptions      option.Options // H: base of a hot reload
+	halfReloaded        bool           // H: see errHalfReloaded
 	reloadAccess        sync.Mutex     // H
 	released            atomic.Bool    // H: closed, see hRelease
 }

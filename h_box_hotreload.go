@@ -83,6 +83,9 @@ func (s *Box) HotReloadWithResult(ctx context.Context, options *option.Options) 
 	if s.released.Load() {
 		return HotReloadResult{}, net.ErrClosed
 	}
+	if s.halfReloaded {
+		return HotReloadResult{}, errHalfReloaded
+	}
 	plan, err := planHotReload(s.ctx, s.runningOptions, *options, s.prepareLiveUsers)
 	if err != nil {
 		return HotReloadResult{}, err
@@ -95,6 +98,7 @@ func (s *Box) HotReloadWithResult(ctx context.Context, options *option.Options) 
 	}
 	if !plan.result.IsEmpty() {
 		if err = s.applyHotReload(ctx, plan); err != nil {
+			s.halfReloaded = plan.touched
 			return plan.result, err
 		}
 		s.logger.Info("hot reloaded: outbounds ", changesSummary(plan.result.Outbounds),
@@ -105,6 +109,10 @@ func (s *Box) HotReloadWithResult(ctx context.Context, options *option.Options) 
 	s.runningOptions = *options
 	return plan.result, nil
 }
+
+// errHalfReloaded: what runs is neither the config before a hot reload that failed nor the one after it, so what a new one
+// differs in is not known. Going back to the old config changed nothing, and removed users stayed.
+var errHalfReloaded = E.New("a hot reload failed after it had changed something: restart to apply a config")
 
 func changesSummary(changes HotReloadChanges) string {
 	return F.ToString(len(changes.Created), " created, ", len(changes.Replaced), " replaced, ", len(changes.Removed), " removed")
@@ -532,8 +540,12 @@ type hotReloadPlan struct {
 	inbounds    *hotReloadDiff
 	newOptions  option.Options
 	updateUsers []func() error // of the endpoints that keep running
-	ruleSetsNew bool           // the route rule-sets changed, so DNS rules must be rebuilt too
-	logLevel    log.Level      // the new level, when result.LogLevel
+
+	touched bool // something is changed already, so a failure leaves neither the old config nor the new one
+
+	liveInbounds map[string]bool // the inbounds that took a new list of users, see updateLiveUsers
+	ruleSetsNew  bool            // the route rule-sets changed, so DNS rules must be rebuilt too
+	logLevel     log.Level       // the new level, when result.LogLevel
 }
 
 // prepareUsers returns what gives an endpoint the users of its new options, or nil when it has to be replaced.
@@ -714,6 +726,9 @@ type hotReloadSelector interface {
 }
 
 func (s *Box) applyHotReload(ctx context.Context, plan *hotReloadPlan) error {
+	beforeInbounds := plan.result
+	beforeInbounds.Inbounds, beforeInbounds.Users = HotReloadChanges{}, nil
+	plan.touched = !beforeInbounds.IsEmpty() // the inbounds are the last ones, see updateLiveUsers
 	outbounds := plan.outbounds
 	// a tag that moves between outbound and endpoint first leaves its old manager
 	for tag, old := range outbounds.oldItems {
@@ -792,11 +807,12 @@ func (s *Box) applyHotReload(ctx context.Context, plan *hotReloadPlan) error {
 	if err := s.updateLiveUsers(plan); err != nil {
 		return err
 	}
+	plan.touched = true
 	for _, tag := range append(append([]string(nil), plan.result.Inbounds.Removed...), plan.result.Inbounds.Replaced...) {
 		s.hotReloadRemove(inbounds.oldItems[tag])
 	}
 	for _, tag := range inbounds.order {
-		if slices.Contains(plan.result.Users, tag) {
+		if plan.liveInbounds[tag] { // not plan.result.Users: an endpoint in it may have the same tag
 			continue
 		}
 		if err := s.hotReloadCreate(inbounds.newItems[tag]); err != nil {

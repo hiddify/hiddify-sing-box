@@ -16,7 +16,7 @@ func liveUsers(users []auth.User) (names []string, secrets []string) {
 }
 
 func (n *Inbound) hNumberUsers(users []auth.User) {
-	n.hUsers, _ = inbound.NewUsers(liveUsers(users))
+	n.hUsers, _ = inbound.NewUsersByName(liveUsers(users))
 }
 
 // UpdateLiveUsers implements adapter.LiveUsersInbound.

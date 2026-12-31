@@ -1,8 +1,11 @@
 package inbound
 
 import (
+	"context"
 	"testing"
 	"time"
+
+	"github.com/sagernet/sing/common/auth"
 
 	"github.com/stretchr/testify/require"
 )
@@ -103,4 +106,27 @@ func TestH_UsersWithAnotherName(t *testing.T) {
 	users, numbers = NewUsers([]string{"anna"}, []string{""})
 	again, _ = users.Update([]string{"ben"}, []string{""})
 	require.NotEqual(t, numbers, again)
+}
+
+// Where the name is a part of the login, a new user with the same password is not the one who is gone.
+func TestH_UsersByName(t *testing.T) {
+	users, _ := NewUsersByName([]string{"anna"}, []string{"1"})
+	numbers, apply := users.Update([]string{"cleo"}, []string{"1"})
+	apply()
+	require.NotEqual(t, 0, numbers[0])
+	_, _, loaded := users.Enter(0, make(hTestConn), nil)
+	require.False(t, loaded, "anna's login goes on as cleo")
+}
+
+// An inbound with users may have one without as its detour, which gets the same context.
+func TestH_LoginOfAnotherInbound(t *testing.T) {
+	outer, inner := NewLogins([]auth.User{{Username: "anna", Password: "1"}}), NewLogins(nil)
+	ctx, _ := outer.Authenticator(auth.ContextWithUser(context.Background(), "anna"))
+	name, _, loaded := outer.Enter(ctx, make(hTestConn), nil)
+	require.True(t, loaded)
+	require.Equal(t, "anna", name)
+	ctx, authenticator := inner.Authenticator(ctx)
+	require.Nil(t, authenticator)
+	_, _, loaded = inner.Enter(ctx, make(hTestConn), nil)
+	require.True(t, loaded, "it has no users to refuse")
 }

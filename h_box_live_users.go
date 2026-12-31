@@ -36,8 +36,10 @@ func (s *Box) updateLiveUsers(plan *hotReloadPlan) error {
 		if err := update(); err != nil {
 			return E.Cause(err, "hot reload: users of an endpoint")
 		}
+		plan.touched = true
 	}
 	var replaced []string
+	plan.liveInbounds = make(map[string]bool)
 	for _, tag := range plan.result.Inbounds.Replaced {
 		updated, err := s.updateUsersOf(plan.inbounds.oldItems[tag], plan.inbounds.newItems[tag])
 		if err != nil {
@@ -45,6 +47,8 @@ func (s *Box) updateLiveUsers(plan *hotReloadPlan) error {
 		}
 		if updated {
 			plan.result.Users = append(plan.result.Users, tag)
+			plan.liveInbounds[tag] = true
+			plan.touched = true
 		} else {
 			replaced = append(replaced, tag)
 		}

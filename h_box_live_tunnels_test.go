@@ -15,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/include"
 
 	"github.com/stretchr/testify/require"
 )
@@ -281,4 +283,65 @@ func TestH_LivePeersOfAClient(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, result.Users)
 	require.Equal(t, []string{"out"}, result.Outbounds.Replaced)
+}
+
+// An endpoint and an inbound may have the same tag, as those without one do: the inbound was removed and not made again
+// when the endpoint took new peers in the same reload.
+func TestH_LivePeersBesideAnInboundOfTheSameTag(t *testing.T) {
+	server := hStartLiveServer(t, hLiveProtocolOf(t, "wireguard"), hAnna)
+	reload := func(port int, users ...hLiveUser) box.HotReloadResult {
+		options := hParseOptions(t, server.ctx, server.config(users...))
+		inbound := hParseOptions(t, server.ctx, fmt.Sprintf(`{"inbounds":[{"type":"mixed","tag":"in","listen":"127.0.0.1","listen_port":%d}]}`, port))
+		options.Inbounds = inbound.Inbounds
+		result, err := server.box.HotReloadWithResult(context.Background(), &options)
+		require.NoError(t, err)
+		return result
+	}
+	reload(hFreeTCPPort(t), hAnna)
+	port := hFreeTCPPort(t)
+	result := reload(port, hAnna, hBen)
+	require.Equal(t, []string{"in"}, result.Users)
+	require.Equal(t, []string{"in"}, result.Inbounds.Replaced)
+	conn, err := net.Dial("tcp", fmt.Sprint("127.0.0.1:", port))
+	require.NoError(t, err, "the inbound is gone")
+	conn.Close()
+}
+
+// An address of two peers is of the later one. The other one has it once that one is gone.
+func TestH_LivePeersThatShareAnAddress(t *testing.T) {
+	for _, name := range []string{"wireguard", "awg"} {
+		t.Run(name, func(t *testing.T) {
+			protocol := hLiveProtocolOf(t, name)
+			peer := protocol.user
+			protocol.user = func(u hLiveUser) hObject {
+				return hWith(peer(u), hObject{"allowed_ips": []string{hPeerAddress(hAnna) + "/32"}})
+			}
+			server := hStartLiveServer(t, protocol, hAnna, hBen)
+			server.update(hAnna)
+			_, err := hDialTCP(server.client(hAnna), hEchoTCP(t))
+			require.NoError(t, err)
+		})
+	}
+}
+
+// One inbound took its new users and the next one refuses its list: neither config runs then, and going back to the old
+// one said that nothing had changed, while the first inbound went on with the new users.
+func TestH_HotReloadAfterOneThatFailedHalfway(t *testing.T) {
+	ctx := include.Context(context.Background())
+	ports := []int{hFreeTCPPort(t), hFreeTCPPort(t)}
+	config := func(first, second string) string {
+		return fmt.Sprintf(`{"log":{"disabled":true},"inbounds":[
+			{"type":"trojan","tag":"a","listen":"127.0.0.1","listen_port":%d,"users":[%s]},
+			{"type":"trojan","tag":"b","listen":"127.0.0.1","listen_port":%d,"users":[%s]}]}`, ports[0], first, ports[1], second)
+	}
+	const anna, ben, twice = `{"name":"anna","password":"1"}`, `{"name":"ben","password":"2"}`, `{"name":"x","password":"3"},{"name":"y","password":"3"}`
+	reload := func(instance *box.Box, config string) error {
+		options := hParseOptions(t, ctx, config)
+		return instance.HotReload(context.Background(), &options)
+	}
+	instance := hStartLiveBox(t, ctx, config(anna, anna))
+	require.Error(t, reload(instance, config(twice, ben)), "the first one refuses: nothing is changed")
+	require.NoError(t, reload(instance, config(ben, anna)))
+	require.Error(t, reload(instance, config(anna, twice)))
+	require.ErrorContains(t, reload(instance, config(ben, anna)), "restart")
 }
