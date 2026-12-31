@@ -67,6 +67,8 @@ func openFDs(t *testing.T) int {
 	return len(fds)
 }
 
+var probeOption = &decoyOption{decoy: "example.com"}
+
 func probeOf(remote net.Addr, probes *atomic.Int32) ProbeFunc {
 	return func(ctx context.Context, ttl int) (net.Conn, error) {
 		if probes != nil {
@@ -87,15 +89,14 @@ func TestH_MeasureHopClosesEverySocket(t *testing.T) {
 	closed.Close()
 	before := openFDs(t)
 	var probes atomic.Int32
-	if hop := measureHop(context.Background(), raw, probeOf(refused, nil), 0); hop != 0 {
+	if hop := measureHop(context.Background(), raw, probeOf(refused, nil), false, probeOption); hop != 0 {
 		t.Fatalf("a closed port: got hop %d, want 0", hop)
 	}
-	if hop := measureHop(context.Background(), raw, probeOf(ln.Addr(), &probes), 0); hop != ttlNearest-1 {
+	if hop := measureHop(context.Background(), raw, probeOf(ln.Addr(), &probes), false, probeOption); hop != ttlNearest-1 {
 		t.Fatalf("loopback: got hop %d, want %d (nearer than ttlNearest)", hop, ttlNearest-1)
 	}
-	// the coarse TTLs, then 3 and 4
-	if want := int32(len(hopCoarse) + 2); probes.Load() != want {
-		t.Fatalf("%d probes, want %d", probes.Load(), want)
+	if probes.Load() != hopPaths {
+		t.Fatalf("%d probes, want %d", probes.Load(), hopPaths)
 	}
 	if after := openFDs(t); after != before {
 		t.Fatalf("%d fds open before, %d after", before, after)
@@ -164,7 +165,7 @@ func TestH_WatchSeesAReachAfterClose(t *testing.T) {
 	c.Close()
 	c.Close()
 	c.watchDecoy(before)
-	if e := ttls.m["k"]; e.ttl() != 16 || e.fails != 0 {
+	if e := ttls.m["k"]; e.ttl() != 10 || e.fails != 0 {
 		t.Fatalf("a reach seen after Close must lower the TTL and not count as a failure: TTL %d, fails %d", e.ttl(), e.fails)
 	}
 }
@@ -176,8 +177,8 @@ func TestH_WatchJudgesByTheDecoyBytes(t *testing.T) {
 		closing unix.TCPInfo
 		want    int
 	}{
-		{"decoy acked, an alert still unacked", unix.TCPInfo{Bytes_acked: 1581, Unacked: 1, Bytes_received: 2800, State: unix.BPF_TCP_ESTABLISHED}, 16},
-		{"decoy acked, then reset by the peer", unix.TCPInfo{Bytes_acked: 1581, Bytes_received: 2800, State: unix.BPF_TCP_CLOSE}, 16},
+		{"decoy acked, an alert still unacked", unix.TCPInfo{Bytes_acked: 1581, Unacked: 1, Bytes_received: 2800, State: unix.BPF_TCP_ESTABLISHED}, 10},
+		{"decoy acked, then reset by the peer", unix.TCPInfo{Bytes_acked: 1581, Bytes_received: 2800, State: unix.BPF_TCP_CLOSE}, 10},
 		{"decoy resent, then acked", unix.TCPInfo{Bytes_acked: 1581, Total_retrans: 1, Bytes_retrans: 292, Bytes_received: 2800, State: unix.BPF_TCP_ESTABLISHED}, 17},
 		{"only a part of the decoy acked", unix.TCPInfo{Bytes_acked: 101, Unacked: 1, State: unix.BPF_TCP_ESTABLISHED}, 17},
 	} {
@@ -203,7 +204,7 @@ func TestH_ReadSpotsAnAnsweredDecoy(t *testing.T) {
 	for _, c := range []struct {
 		answer byte
 		want   int
-	}{{1, 17}, {2, 16}, {3, 17}} {
+	}{{1, 17}, {2, 10}, {3, 17}} {
 		ln, conn, _ := loopbackConn(t, &net.Dialer{})
 		d := testConn(t, conn, &decoyOption{})
 		sid := helloSessionID(serverHello(2))

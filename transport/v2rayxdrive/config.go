@@ -6,6 +6,8 @@ package v2rayxdrive
 
 import (
 	"maps"
+	"net"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -22,7 +24,7 @@ import (
 )
 
 // buildConfig mirrors Xray's XDriveConfig.Build (infra/conf/transport_method.go, Xray-core
-// v26.12.22, Mozilla Public License 2.0); h3 is whether the TLS ALPN is ["h3"] alone.
+// v26.12.31, Mozilla Public License 2.0); h3 is whether the TLS ALPN is ["h3"] alone.
 func buildConfig(options option.V2RayXDriveOptions, h3 bool) (*xdrive.Config, error) {
 	service := options.Service
 	switch service {
@@ -38,14 +40,15 @@ func buildConfig(options option.V2RayXDriveOptions, h3 bool) (*xdrive.Config, er
 		if len(options.Template) == 0 {
 			return nil, E.New(`xdrive: service "template" needs a "template" object`)
 		}
-	case "s3":
-		if options.S3 == nil {
-			return nil, E.New(`xdrive: service "s3" needs an "s3" object`)
-		}
+	case "s3", "db":
 	case "":
-		return nil, E.New(`xdrive: missing "service", use "google-drive", "template", "s3" or "local"`)
+		return nil, E.New(`xdrive: missing "service", use "google-drive", "template", "s3", "db" or "local"`)
 	default:
-		return nil, E.New(`xdrive: unknown "service": "`, service, `", use "google-drive", "template", "s3" or "local"`)
+		return nil, E.New(`xdrive: unknown "service": "`, service, `", use "google-drive", "template", "s3", "db" or "local"`)
+	}
+	endpoint, s3, err := storageOf(options)
+	if err != nil {
+		return nil, err
 	}
 	xmux := &splithttp.XmuxConfig{}
 	if options.Xmux != nil {
@@ -69,7 +72,7 @@ func buildConfig(options option.V2RayXDriveOptions, h3 bool) (*xdrive.Config, er
 		xmux.HMaxReusableSecs = rangeConfig(1800, 3000)
 	}
 	config := &xdrive.Config{
-		RemoteFolder:      options.RemoteFolder,
+		Endpoint:          endpoint,
 		Service:           service,
 		Secrets:           options.Secrets,
 		SegmentBytes:      options.SegmentBytes,
@@ -84,17 +87,78 @@ func buildConfig(options option.V2RayXDriveOptions, h3 bool) (*xdrive.Config, er
 		Xmux:              xmux,
 	}
 	if service == "s3" {
-		config.S3 = &xdrive.S3Config{
-			Endpoint:  options.S3.Endpoint,
-			Region:    options.S3.Region,
-			Bucket:    options.S3.Bucket,
-			PathStyle: options.S3.PathStyle == nil || *options.S3.PathStyle,
-		}
+		config.S3 = s3
 		if err := xdrive.ValidateS3Config(config); err != nil {
 			return nil, err
 		}
 	}
+	if service == "db" {
+		if db := options.DB; db != nil {
+			config.Db = &xdrive.DBConfig{
+				Prefix:          db.Prefix,
+				AutoCreateTable: db.AutoCreateTable,
+				DeleteBatchSize: db.DeleteBatchSize,
+				PrefetchCount:   db.PrefetchCount,
+				PrefetchBytes:   db.PrefetchBytes,
+				DisablePrefetch: db.DisablePrefetch,
+				MaxOpenConns:    db.MaxOpenConns,
+				MaxIdleConns:    db.MaxIdleConns,
+			}
+		}
+		if err := xdrive.ValidateDBConfig(config); err != nil {
+			return nil, err
+		}
+	}
 	return config, nil
+}
+
+// storageOf is the endpoint of the storage and, for S3, its settings. A bucket written as before Xray
+// 26.12.31 (s3.endpoint, s3.bucket and s3.path_style, with the key prefix in remote_folder) becomes its
+// URL, so the objects stay where they were.
+func storageOf(options option.V2RayXDriveOptions) (string, *xdrive.S3Config, error) {
+	if options.Service == "s3" && options.S3 != nil {
+		if old := options.S3; old.Endpoint != "" || old.Bucket != "" {
+			if options.Endpoint != "" || old.Prefix != "" {
+				return "", nil, E.New("xdrive: s3.endpoint and s3.bucket cannot be used together with endpoint or s3.prefix")
+			}
+			bucket, err := bucketURL(old.Endpoint, old.Bucket, old.PathStyle == nil || *old.PathStyle)
+			if err != nil {
+				return "", nil, err
+			}
+			if strings.Trim(options.RemoteFolder, "/") == "" {
+				return "", nil, E.New("xdrive: s3.bucket needs remote_folder, the prefix of the keys")
+			}
+			return bucket, &xdrive.S3Config{Region: old.Region, Prefix: options.RemoteFolder}, nil
+		}
+	}
+	endpoint := options.Endpoint
+	if endpoint == "" {
+		endpoint = options.RemoteFolder
+	} else if options.RemoteFolder != "" && options.RemoteFolder != endpoint {
+		return "", nil, E.New("xdrive: endpoint and remote_folder are the same setting and have different values")
+	}
+	if options.S3 == nil {
+		return endpoint, nil, nil
+	}
+	return endpoint, &xdrive.S3Config{Region: options.S3.Region, Prefix: options.S3.Prefix}, nil
+}
+
+func bucketURL(endpoint, bucket string, pathStyle bool) (string, error) {
+	if bucket == "" || strings.Contains(bucket, "/") {
+		return "", E.New("xdrive: s3 needs a bucket name without path separators")
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Host == "" {
+		return "", E.New("xdrive: s3.endpoint must be an http(s) URL")
+	}
+	if pathStyle {
+		return u.JoinPath(url.PathEscape(bucket)).String(), nil
+	}
+	if net.ParseIP(u.Hostname()) != nil {
+		return "", E.New("xdrive: path_style false needs an endpoint with a domain name")
+	}
+	u.Host = bucket + "." + u.Host
+	return u.String(), nil
 }
 
 func rangeConfig(from, to int32) *splithttp.RangeConfig {

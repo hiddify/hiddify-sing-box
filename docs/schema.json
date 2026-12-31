@@ -10258,6 +10258,21 @@
                   "type": "object",
                   "properties": {
                     "type": {
+                      "const": "webrtc"
+                    },
+                    "password": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
                       "const": "gecko"
                     },
                     "password": {
@@ -18428,6 +18443,21 @@
                   "properties": {
                     "type": {
                       "const": "salamander"
+                    },
+                    "password": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "webrtc"
                     },
                     "password": {
                       "type": "string"
@@ -27778,6 +27808,9 @@
             "service": {
               "type": "string"
             },
+            "endpoint": {
+              "type": "string"
+            },
             "remote_folder": {
               "type": "string"
             },
@@ -27838,6 +27871,9 @@
             "s3": {
               "$ref": "#/$defs/V2RayXDriveS3Options"
             },
+            "db": {
+              "$ref": "#/$defs/V2RayXDriveDBOptions"
+            },
             "xmux": {
               "$ref": "#/$defs/V2RayXHTTPXmuxOptions"
             },
@@ -27857,13 +27893,56 @@
         }
       ]
     },
+    "V2RayXDriveDBOptions": {
+      "type": "object",
+      "properties": {
+        "prefix": {
+          "type": "string"
+        },
+        "auto_create_table": {
+          "type": "boolean"
+        },
+        "delete_batch_size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "prefetch_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "prefetch_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "disable_prefetch": {
+          "type": "boolean"
+        },
+        "max_open_conns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "max_idle_conns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "additionalProperties": false
+    },
     "V2RayXDriveS3Options": {
       "type": "object",
       "properties": {
-        "endpoint": {
+        "region": {
           "type": "string"
         },
-        "region": {
+        "prefix": {
+          "type": "string"
+        },
+        "endpoint": {
           "type": "string"
         },
         "bucket": {

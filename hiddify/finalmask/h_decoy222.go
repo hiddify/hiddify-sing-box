@@ -47,11 +47,13 @@ func (m *decoy222Tcpmask) WrapConnClient(ctx context.Context, conn net.Conn, des
 	if !decoy222.OwnSocket(conn) {
 		return conn, nil
 	}
-	if m.decoy.Embedded() {
-		return decoy222.NewEmbedConn(ctx, conn, m.decoy)
-	}
-	// a probe goes to the address of this connection: the server may have others, farther or nearer
+	// what is dialed here goes to the address of this connection: the server may have others, farther or nearer
 	remote := xnet.DestinationFromAddr(conn.RemoteAddr())
+	if m.decoy.Embedded() {
+		return decoy222.NewEmbedConn(ctx, conn, m.decoy, func(ctx context.Context) (net.Conn, error) {
+			return dialer.DialTCP(ctx, remote)
+		})
+	}
 	return decoy222.NewConn(ctx, conn, m.decoy, func(ctx context.Context, ttl int) (net.Conn, error) {
 		return dialer.DialTCP(decoy222.ContextWithProbeTTL(ctx, ttl), remote)
 	})

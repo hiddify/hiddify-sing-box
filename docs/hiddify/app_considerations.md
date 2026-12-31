@@ -147,6 +147,14 @@ do about it. Items marked **Required** break or misbehave until they are handled
   `go.mod` and `test/go.mod`. The `firefox` fingerprint is now Firefox 148 and `safari` is
   Safari 26.3; `chrome` (and Xray's `hellochrome_auto`) is Chrome 155, as Xray from v26.11.9,
   which TSPU does not target yet. Nothing to change in configs.
+- **Hysteria2 obfs `webrtc`.** A profile may have `"obfs": {"type": "webrtc"}` now, from a link (`obfs=webrtc`), a Clash config or sing-box JSON. Nothing to
+  set in the app. See [Hysteria2 as a WebRTC call](features/protocols/hysteria2-webrtc.en.md).
+- **Xray-core v26.12.31.** finalmask and XDRIVE now use Xray v26.12.31 (`b1ed35bdafa1`), with libxray v1.261231.0 in
+  hiddify-core. The `replace` for `github.com/xtls/xray-core` in hiddify-core has to name the same commit of `hiddify/xray-core` as this
+  module. New: the finalmask `tsudoku`; XDRIVE's `endpoint`, service `db` and `s3.prefix`. Xray took `sudoku` out, this fork keeps it.
+  Old XDRIVE configs mean the same as before.
+- **XHTTP looks like Firefox or Safari over HTTP/2 when the uTLS fingerprint is theirs.** With nothing to set. A `User-Agent` in `headers`
+  is kept.
 - **Xray-core v26.12.22.** finalmask, KCP and XDRIVE now use Xray v26.12.22 (`cb0b20ee851d`), with
   libxray v1.261222.0 in hiddify-core. New masks: `turn` and `proxy-protocol`.
 - **XHTTP looks like Chrome over HTTP/2.** Always, with nothing to set. Without a `User-Agent` in

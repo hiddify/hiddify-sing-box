@@ -285,7 +285,7 @@ func TestH_SecondHelloAt(t *testing.T) {
 
 func TestH_RequestDecoyLength(t *testing.T) {
 	name := strings.Repeat("a.", 125) + "com"
-	for n := 1; n <= requestDecoyBytes; n++ {
+	for n := 1; n <= onePacket; n++ {
 		if d := requestDecoy("POST", "/api", name, n); len(d) != n {
 			t.Fatalf("n %d: %d bytes", n, len(d))
 		}

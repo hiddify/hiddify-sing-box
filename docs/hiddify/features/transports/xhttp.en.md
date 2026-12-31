@@ -45,9 +45,10 @@ you put a CDN in front of it. Without TLS (or REALITY), the requests are readabl
   the sequence number into a query parameter, a header or a cookie.
 - The HTTP version follows the TLS ALPN: no TLS or `http/1.1` is HTTP/1.1, `h2` is HTTP/2, and
   `h3` is HTTP/3 over QUIC (UDP). A server whose only ALPN is `h3` listens on UDP.
-- Over HTTP/2 the client looks like Chrome to whoever sees inside the TLS, such as a CDN: the same
+- Over HTTP/2 the client looks like a browser to whoever sees inside the TLS, such as a CDN: the same
   SETTINGS and window sizes, the same order of the headers, and the same priorities. The code is
-  Xray's own, so both clients send the same frames, whatever the uTLS fingerprint is. On iOS a
+  Xray's own, so both clients send the same frames. The browser is that of the uTLS fingerprint: Firefox and Safari are
+  themselves, with their `User-Agent`, and all others are Chrome. On iOS it is always Chrome, and a
   stream starts with a window of 256 KB, not Chrome's 6 MB, because a VPN process may use only
   50 MB there; the window grows with the speed.
 - Over REALITY the client speaks HTTP/2, as Xray's does; REALITY has no ALPN. It spoke HTTP/1.1,
@@ -135,7 +136,7 @@ A range field takes a string `"from-to"`, a single number, or `{"from": 1, "to":
 | `mode` | string | `auto` | `auto`, `packet-up`, `stream-up` or `stream-one`. On a server, a mode other than `auto` rejects requests of the other modes. |
 | `host` | string | TLS server name, then server address | HTTP Host of the requests. On the server, requests for another host are refused. |
 | `path` | string | `/` | Request path. It may carry a query (`/path?ed=2048`), which is sent with every request. |
-| `headers` | object | — | Extra request headers. Must not contain `Host`. Without a `User-Agent`, all headers of a Chrome `fetch()` are added. `chrome`, `edge`, `firefox` or `safari` as the `User-Agent` adds that browser's; `curl` and `golang` only set theirs. |
+| `headers` | object | — | Extra request headers. Must not contain `Host`. Without a `User-Agent`, all headers of a `fetch()` are added, those of the uTLS fingerprint's browser over HTTP/2 and Chrome's elsewhere. `chrome`, `edge`, `firefox` or `safari` as the `User-Agent` adds that browser's; `curl` and `golang` only set theirs. |
 | `x_padding_bytes` | range | `100-1000` | Length of the random padding added to each request and response. It cannot be 0. |
 | `x_padding_obfs_mode` | bool | `false` | Use the four options below for the padding. Off, the padding goes into the `Referer` query (client) and the `X-Padding` header (server), as older Xray does. |
 | `x_padding_placement` | string | `queryInHeader` | Where the padding goes: `queryInHeader`, `header`, `query` or `cookie`. |
@@ -174,7 +175,7 @@ A range field takes a string `"from-to"`, a single number, or `{"from": 1, "to":
 | `c_max_reuse_times` | range | `0` | How many proxy connections one HTTP connection serves before it is retired. |
 | `h_max_request_times` | range | `0` | How many HTTP requests one HTTP connection sends before it is retired. |
 | `h_max_reusable_secs` | range | `0` | Seconds after which an HTTP connection is no longer reused. |
-| `h_keep_alive_period` | integer | HTTP/2: Chrome's; HTTP/3: quic-go's | Keepalive period in seconds. Negative turns it off. |
+| `h_keep_alive_period` | integer | HTTP/2: the browser's; HTTP/3: quic-go's | Keepalive period in seconds. Negative turns it off. |
 
 A `0` means no limit.
 
@@ -234,7 +235,7 @@ your real proxy there.
 
 This is not Xray's `trustedXForwardedFor`, which lists header names, not addresses.
 
-Compatibility: tested in both directions against Xray 26.3.27 and 26.12.22. Option names are the
+Compatibility: tested in both directions against Xray 26.3.27, 26.12.22 and 26.12.31. Option names are the
 snake_case forms of Xray's names (`xPaddingBytes` is `x_padding_bytes`). Both sides must use the
 same path, padding placement and session/seq placement. A wrong option is a configuration error
 when the config loads.

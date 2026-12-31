@@ -51,6 +51,7 @@ an English and a Persian version.
 - [MasterDNS](features/protocols/masterdns.en.md): the MasterDnsVPN tunnel over public resolvers, with a small header, packet duplication over several resolvers and MTU tests; the server connects to the destination itself.
 - [Soar](features/protocols/soar.en.md): Lantern's DNS tunnel, every resolver a path of its own with fast loss recovery and resolver discovery, through the smart pool by default; `soar://` links.
 - [GooseRelay](features/protocols/gooserelay.en.md): send traffic through Google Apps Script to your own server, so the network sees only HTTPS to Google.
+- [Hysteria2 as a WebRTC call](features/protocols/hysteria2-webrtc.en.md): the obfs and finalmask `webrtc` makes the UDP flow look like a browser's video call, for servers of mihomo and Aetheria too.
 - [Call tunnel](features/protocols/call.en.md): carry proxy traffic inside a video call on VK, Blink, Telemost, Dion, WB Stream or Bitrix24, so it looks like a call to an allowed domestic service; not tested end to end (build tag `with_call`).
 - [Tunnel](features/protocols/tunnel.en.md): a reverse tunnel that reaches machines behind NAT through a public server.
 - [Bond](features/protocols/bond.en.md): split each connection over several outbounds at once and join it on the server, to add up throttled connections (build tag `with_bond`).
@@ -59,10 +60,10 @@ an English and a Persian version.
 
 - [XHTTP](features/transports/xhttp.en.md): Xray's XHTTP transport with its modes, padding, placements, XMUX, split download and the HTTP/2 of Chrome.
 - [mKCP](features/transports/kcp.en.md): Xray 26's mKCP over UDP for lossy or TCP-throttled networks, hidden by finalmask UDP masks (build tag `with_kcp`).
-- [XDRIVE](features/transports/xdrive.en.md): Xray's storage transport, a VLESS connection carried in files on Google Drive, S3 or another storage service, so the client never contacts the server (build tag `with_xdrive`).
+- [XDRIVE](features/transports/xdrive.en.md): Xray's storage transport, a VLESS connection carried in files on Google Drive, S3, a database or another storage service, so the client never contacts the server (build tag `with_xdrive`).
 - [Raw transport](features/transports/raw.en.md): the `raw` transport, so configs converted from Xray load.
 - [Custom gRPC paths](features/transports/grpc-custom-path.en.md): Xray-style multi-segment gRPC paths in `service_name`.
-- [finalmask](features/transports/finalmask.en.md): Xray's finalmask masks (fragment, noise, header-custom, xdns over UDP, TCP or DoH, udphop, merge, oob, decoy222, ghost, tcp-reset and more) on every connection an outbound dials.
+- [finalmask](features/transports/finalmask.en.md): Xray's finalmask masks (fragment, noise, header-custom, tsudoku, xdns over UDP, TCP or DoH, udphop, merge, oob, decoy222, ghost, tcp-reset and more) on every connection an outbound dials.
 - [mend](features/transports/mend.en.md): repairs the packets a bad line loses, for any proxy, with one setting on both ends; also carries proxies over TCP on UDP (draft, off by default).
 - [Shadowsocks simple-obfs server](features/transports/shadowsocks-obfs.en.md): a simple-obfs server on Shadowsocks inbounds, with a decoy when obfs or login fails.
 - [rmux](features/transports/rmux.en.md): one more multiplex protocol for many connections in one, next to smux, yamux and h2mux.

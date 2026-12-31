@@ -61,8 +61,8 @@ func hFirstRequest(t *testing.T, listener net.Listener) (sent []string) {
 	}
 }
 
-// The HTTP/2 of an XHTTP client is that of Xray's of the same version, which looks like Chrome's.
-// HIDDIFY_XRAY has to start with a version that has it (from 26.12.22).
+// The HTTP/2 of an XHTTP client is that of Xray's of the same version, which looks like that of the browser of the TLS fingerprint.
+// HIDDIFY_XRAY has to start with a version that has it (from 26.12.31).
 func TestH_XrayXHTTPChromium(t *testing.T) {
 	binary := hXrayBinaries(t)[0]
 	keyPEM, certPEM, err := tls.GenerateCertificate(nil, nil, time.Now, "example.com", time.Now().Add(time.Hour))
@@ -81,8 +81,9 @@ func TestH_XrayXHTTPChromium(t *testing.T) {
 			`, "h2_params": {"max_receive_buffer_per_stream": 1000000, "max_receive_buffer_per_connection": 3000000, "max_read_frame_size": 32768}`,
 		},
 	} {
-		for _, mode := range []string{"packet-up", "stream-one"} {
-			t.Run(params.name+"/"+mode, func(t *testing.T) {
+		for _, variant := range [][2]string{{"packet-up", "chrome"}, {"stream-one", "chrome"}, {"packet-up", "firefox"}, {"stream-one", "safari"}} {
+			mode, fingerprint := variant[0], variant[1]
+			t.Run(params.name+"/"+mode+"/"+fingerprint, func(t *testing.T) {
 				var listeners [2]net.Listener // one each: a client dials again when its connection ends
 				var ports [2]string
 				for i := range listeners {
@@ -98,7 +99,7 @@ func TestH_XrayXHTTPChromium(t *testing.T) {
 					"outbounds": [{"protocol": "vless", "settings": {"address": "127.0.0.1", "port": `+ports[0]+`,
 						"id": "`+hInteropUUID+`", "encryption": "none"},
 						"streamSettings": {"network": "xhttp", "xhttpSettings": {"mode": "`+mode+`", "path": "/xh"`+params.xray+`},
-							"security": "tls", "tlsSettings": {"serverName": "example.com", "fingerprint": "chrome",
+							"security": "tls", "tlsSettings": {"serverName": "example.com", "fingerprint": "`+fingerprint+`",
 								"certificates": [{"usage": "verify", "certificateFile": "`+certPath+`"}]}}}]
 				}`, xrayPort)
 				boxPort := hFreeTCPPort(t)
@@ -108,7 +109,7 @@ func TestH_XrayXHTTPChromium(t *testing.T) {
 					"outbounds": [{"type": "vless", "server": "127.0.0.1", "server_port": `+ports[1]+`,
 						"uuid": "`+hInteropUUID+`", "transport": {"type": "xhttp", "mode": "`+mode+`", "path": "/xh"`+params.singBox+`},
 						"tls": {"enabled": true, "server_name": "example.com", "certificate": [`+string(certJSON)+`],
-							"utls": {"enabled": true, "fingerprint": "chrome"}}}]
+							"utls": {"enabled": true, "fingerprint": "`+fingerprint+`"}}}]
 				}`, nil)
 				var sent [2][]string
 				for i, proxyPort := range []int{xrayPort, boxPort} {

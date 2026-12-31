@@ -1,4 +1,4 @@
-// Package finalmask applies Xray-core finalmask masks (fragment, noise, header-custom, sudoku,
+// Package finalmask applies Xray-core finalmask masks (fragment, noise, header-custom, tsudoku,
 // salamander, xdns, udphop, merge, oob, ...) to the connections a sing-box dialer opens. The masks
 // themselves are Xray-core's, except merge and oob; this package parses the Xray JSON form and
 // dials through the masks.
@@ -128,6 +128,8 @@ func newMaskConfig(maskType string, tcp bool) any {
 			return new(SNIFragmentMask)
 		case "sudoku":
 			return new(Sudoku)
+		case "tsudoku":
+			return new(Tsudoku)
 		case "xmc":
 			return new(XMC)
 		}
@@ -146,6 +148,8 @@ func newMaskConfig(maskType string, tcp bool) any {
 		return new(Salamander)
 	case "sudoku":
 		return new(Sudoku)
+	case "tsudoku":
+		return new(Tsudoku)
 	case "xdns":
 		return new(xdnsSettings)
 	case "xicmp":
@@ -156,6 +160,8 @@ func newMaskConfig(maskType string, tcp bool) any {
 		return new(Turn)
 	case "udphop":
 		return new(UDPHop)
+	case "webrtc":
+		return new(WebRTCMask)
 	}
 	return nil
 }

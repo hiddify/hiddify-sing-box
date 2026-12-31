@@ -10,7 +10,7 @@ import (
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
-func NewEmbedConn(context.Context, net.Conn, *Option) (net.Conn, error) {
+func NewEmbedConn(context.Context, net.Conn, *Option, func(ctx context.Context) (net.Conn, error)) (net.Conn, error) {
 	return nil, E.New("Decoy222 embed: not supported on this OS")
 }
 

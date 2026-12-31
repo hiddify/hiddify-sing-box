@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"golang.org/x/mod/semver"
 )
 
 // hInteropXHTTPOptions are XHTTP options as Xray and as we name them.
@@ -131,6 +132,9 @@ func TestH_XrayMaskedClients(t *testing.T) {
 			continue // other names for most masks
 		}
 		for _, masks := range hServerMasks {
+			if hasTsudoku := semver.Compare("v"+version, "v26.12.31") >= 0; strings.Contains(masks.config, `"sudoku"`) && hasTsudoku || strings.Contains(masks.config, `"tsudoku"`) && !hasTsudoku {
+				continue
+			}
 			t.Run(version+"/"+masks.name, func(t *testing.T) {
 				stream, transport := `"network": "raw"`, ""
 				if !masks.tcp {

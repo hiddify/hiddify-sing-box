@@ -104,7 +104,7 @@ require (
 	github.com/vishvananda/netns v0.0.5
 	github.com/xchacha20-poly1305/sing-trusttunnel v0.4.0-beta.1.0.20261203104253-3bafeabed757
 	github.com/xtaci/kcp-go/v5 v5.6.73 // the version of VayDNS: 5.7 cuts large packets and slows uploads, see TestH_DnsttKCPVersion
-	github.com/xtls/xray-core v1.260327.1-0.20261222153708-cb0b20ee851d
+	github.com/xtls/xray-core v1.260327.1-0.20261231044821-b1ed35bdafa1
 	github.com/yosida95/uritemplate/v3 v3.0.2
 	go.uber.org/zap v1.27.1
 	go4.org/netipx v0.0.0-20260823151212-3075585bcbeb
@@ -176,7 +176,6 @@ require (
 	github.com/google/certificate-transparency-go v1.3.2 // indirect
 	github.com/google/go-querystring v1.1.0 // indirect
 	github.com/google/gopacket v1.1.19 // indirect
-	github.com/gorilla/websocket v1.5.3 // indirect
 	github.com/grafov/m3u8 v0.0.0-20171211212457-6ab8f28ed427 // indirect
 	github.com/hdevalence/ed25519consensus v0.2.0 // indirect
 	github.com/huin/goupnp v1.3.0 // indirect
@@ -343,4 +342,4 @@ replace github.com/sagernet/sing-sstp => ./replace/sing-sstp
 
 tool github.com/sagernet/sing-ffi/cmd/sing-ffi
 
-replace github.com/xtls/xray-core => github.com/hiddify/xray-core v0.0.0-20261225112841-03dfb66a3b4f
+replace github.com/xtls/xray-core => github.com/hiddify/xray-core v0.0.0-20261231213228-c306a7844c5d

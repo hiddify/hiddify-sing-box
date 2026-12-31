@@ -11,8 +11,8 @@ import (
 
 func ttlDrop(n int) decoyDrop { return decoyDrop{kind: dropTTL, ttl: n} }
 
-func fakeHop(hop int, calls *atomic.Int32) func(int) int {
-	return func(int) int {
+func fakeHop(hop int, calls *atomic.Int32) func() int {
+	return func() int {
 		calls.Add(1)
 		return hop
 	}
@@ -21,7 +21,7 @@ func fakeHop(hop int, calls *atomic.Int32) func(int) int {
 func TestH_DecoyTTLSingleFlight(t *testing.T) {
 	c := newTTLCache()
 	var calls atomic.Int32
-	measure := func(int) int {
+	measure := func() int {
 		calls.Add(1)
 		time.Sleep(50 * time.Millisecond)
 		return 19
@@ -40,7 +40,7 @@ func TestH_DecoyTTLSingleFlight(t *testing.T) {
 		t.Fatalf("measured %d times", calls.Load())
 	}
 	for i, ttl := range got {
-		if ttl != 17 {
+		if ttl != 10 {
 			t.Fatalf("caller %d got %d", i, ttl)
 		}
 	}
@@ -65,27 +65,24 @@ func TestH_DecoyTTLTooNearOrUnknown(t *testing.T) {
 func TestH_DecoyTTLReachedStepsDown(t *testing.T) {
 	c := newTTLCache()
 	var calls atomic.Int32
-	measure := fakeHop(12, &calls)
+	measure := fakeHop(23, &calls)
 	if got := c.decoyTTL("k", measure); got != 10 {
 		t.Fatalf("got %d", got)
 	}
 	c.reached("k", ttlDrop(10))
 	c.reached("k", ttlDrop(10))
-	if got := c.decoyTTL("k", measure); got != 9 {
-		t.Fatalf("two reaches with TTL 10 must lower it once: got %d", got)
+	if got := c.decoyTTL("k", measure); got != 8 || calls.Load() != 2 {
+		t.Fatalf("a path of 10 hops at most must lower the TTL once and be measured again: got %d, measured %d times", got, calls.Load())
 	}
-	for i := 0; i < 6; i++ {
+	c.reached("k", ttlDrop(8))
+	if got := c.decoyTTL("k", fakeHop(7, &calls)); got != 5 {
+		t.Fatalf("a shorter path measured counts: got %d", got)
+	}
+	for c.m["k"].ttl() > 0 {
 		c.reached("k", ttlDrop(c.m["k"].ttl()))
 	}
-	if got := c.decoyTTL("k", measure); got != 4 {
-		t.Fatalf("margin capped at %d: got %d", ttlMaxMargin, got)
-	}
-	c.m["k"].hop = 5
-	if got := c.decoyTTL("k", measure); got != 0 {
-		t.Fatalf("hop 5, margin 8: got %d", got)
-	}
-	if calls.Load() != 3 {
-		t.Fatalf("every dial after a reach must measure again: measured %d times", calls.Load())
+	if got := c.decoyTTL("k", measure); got != 0 || calls.Load() != 4 {
+		t.Fatalf("hop %d: got %d, measured %d times", c.m["k"].hop, got, calls.Load())
 	}
 }
 
@@ -94,7 +91,7 @@ func TestH_DecoyTTLFailsInvalidate(t *testing.T) {
 	now := time.Now()
 	c.now = func() time.Time { return now }
 	var calls atomic.Int32
-	measure := fakeHop(19, &calls)
+	measure := fakeHop(12, &calls)
 	c.decoyTTL("k", measure)
 	c.failed("k", ttlDrop(c.m["k"].ttl()))
 	c.worked("k")
@@ -103,26 +100,28 @@ func TestH_DecoyTTLFailsInvalidate(t *testing.T) {
 		t.Fatalf("a success between two fails must keep the entry, measured %d times", calls.Load())
 	}
 	c.failed("k", ttlDrop(c.m["k"].ttl()))
-	if got := c.decoyTTL("k", measure); got != 18 || calls.Load() != 1 {
+	if got := c.decoyTTL("k", measure); got != 10 || calls.Load() != 1 {
 		t.Fatalf("two fails in a row must move the TTL, and not re-measure within %v: got %d, measured %d times", ttlRetry, got, calls.Load())
 	}
 	now = now.Add(ttlRetry + time.Second)
-	c.reached("k", ttlDrop(18))
-	if got := c.decoyTTL("k", measure); got != 17 || calls.Load() != 2 {
+	c.reached("k", ttlDrop(10))
+	if got := c.decoyTTL("k", measure); got != 8 || calls.Load() != 2 {
 		t.Fatalf("a reach must lower the TTL and re-measure: got %d, measured %d times", got, calls.Load())
 	}
-	c.reached("k", ttlDrop(17))
-	now = now.Add(ttlLifetime + time.Second)
-	if got := c.decoyTTL("k", measure); got != 16 || calls.Load() != 3 {
-		t.Fatalf("a re-measure keeps the margin a reach raised: got %d, measured %d times", got, calls.Load())
+	for range ttlFailLimit {
+		c.failed("k", ttlDrop(8))
 	}
+	if got := c.decoyTTL("k", measure); got != 10 || calls.Load() != 3 {
+		t.Fatalf("two fails after a reach must go back to the hop measured: got %d, measured %d times", got, calls.Load())
+	}
+	c.reached("k", ttlDrop(10))
 	now = now.Add(ttlLifetime + time.Second)
-	if got := c.decoyTTL("k", fakeHop(0, &calls)); got != 16 || calls.Load() != 4 {
+	if got := c.decoyTTL("k", fakeHop(0, &calls)); got != 8 || calls.Load() != 4 {
 		t.Fatalf("a failed re-measure keeps the hop: got %d, measured %d times", got, calls.Load())
 	}
-	now = now.Add(ttlRetry + time.Second)
-	if got := c.decoyTTL("k", fakeHop(12, &calls)); got != 10 || calls.Load() != 5 {
-		t.Fatalf("another hop starts with the usual margin: got %d, measured %d times", got, calls.Load())
+	now = now.Add(ttlLifetime + time.Second)
+	if got := c.decoyTTL("k", measure); got != 9 || calls.Load() != 5 {
+		t.Fatalf("a reach counts for %v: got %d, measured %d times", ttlLifetime, got, calls.Load())
 	}
 }
 
@@ -154,43 +153,42 @@ func TestH_TTLKeySeparatesNetworks(t *testing.T) {
 	}
 }
 
-func TestH_NeighbourGuess(t *testing.T) {
+func TestH_HopIsKnownPerIP(t *testing.T) {
 	c := newTTLCache()
 	now := time.Now()
 	c.now = func() time.Time { return now }
 	var calls atomic.Int32
-	first, second := "10.0.0.2>1.2.3.4:443", "10.0.0.2>1.2.3.9:8443"
-	if got := c.decoyTTL(first, fakeHop(19, &calls)); got != 17 || calls.Load() != 1 {
-		t.Fatalf("first server: TTL %d, measured %d times", got, calls.Load())
+	first, second := "10.0.0.2>1.2.3.4:443", "10.0.0.2>1.2.3.4:8443"
+	if got := c.decoyTTL(first, fakeHop(12, &calls)); got != 9 || calls.Load() != 1 {
+		t.Fatalf("first port: TTL %d, measured %d times", got, calls.Load())
 	}
-	if got := c.decoyTTL(second, fakeHop(12, &calls)); got != 17 || calls.Load() != 1 {
-		t.Fatalf("a neighbour in the /24 starts from the measured hop without probing: TTL %d, measured %d times", got, calls.Load())
+	now = now.Add(time.Hour)
+	if got := c.decoyTTL(second, fakeHop(8, &calls)); got != 9 || calls.Load() != 1 {
+		t.Fatalf("another port of the IP starts from the measured hop without probing: TTL %d, measured %d times", got, calls.Load())
 	}
-	for _, key := range []string{"10.0.0.2>1.2.4.9:443", "192.168.1.5>1.2.3.9:443"} {
+	if a, b := c.m[first].until, c.m[second].until; a != b {
+		t.Fatalf("the hop of one IP must be valid equally long for both ports: until %v and %v", a, b)
+	}
+	for _, key := range []string{"10.0.0.2>1.2.3.5:443", "192.168.1.5>1.2.3.4:443", "10.0.0.2>[2001:db8::1]:443", "10.0.0.2>[2001:db8::2]:443"} {
 		n := calls.Load()
 		if c.decoyTTL(key, fakeHop(19, &calls)); calls.Load() != n+1 {
 			t.Fatalf("%s must be measured", key)
 		}
 	}
 	n := calls.Load()
-	c.reached(second, ttlDrop(17))
-	if a, b := c.m[first].ttl(), c.m[second].ttl(); a != 17 || b != 16 {
-		t.Fatalf("after a reach on the guessed server: first %d, second %d", a, b)
+	c.reached(second, ttlDrop(9))
+	if a, b := c.m[first].ttl(), c.m[second].ttl(); a != 9 || b != 7 {
+		t.Fatalf("after a reach on the guessed port: first %d, second %d", a, b)
 	}
-	if got := c.decoyTTL(second, fakeHop(12, &calls)); got != 10 || calls.Load() != n+1 || c.m[second].guessed {
+	if c.hops[hopKeyOf(second)].hop != 0 {
+		t.Fatal("a reach must take the hop of the IP away from the next port")
+	}
+	now = now.Add(time.Second)
+	if got := c.decoyTTL(second, fakeHop(8, &calls)); got != 6 || calls.Load() != n+1 || c.m[second].guessed {
 		t.Fatalf("a wrong guess must be measured on the next dial: TTL %d, measured %d more times", got, calls.Load()-n)
 	}
-	if got := c.m[first].ttl(); got != 17 {
-		t.Fatalf("the first server changed to %d", got)
-	}
-	var near int
-	c.decoyTTL("10.0.0.2>5.6.7.8:443", func(expected int) int { near = expected; return expected })
-	if near != 12 {
-		t.Fatalf("a server elsewhere starts from the last hop measured: got %d", near)
-	}
-	_, none := netOf("k")
-	if local, network := netOf("a>[2001:db8:1:2::3]:443"); none != "" || local != "a" || network != "a>2001:db8:1::" {
-		t.Fatalf("netOf: %q, %q %q", none, local, network)
+	if got := c.m[first].ttl(); got != 9 {
+		t.Fatalf("the first port changed to %d", got)
 	}
 }
 

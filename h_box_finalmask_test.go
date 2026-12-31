@@ -112,17 +112,21 @@ func TestH_InboundFinalMaskTCP(t *testing.T) {
 	require.ErrorContains(t, instance.Start(), "has to be the last mask")
 }
 
-// hServerMasks are masks that both ends need. The same JSON is Xray's.
+// hServerMasks are masks that both ends need. The same JSON is Xray's: "sudoku" that of the
+// versions up to 26.12.22, "tsudoku" that of the later ones.
 var hServerMasks = []struct {
 	name   string
 	tcp    bool
 	config string
 }{
 	{"sudoku", true, `{"tcp": [{"type": "sudoku", "settings": {"password": "secret", "ascii": "prefer_entropy"}}]}`},
+	{"tsudoku", true, `{"tcp": [{"type": "tsudoku", "settings": {"password": "` + hInteropUUID + `", "paddingRate": 0.2}}]}`},
+	{"tsudoku-low-entropy", true, `{"tcp": [{"type": "tsudoku", "settings": {"password": "` + hInteropUUID + `", "lowEntropy": true}}]}`},
 	{"header-custom", true, `{"tcp": [{"type": "header-custom", "settings": {"clients": [[{"packet": [71, 69, 84, 32]}]], "servers": [[{"packet": [72, 84, 84, 80]}]]}}]}`},
 	{"xmc", true, `{"tcp": [{"type": "xmc", "settings": {"hostname": "mc.example.com", "password": "secret", "profiles": [{"username": "TestUser", "uuid": "00112233-4455-6677-8899-aabbccddeeff", "texturesValue": "dGV4dHVyZXM=", "texturesSignature": "c2lnbmF0dXJl"}]}}]}`},
-	{"proxy-protocol", true, `{"tcp": [{"type": "sudoku", "settings": {"password": "secret"}}, {"type": "proxy-protocol"}]}`},
+	{"proxy-protocol", true, `{"tcp": [{"type": "tsudoku", "settings": {"password": "` + hInteropUUID + `"}}, {"type": "proxy-protocol"}]}`},
 	{"salamander", false, `{"udp": [{"type": "salamander", "settings": {"password": "secret"}}]}`},
+	{"tsudoku-udp", false, `{"udp": [{"type": "tsudoku", "settings": {"password": "` + hInteropUUID + `", "paddingRate": 0.2}}]}`},
 	{"mkcp-legacy", false, `{"udp": [{"type": "mkcp-legacy", "settings": {"header": "srtp"}}]}`},
 	{"two", false, `{"udp": [{"type": "salamander", "settings": {"password": "secret"}}, {"type": "mkcp-legacy", "settings": {"value": "secret"}}]}`},
 }

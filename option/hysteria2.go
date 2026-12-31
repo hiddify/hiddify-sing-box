@@ -62,7 +62,7 @@ type Hysteria2ObfsGecko struct {
 }
 
 type _Hysteria2Obfs struct {
-	Type         string             `json:"type,omitempty" enum:"salamander,gecko"`
+	Type         string             `json:"type,omitempty" enum:"salamander,gecko,webrtc"`
 	Password     string             `json:"password,omitempty"`
 	GeckoOptions Hysteria2ObfsGecko `json:"-"`
 }
@@ -72,7 +72,7 @@ type Hysteria2Obfs _Hysteria2Obfs
 func (o Hysteria2Obfs) MarshalJSON() ([]byte, error) {
 	var v any
 	switch o.Type {
-	case C.Hysteria2ObfsTypeSalamander:
+	case C.Hysteria2ObfsTypeSalamander, C.Hysteria2ObfsTypeWebRTC: //H
 	case C.Hysteria2ObfsTypeGecko:
 		v = o.GeckoOptions
 	default:
@@ -88,7 +88,7 @@ func (o *Hysteria2Obfs) UnmarshalJSON(bytes []byte) error {
 	}
 	var v any
 	switch o.Type {
-	case C.Hysteria2ObfsTypeSalamander:
+	case C.Hysteria2ObfsTypeSalamander, C.Hysteria2ObfsTypeWebRTC: //H
 	case C.Hysteria2ObfsTypeGecko:
 		v = &o.GeckoOptions
 	default:
@@ -103,6 +103,7 @@ func (o *Hysteria2Obfs) UnmarshalJSON(bytes []byte) error {
 func (o Hysteria2Obfs) DescribeSchema(builder schema.Builder) (*schema.Node, error) {
 	return schema.DiscriminatedUnion(builder, "type", true, []schema.UnionVariant{
 		{Value: C.Hysteria2ObfsTypeSalamander},
+		{Value: C.Hysteria2ObfsTypeWebRTC}, //H
 		{Value: C.Hysteria2ObfsTypeGecko, StructType: reflect.TypeFor[Hysteria2ObfsGecko]()},
 	}, func(variant *schema.Node) error {
 		variant.Properties.Put("password", schema.StringNode())

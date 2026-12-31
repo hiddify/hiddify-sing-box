@@ -53,6 +53,7 @@
 - [MasterDNS](features/protocols/masterdns.fa.md): تونل MasterDnsVPN از راه resolverهای عمومی، با سربار کم، تکرار بسته‌ها روی چند resolver و آزمایش MTU؛ سرور خودش به مقصد وصل می‌شود.
 - [Soar](features/protocols/soar.fa.md): تونل DNS پروژهٔ Lantern، هر resolver یک مسیر جدا با بازیابی سریع از دست رفتن بسته‌ها و کشف resolver، به‌طور پیش‌فرض از راه مجموعهٔ هوشمند؛ لینک‌های `soar://`.
 - [GooseRelay](features/protocols/gooserelay.fa.md): ترافیک را از راه Google Apps Script به سرور خودتان می‌فرستد، پس شبکه فقط HTTPS به گوگل می‌بیند.
+- [Hysteria2 به شکل تماس WebRTC](features/protocols/hysteria2-webrtc.fa.md): مبهم‌سازی و ماسک `webrtc` جریان UDP را شبیه تماس تصویری مرورگر می‌کند، برای سرورهای mihomo و Aetheria هم.
 - [تونل تماس](features/protocols/call.fa.md): ترافیک پراکسی را درون یک تماس تصویری در VK، Blink، Telemost، Dion، WB Stream یا Bitrix24 می‌برد تا شبیه تماس با یک سرویس داخلی مجاز باشد؛ به‌طور کامل تست نشده است (build tag `with_call`).
 - [Tunnel](features/protocols/tunnel.fa.md): یک تونل معکوس که از راه یک سرور عمومی به دستگاه‌های پشت NAT می‌رسد.
 - [Bond](features/protocols/bond.fa.md): هر اتصال را هم‌زمان روی چند خروجی تقسیم می‌کند و در سرور به هم وصل می‌کند تا سرعت اتصال‌های محدودشده جمع شود (build tag `with_bond`).
@@ -61,10 +62,10 @@
 
 - [XHTTP](features/transports/xhttp.fa.md): ترنسپورت XHTTP از Xray با حالت‌ها، padding، جایگاه‌ها، XMUX، دانلود جداگانه و HTTP/2 کروم.
 - [mKCP](features/transports/kcp.fa.md): mKCP نسخهٔ Xray 26 روی UDP برای شبکه‌های پرافت یا شبکه‌هایی که TCP را کند می‌کنند، پنهان‌شده با ماسک‌های UDP در finalmask (build tag `with_kcp`).
-- [XDRIVE](features/transports/xdrive.fa.md): ترنسپورت ذخیره‌سازی Xray؛ اتصال VLESS در فایل‌هایی روی Google Drive، S3 یا سرویس ذخیره‌سازی دیگر حمل می‌شود و کلاینت هرگز به سرور وصل نمی‌شود (build tag `with_xdrive`).
+- [XDRIVE](features/transports/xdrive.fa.md): ترنسپورت ذخیره‌سازی Xray؛ اتصال VLESS در فایل‌هایی روی Google Drive، S3، پایگاه داده یا سرویس ذخیره‌سازی دیگر حمل می‌شود و کلاینت هرگز به سرور وصل نمی‌شود (build tag `with_xdrive`).
 - [ترنسپورت raw](features/transports/raw.fa.md): ترنسپورت `raw`، تا کانفیگ‌هایی که از Xray تبدیل شده‌اند بارگذاری شوند.
 - [مسیرهای دلخواه gRPC](features/transports/grpc-custom-path.fa.md): مسیرهای چندبخشی gRPC به سبک Xray در `service_name`.
-- [finalmask](features/transports/finalmask.fa.md): ماسک‌های finalmask از Xray (fragment، noise، header-custom، xdns روی UDP، TCP یا DoH، udphop، merge، oob، decoy222، ghost، tcp-reset و موارد دیگر) روی هر اتصالی که یک خروجی برقرار می‌کند.
+- [finalmask](features/transports/finalmask.fa.md): ماسک‌های finalmask از Xray (fragment، noise، header-custom، tsudoku، xdns روی UDP، TCP یا DoH، udphop، merge، oob، decoy222، ghost، tcp-reset و موارد دیگر) روی هر اتصالی که یک خروجی برقرار می‌کند.
 - [mend](features/transports/mend.fa.md): ترمیم بسته‌هایی که خط بد گم می‌کند، برای هر پروکسی، با یک تنظیم در هر دو طرف؛ پروکسی‌های TCP را هم روی UDP می‌برد (پیش‌نویس، خاموش مگر روشن شود).
 - [سرور simple-obfs در Shadowsocks](features/transports/shadowsocks-obfs.fa.md): یک سرور simple-obfs روی ورودی‌های Shadowsocks، با یک مقصد فریب وقتی obfs یا ورود شکست بخورد.
 - [rmux](features/transports/rmux.fa.md): یک پروتکل چندگانه‌سازی دیگر برای بردن چند اتصال در یک اتصال، در کنار smux، yamux و h2mux.

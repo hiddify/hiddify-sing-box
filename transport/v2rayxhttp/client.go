@@ -428,13 +428,9 @@ func createHTTPClient(dest M.Socksaddr, dialer N.Dialer, options *option.V2RayXH
 			},
 		}
 	case "2":
-		if keepAlivePeriod == 0 {
-			keepAlivePeriod = net.ChromeH2KeepAlivePeriod
-		}
-		if keepAlivePeriod < 0 {
-			keepAlivePeriod = 0
-		}
-		transport = hHTTP2Transport(dialContext, options.H2Params.Build(), keepAlivePeriod) //H
+		browser, userAgent := hBrowser(tlsConfig)                                                    //H
+		options = hWithUserAgent(options, userAgent)                                                 //H
+		transport = hHTTP2Transport(dialContext, options.H2Params.Build(), keepAlivePeriod, browser) //H
 	default:
 		httpDialContext := func(ctxInner context.Context, network string, addr string) (net.Conn, error) {
 			return dialContext(ctxInner)

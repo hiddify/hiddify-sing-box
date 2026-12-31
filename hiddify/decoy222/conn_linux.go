@@ -1,7 +1,7 @@
 //go:build linux
 
 // Ported from patterniha/Xray-core's "Decoy222" dialMode
-// (https://github.com/patterniha/Xray-core, transport/internet/decoy at abed16e3d026, Mozilla Public
+// (https://github.com/patterniha/Xray-core, transport/internet/decoy at 0ede5d30e090, Mozilla Public
 // License 2.0). Changes: the hop
 // probes go through the caller's dialer, the logs through sing-box's logger, no counters,
 // no memfd_create on Android.
@@ -62,18 +62,20 @@ func (c *decoyConn) usable(d decoyDrop) bool { return drops[d.kind].usable(c.ipv
 
 type decoyConn struct {
 	net.Conn
-	raw   syscall.RawConn
-	addr  *net.TCPAddr
-	ipv6  bool
-	opt   *decoyOption
-	ctx   context.Context
-	probe ProbeFunc
-	key   string
-	phase atomic.Int32
-	held  []byte
-	drop  decoyDrop
-	end   int
-	sent  time.Time
+	raw    syscall.RawConn
+	addr   *net.TCPAddr
+	ipv6   bool
+	opt    *decoyOption
+	ctx    context.Context
+	probe  ProbeFunc
+	key    string
+	phase  atomic.Int32
+	held   []byte
+	late   *time.Timer
+	drop   decoyDrop
+	end    int
+	sent   time.Time
+	before *unix.TCPInfo
 	// atomic: a proxy may Read on another goroutine than it Writes
 	sid      atomic.Pointer[[]byte]
 	reported atomic.Bool
@@ -153,7 +155,7 @@ func (c *decoyConn) spoof(p []byte, skip int, first bool) (int, error) {
 	}
 	if first {
 		// set before the send: the answer can arrive before decoySend returns
-		c.drop, c.end, c.sent = drop, len(pre)+len(plan.real), time.Now()
+		c.drop, c.end, c.sent, c.before = drop, len(pre)+len(plan.real), time.Now(), before
 		if drop.kind == dropTTL {
 			if sid := helloSessionID(plan.decoy); sid != nil && !bytes.Equal(sid, helloSessionID(p)) {
 				c.sid.Store(&sid)
@@ -171,7 +173,10 @@ func (c *decoyConn) spoof(p []byte, skip int, first bool) (int, error) {
 	}
 	sent += len(plan.real)
 	if first {
-		go c.watchDecoy(before)
+		go func() {
+			c.watchDecoy(before)
+			c.watchLimit("Decoy222")
+		}()
 	}
 	if plan.why != "" {
 		logWarning(c.ctx, "Decoy222: ", plan.how, " decoy sent to ", c.addr, " with ", drop, ", ", plan.why)
@@ -187,14 +192,10 @@ func (c *decoyConn) spoof(p []byte, skip int, first bool) (int, error) {
 	return len(p), nil
 }
 
-func (c *decoyConn) reportReached() {
-	if !c.reported.CompareAndSwap(false, true) {
-		return
-	}
-	logWarning(c.ctx, "Decoy222: the decoy sent with ", c.drop, " reached ", c.addr)
-	if c.key != "" {
-		ttls.reached(c.key, c.drop)
-	}
+// sentAgain: the first part went out a second time.
+func (c *decoyConn) sentAgain() bool {
+	info, _ := c.info()
+	return info != nil && c.before != nil && info.Total_retrans > c.before.Total_retrans
 }
 
 var md5Supported = sync.OnceValue(func() bool {
@@ -302,6 +303,33 @@ func (c *decoyConn) verdict(before, info *unix.TCPInfo) {
 	}
 }
 
+const (
+	keepIdle, keepInterval, keepCount, userTimeout = unix.TCP_KEEPIDLE, unix.TCP_KEEPINTVL, unix.TCP_KEEPCNT, unix.TCP_USER_TIMEOUT
+	// what a server sends again counts only as packets
+	newData = 1
+	// each time it does so Linux begins to count again, and it does after 1.2, 2.4 and 4.8 s
+	keepLost = 3
+)
+
+type socket = int
+
+func (c *decoyConn) traffic() traffic {
+	info, gone := c.info()
+	if !countsBytes(info) {
+		return traffic{}
+	}
+	return traffic{
+		confirmed: info.Bytes_acked,
+		received:  info.Bytes_received,
+		arrived:   uint64(info.Data_segs_in),
+		answers:   uint64(info.Segs_in - info.Data_segs_in),
+		resent:    uint64(info.Total_retrans) * uint64(info.Snd_mss),
+		waiting:   info.Retransmits > 0, // not while the server has no room
+		open:      !gone && info.State == unix.BPF_TCP_ESTABLISHED,
+		ended:     info.State == unix.BPF_TCP_CLOSE,
+	}
+}
+
 // socketRTT returns the round trip time of the socket in microseconds, 0 when it was not measured.
 func socketRTT(raw syscall.RawConn) (rttUs uint32, err error) {
 	err = raw.Control(func(fd uintptr) {
@@ -310,6 +338,17 @@ func socketRTT(raw syscall.RawConn) (rttUs uint32, err error) {
 		}
 	})
 	return
+}
+
+// probeState reads the state of a probe that wrote n bytes, ok is false once it is closed. It
+// uses only TCP_INFO, Android refuses the SIOCOUTQNSD ioctl to apps.
+func probeState(raw syscall.RawConn, n int) (s sentState, ok bool) {
+	info := tcpInfo(raw)
+	if info == nil || info.State != unix.BPF_TCP_ESTABLISHED {
+		return s, false
+	}
+	// the SYN counts as one byte acked
+	return sentState{n - int(info.Notsent_bytes), int(info.Bytes_acked) - 1, int(info.Sacked), int(info.Total_retrans)}, true
 }
 
 func setMD5(fd int, ip net.IP, key []byte) error {

@@ -58,6 +58,7 @@ its changes small and close to upstream so it can follow every sing-box release.
   [MasterDNS](docs/hiddify/features/protocols/masterdns.en.md),
   [Soar](docs/hiddify/features/protocols/soar.en.md),
   [GooseRelay](docs/hiddify/features/protocols/gooserelay.en.md),
+  [Hysteria2 as a WebRTC call](docs/hiddify/features/protocols/hysteria2-webrtc.en.md),
   [Call tunnel](docs/hiddify/features/protocols/call.en.md),
   [Tunnel](docs/hiddify/features/protocols/tunnel.en.md),
   [Bond](docs/hiddify/features/protocols/bond.en.md).

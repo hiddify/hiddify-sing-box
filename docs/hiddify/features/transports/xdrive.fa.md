@@ -30,8 +30,8 @@ XDRIVE ترنسپورت ذخیره‌سازی Xray-core است. کلاینت و 
 
 ## چطور کار می‌کند
 
-- کلاینت با نوشتن یک فایل اعلام با شناسهٔ تصادفی نشست در `remote_folder` نشست را باز می‌کند. سرور
-  پوشه را فهرست می‌کند، نشست را برمی‌دارد و در آن پاسخ می‌دهد.
+- کلاینت با نوشتن یک فایل اعلام با شناسهٔ تصادفی نشست در محل ذخیره‌سازی نشست را باز می‌کند. سرور
+  آن را فهرست می‌کند، نشست را برمی‌دارد و در آن پاسخ می‌دهد.
 - هر جهت دنباله‌ای از تکه‌هاست، فایل‌هایی تا اندازهٔ `segment_bytes`. داده‌ای که در `flush_interval_ms`
   نوشته شود در یک تکه می‌رود. خواننده هر `poll_interval_ms` سر می‌زند و وقتی چیزی نمی‌آید فاصله را تا
   `max_poll_interval_ms` بیشتر می‌کند.
@@ -92,10 +92,12 @@ XDRIVE ترنسپورت ذخیره‌سازی Xray-core است. کلاینت و 
 
 | فیلد | نوع | پیش‌فرض | معنا |
 |---|---|---|---|
-| `service` | string | — | `google-drive`، `s3`، `template` یا `local`. الزامی. |
-| `remote_folder` | string | — | پوشه: شناسهٔ پوشهٔ Drive، پیشوند کلید در S3، یا یک پوشهٔ محلی. |
-| `secrets` | فهرست رشته | — | `google-drive`: client id، client secret، refresh token. `s3`: access key id، secret access key و در صورت نیاز session token. `template`: مقدارهایی که درخواست‌هایش به آن‌ها اشاره می‌کنند. |
-| `s3` | object | — | برای `s3`: `endpoint`، `region`، `bucket`، `path_style` (پیش‌فرض `true`). |
+| `service` | string | — | `google-drive`، `s3`، `db`، `template` یا `local`. الزامی. |
+| `endpoint` | string | — | محل ذخیره‌سازی: شناسهٔ پوشهٔ Drive، نشانی یک bucket در S3 (`https://s3.example.org/bucket`)، یک پایگاه داده (پایین را ببینید) یا یک پوشهٔ محلی. |
+| `remote_folder` | string | — | نام قدیمی‌تر `endpoint`. در `s3` همراه `s3.bucket` پیشوند کلیدها است. |
+| `secrets` | فهرست رشته | — | `google-drive`: client id، client secret، refresh token. `s3`: access key id، secret access key و در صورت نیاز session token. `db`: نام کاربری و رمز، یا برای Redis فقط رمز. `template`: مقدارهایی که درخواست‌هایش به آن‌ها اشاره می‌کنند. |
+| `s3` | object | — | برای `s3`: `region` (پیش‌فرض `us-east-1`) و `prefix`، پیشوند کلیدها (پیش‌فرض `xdrive`). شکل قدیمی‌تر هنوز به‌جای `endpoint` کار می‌کند: `endpoint`، `bucket` و `path_style` (پیش‌فرض `true`) با پیشوند در `remote_folder`. |
+| `db` | object | — | برای `db`: `prefix` برای Redis؛ `auto_create_table` (پیش‌فرض `true`)، `delete_batch_size`، `prefetch_count`، `prefetch_bytes`، `disable_prefetch`، `max_open_conns` و `max_idle_conns` برای بقیه. |
 | `template` | object | — | برای `template`: درخواست‌های HTTP برای put، get، list و delete، مثل Xray. |
 | `segment_bytes` | number | `524288` | بزرگ‌ترین فایل تکه، حداکثر ۱۶ مگابایت. |
 | `flush_interval_ms` | number | `20` (`10` در Google Drive) | مدتی که نوشتن‌ها در یک تکه جمع می‌شوند. |
@@ -106,6 +108,14 @@ XDRIVE ترنسپورت ذخیره‌سازی Xray-core است. کلاینت و 
 | `hole_timeout_ms` | number | `30000` | مدت انتظار برای تکهٔ گم‌شده پیش از شکست نشست. |
 | `xmux` | object | ۴ اتصال روی Google Drive با h2، وگرنه ۱ | استفادهٔ دوباره از اتصال‌ها، همان فیلدهای `xmux` در XHTTP. |
 | `fronting_address`، `fronting_port` | string، number | — | این نشانی برای همهٔ میزبان‌های سرویس شماره‌گیری می‌شود؛ نام سرور در TLS همان نام میزبان می‌ماند. |
+
+پایگاه داده (`service` برابر `db`، در Xray از v26.12.31) یکی از این‌هاست. هر سرور جدول یا پیشوند خودش را لازم دارد:
+
+| `endpoint` | پورت پیش‌فرض |
+|---|---|
+| `mysql://host[:port]/database/table` | 3306 |
+| `postgres://host[:port]/database/table` | 5432 |
+| `redis://host[:port]/0` | 6379 |
 
 `tls` خروجی TLS درخواست‌ها به سرویس را تعیین می‌کند: `server_name`، `alpn` و `fingerprint` در uTLS.
 نام سروری که با `server` خروجی یکی باشد نادیده گرفته می‌شود، چون XDRIVE هرگز به آن‌جا وصل نمی‌شود.
@@ -118,6 +128,8 @@ XDRIVE ترنسپورت ذخیره‌سازی Xray-core است. کلاینت و 
 - **Google Drive: هر دو طرف را با هم به‌روز کنید.** Xray v26.12 چیدمان نشست روی Google Drive را عوض
   کرده و این فورک هم از آن پیروی می‌کند. کلاینت و سروری که یکی پیش و دیگری پس از این تغییر باشد، آن‌جا
   همدیگر را پیدا نمی‌کنند. سرویس‌های دیگر تغییری نکرده‌اند.
+- **S3: پیشوند یکسان در هر دو طرف.** Xray v26.12.31 نشانی bucket را در `endpoint` و پوشه را در `s3.prefix` می‌نویسد. کانفیگ به شکل قدیمی‌تر
+  همان فایل‌های پیشین را نشان می‌دهد، پس `remote_folder` آن همان `s3.prefix` طرف دیگر است.
 - `multiplex` (sing-mux) لازم نیست. داخل Mux.Cool اجرا می‌شود و فقط با سرور sing-box کار می‌کند.
 - ترنسپورت با تگ `with_xdrive` ساخته می‌شود که Makefile و hiddify-core آن را روشن می‌کنند.
 - Xray لینک اشتراک‌گذاری برای XDRIVE ندارد. hiddify-core خروجی JSON از Xray با XDRIVE را به لینک VLESS
@@ -128,8 +140,8 @@ XDRIVE ترنسپورت ذخیره‌سازی Xray-core است. کلاینت و 
   Google Drive سریع‌تر است (حلقهٔ عمیق‌تر اسلات‌ها، پیش‌خوانی، خواندن موازی، تازه‌سازی توکن در پس‌زمینه)
   و وقتی `concurrency`، `flush_interval_ms` و `max_poll_interval_ms` در کانفیگ ۰ باشند پیش‌فرض‌های
   خودش را دارد.
-- در هر دو جهت، TCP و UDP، روی سرویس `local` با Xray-core 26.12.22 و 26.11.9 آزموده شده است
-  (`h_xray_xdrive_interop_test.go`). با حساب واقعی Google Drive یا S3 آزموده نشده.
+- در هر دو جهت، TCP و UDP، روی سرویس `local` با Xray-core 26.12.31، 26.12.22 و 26.11.9 آزموده شده است
+  (`h_xray_xdrive_interop_test.go`). با حساب واقعی Google Drive یا S3 و با پایگاه داده آزموده نشده.
 
 ## منبع‌ها و قدردانی
 

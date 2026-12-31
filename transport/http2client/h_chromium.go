@@ -15,7 +15,7 @@ import (
 // With Config.HChromium a connection opens and goes on as Chromium's do, for whoever sees inside the TLS (a
 // CDN, a reverse proxy): SETTINGS and their order, the windows and when they are given back, the order of the
 // pseudo-headers and headers, the priority of a request and the size of DATA. The numbers are those of Xray's
-// common/http2 (XTLS/Xray-core#7674), which XHTTP uses; h_chromium_test.go compares the two on the wire.
+// common/http2 (XTLS/Xray-core#7674, #7733), which XHTTP uses; h_chromium_test.go compares the two on the wire.
 //
 // A stream may have 6 MB that nobody has read yet, as in Chromium. Where memory is short (h2window.Enabled)
 // h2window puts its own smaller window in the SETTINGS, and gives back what is read at once: the server would
@@ -122,7 +122,7 @@ func (w *frameWriter) hWriteChromium(id uint32, request Request) error {
 	w.encoder.WriteField(hpack.HeaderField{Name: ":authority", Value: request.Authority})
 	if request.Method != http.MethodConnect || request.Protocol != "" {
 		w.encoder.WriteField(hpack.HeaderField{Name: ":scheme", Value: request.Scheme})
-		w.encoder.WriteField(hpack.HeaderField{Name: ":path", Value: request.Path})
+		w.hWritePath(request.Path)
 	}
 	if request.Protocol != "" {
 		w.encoder.WriteField(hpack.HeaderField{Name: ":protocol", Value: request.Protocol})
@@ -142,6 +142,18 @@ func (w *frameWriter) hWriteChromium(id uint32, request Request) error {
 		err = w.WriteContinuation(id, w.headers.Len() == 0, fragment)
 	}
 	return err
+}
+
+// hWritePath writes :path as Chromium does, not for the table of the headers that come again, and with the first
+// :path of the static table. The encoder of x/net can only write "never indexed" in place of "not indexed".
+func (w *frameWriter) hWritePath(path string) {
+	if path == "/" || path == "/index.html" {
+		w.encoder.WriteField(hpack.HeaderField{Name: ":path", Value: path})
+		return
+	}
+	at := w.headers.Len()
+	w.encoder.WriteField(hpack.HeaderField{Name: ":path", Value: path, Sensitive: true})
+	w.headers.Bytes()[at] = 0x04
 }
 
 // hWakePing starts the PINGs again that Config.HPingOnlyWithStreams stopped when the last stream ended.

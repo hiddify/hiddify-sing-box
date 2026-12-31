@@ -3,6 +3,7 @@ package constant
 const (
 	Hysteria2ObfsTypeSalamander = "salamander"
 	Hysteria2ObfsTypeGecko      = "gecko"
+	Hysteria2ObfsTypeWebRTC     = "webrtc" //H: hiddify/webrtcobfs
 )
 
 const (

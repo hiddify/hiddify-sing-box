@@ -12,8 +12,9 @@ import (
 
 const kernelDecoys = false
 
+// newDecoyConn is never reached: see kernelDecoys.
 func newDecoyConn(context.Context, net.Conn, *decoyOption, ProbeFunc) (net.Conn, error) {
 	return nil, E.New("Decoy222 works only on Linux, Android and Windows")
 }
 
-func closeSilent(context.Context, net.Conn, syscall.RawConn) {}
+func watch(_ context.Context, conn net.Conn, _ syscall.RawConn) net.Conn { return conn }

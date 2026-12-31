@@ -1,5 +1,5 @@
 // Ported from patterniha/Xray-core's "Decoy222" dialMode
-// (https://github.com/patterniha/Xray-core, transport/internet/decoy at abed16e3d026, Mozilla Public
+// (https://github.com/patterniha/Xray-core, transport/internet/decoy at 0ede5d30e090, Mozilla Public
 // License 2.0). Changes: the hop
 // probes go through the caller's dialer, the logs through sing-box's logger, no counters, no WinDivert.
 
@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -239,6 +240,7 @@ func swapPlan(data []byte, start, end int, o *decoyOption) decoyPlan {
 		return decoyPlan{why: "swap: the ClientHello is not one whole record"}
 	}
 	whole := append(head, data[end:recEnd]...)
+	nameFirst(whole)
 	// the last few bytes go out as a record of their own after the decoy: some filters
 	// keep the first copy of a hello until bytes past it arrive, and put it back into a resend
 	framed := frame(data, start, end, recEnd)
@@ -275,9 +277,14 @@ func frame(data []byte, start, end, n int) []byte {
 }
 
 // helloPlan's decoy is Chrome 120's ClientHello: without a post-quantum key share it fits in
-// one packet.
+// one packet. The rest is not longer, so it fits in one too, even while shortResend keeps the
+// packets short: some filters keep the decoy, and put it back into the resend of the first part
+// until they have seen all of the rest.
 func helloPlan(data []byte, start, end int, o *decoyOption) decoyPlan {
-	decoy := ClientHello(o.decoy, utls.HelloChrome_120, o.least)
+	decoy := ClientHello(o.decoy, utls.HelloChrome_120, max(o.least, unpadded))
+	// frame makes two cuts
+	half := min((tlsRecordEnd(data)+1)/2+tlsRecordHeader, onePacket)
+	decoy = fillTicket(decoy, half-len(decoy))
 	framed := frame(data, start, end, len(decoy))
 	if decoy == nil || framed == nil {
 		return decoyPlan{why: "hello: the ClientHello is not whole in the write, or too short for the decoy"}
@@ -294,14 +301,19 @@ func hexPlan(data []byte, start, end int, o *decoyOption) decoyPlan {
 	return decoyPlan{real: framed[:n], decoy: refreshed(o.raw, o.fresh), tail: framed[n:], how: "hex"}
 }
 
-const requestDecoyBytes = 1200
+// onePacket is what every path carries in one packet
+const onePacket = 1200
+
+// unpadded is longer than any ClientHello with Chrome's padding. Chrome pads only short ones, never
+// one with a ticket as long as fillTicket's.
+const unpadded = 522
 
 func requestPlan(data []byte, _, _ int, o *decoyOption) decoyPlan {
 	verb, path, how := "GET", "/", "get"
 	if o.method == decoyPost {
 		verb, path, how = "POST", "/api", "post"
 	}
-	n := min(len(data)-1, requestDecoyBytes)
+	n := min(len(data)-1, onePacket)
 	return decoyPlan{real: data[:n], decoy: requestDecoy(verb, path, o.decoy, n), tail: data[n:], how: how}
 }
 
@@ -322,8 +334,11 @@ const (
 	sniLengthAt        = 2
 	sniListLengthAt    = 4
 	sniNameLengthAt    = 7
+	sessionTicket      = 35
 	// Windows and old OpenSSL servers refuse a first record under 6 bytes
 	firstCut = tlsRecordHeader + 6
+	// a name that begins before this is in the first packet. Some firewalls want an allowed one there
+	firstPacket = 1000
 )
 
 func u16(b []byte, at int) int { return int(binary.BigEndian.Uint16(b[at:])) }
@@ -442,6 +457,24 @@ func fakeSNIDecoy(hello []byte, start, end int, name string) (decoy []byte, err 
 	return append(d[:from], d[from+cut:]...), nil
 }
 
+// nameFirst moves a server name that is not in the first packet to the front of the extensions,
+// behind a GREASE one: Chrome sends them in a random order.
+func nameFirst(hello []byte) {
+	start, _, ok := sniSpan(hello)
+	if !ok || start < firstPacket {
+		return
+	}
+	at := start - sniNameAt
+	end := at + tlsExtensionHeader + u16(hello, at+2)
+	to, _ := helloExtensions(hello)
+	if to += 2; u16(hello, to)&0x0f0f == 0x0a0a {
+		to += tlsExtensionHeader + u16(hello, to+2)
+	}
+	name := append([]byte{}, hello[at:end]...)
+	copy(hello[to+len(name):end], hello[to:at])
+	copy(hello[to:], name)
+}
+
 func tlsRecordSplit(data []byte, cuts ...int) []byte {
 	if len(data) <= tlsRecordHeader || data[0] != tlsHandshakeRecord {
 		return nil
@@ -470,7 +503,7 @@ func tlsRecordSplit(data []byte, cuts ...int) []byte {
 }
 
 // ClientHello is a ClientHello of fingerprint id for name: of 24 the first one that has least
-// bytes or more and name early enough to be in the first packet, or else the last one.
+// bytes or more and name in the first packet, or else the last one.
 func ClientHello(name string, id utls.ClientHelloID, least int) (hello []byte) {
 	for range 24 {
 		u := utls.UClient(nil, &utls.Config{ServerName: name, InsecureSkipVerify: true}, id)
@@ -479,12 +512,53 @@ func ClientHello(name string, id utls.ClientHelloID, least int) (hello []byte) {
 		}
 		raw := u.HandshakeState.Hello.Raw
 		hello = append([]byte{0x16, 3, 1, byte(len(raw) >> 8), byte(len(raw))}, raw...)
-		if len(hello) >= least && bytes.Index(hello, []byte(name)) < 1000 {
+		if len(hello) >= least && bytes.Index(hello, []byte(name)) < firstPacket {
 			break
 		}
 		id.Seed = nil // a new shape for the randomized fingerprints
 	}
 	return hello
+}
+
+// fillTicket makes hello n bytes longer with a session ticket, as browsers send one to servers they
+// know.
+func fillTicket(hello []byte, n int) []byte {
+	if n <= 0 || hello == nil {
+		return hello
+	}
+	p, end := helloExtensions(hello)
+	for at := p + 2; at < end; at += tlsExtensionHeader + u16(hello, at+2) {
+		if u16(hello, at) != sessionTicket {
+			continue
+		}
+		// the lengths of the extension, of all of them, of the ClientHello and of its record
+		for _, length := range []int{at + 2, p, tlsRecordHeader + 2, 3} {
+			addU16(hello, length, n)
+		}
+		ticket := make([]byte, n)
+		_, _ = rand.Read(ticket)
+		return slices.Insert(hello, at+tlsExtensionHeader, ticket...)
+	}
+	return hello
+}
+
+// probeBytes is how many bytes of its ClientHello a probe keeps back: nine for its first TTLs, one
+// that surely arrives, up to fourteen for the TTLs below and one that never goes out.
+const probeBytes = 25
+
+// probeHello is a ClientHello like the decoy's, nil when the decoy is none. Its first packet has
+// to hold the whole name: some firewalls want an allowed one there.
+func (o *decoyOption) probeHello() []byte {
+	for range 24 {
+		hello := refreshed(o.raw, o.fresh)
+		if o.method != decoyHex {
+			hello = ClientHello(o.decoy, utls.HelloChrome_120, 0)
+		}
+		if _, end, ok := sniSpan(hello); ok && end <= len(hello)-probeBytes {
+			return hello
+		}
+	}
+	return nil
 }
 
 func freshSpans(h []byte) (spans [][2]int) {

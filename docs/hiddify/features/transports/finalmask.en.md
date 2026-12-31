@@ -14,7 +14,7 @@ take dial fields). The JSON is the same as Xray's `streamSettings.finalmask`.
   masks, or the server cannot read the traffic.
 - To change how a connection looks on the wire without changing the protocol: split the TLS
   ClientHello (`fragment`), send junk UDP packets before a WireGuard or QUIC handshake (`noise`),
-  or obfuscate UDP with a password (`salamander`).
+  or obfuscate UDP with a password (`salamander`, `tsudoku`). Both work under Hysteria2.
 
 ## How it gets past filtering
 
@@ -25,7 +25,7 @@ does not start the flow. Header and wrapping masks make the traffic look like an
 like random bytes.
 
 Masks that only change sizes and timing (`fragment`, `sni-fragment`, `merge`, `oob`, `mirage`, `ghost`, `noise`) and `tcp-reset` work with any
-server. Masks that change the content (headers, `salamander`, `sudoku`, `xdns`, `xicmp`, `xmc`,
+server. Masks that change the content (headers, `salamander`, `tsudoku`, `webrtc`, `sudoku`, `xdns`, `xicmp`, `xmc`,
 `mkcp-legacy`, `realm`) need the same mask on the server, which means an Xray or Hiddify server
 configured for it, and so does `proxy-protocol`. `turn` needs only a TURN server: the proxy server sees plain
 packets from the relay. `udphop` needs a server that listens on every port it hops to. A mask does not help when
@@ -52,7 +52,7 @@ DNS resolvers and `turn` through a relay, so the server's own address is never c
   whose peers have no `address` is a server and has them on that port, for the packets of all its peers. With the
   `address` of a peer it is a client: the masks are on its way to the peer, and it does not listen. An AmneziaWG endpoint uses the masks to reach its
   peers only.
-- The masks are Xray-core's own code (from Xray-core v26.12.22), except `merge`, `oob` and
+- The masks are Xray-core's own code (from Xray-core v26.12.31), except `sudoku`, which Xray had up to v26.12.22, `merge`, `oob` and
   `decoy222`, which come from patterniha's Xray-core, and `ghost` and `tcp-reset`, which come from GFW-knocker's; their behavior and settings follow Xray's documentation for
   `finalmask`. Xray's inbound-only `filter` mask is not available.
 
@@ -116,7 +116,8 @@ Supported mask types:
 | `sni-fragment` | yes | — | Sends the TLS ClientHello in small pieces up to the end of the server name and the rest in one write, with a limit on all the pauses together. Hiddify's own. | see below |
 | `fake-ttl` | yes | — | Sends a fake (a ClientHello naming `sni`, or `packet`) before the first write with a TTL too small to reach the server; the kernel then retransmits the real bytes in its place. No root, Linux and Android only. See [SNI spoof without root](../sni-spoof-fake-ttl.en.md). | `sni`, `packet`, `ttl` |
 | `header-custom` | yes | yes | Adds custom bytes the server expects (a fake protocol header). | TCP: `clients`, `servers`, `errors`; UDP: `mode`, `client`, `server` |
-| `sudoku` | yes | yes | Sudoku obfuscation, keyed by a password. | `password`, `ascii`, `customTable`, `customTables`, `paddingMin`, `paddingMax` |
+| `tsudoku` | yes | yes | Makes the bytes look like another code with a key: TCP and UDP, 1.25 times as many bytes. In Xray from v26.12.31. | see below |
+| `sudoku` | yes | yes | The older Sudoku obfuscation, keyed by a password. Xray has it only up to v26.12.22; for a newer server use `tsudoku`. | `password`, `ascii`, `customTable`, `customTables`, `paddingMin`, `paddingMax` |
 | `xmc` | yes | — | Makes the stream look like a Minecraft connection. | see below |
 | `proxy-protocol` | yes | — | Sends a PROXY protocol header with the client's address first. Put it last in `tcp`. | `version` (`1` or `2`, default `2`) |
 | `noise` | — | yes | Sends random or fixed packets before the real ones; a `type` `exp` packet is built from an expression. | `noise` (list of `rand`, `randRange`, `type`, `packet`, `delay`, `gen`, `count`), `reset`, `script` |
@@ -127,6 +128,7 @@ Supported mask types:
 | `realm` | — | yes | Connects to the peer through NAT hole punching, using STUN servers and a rendezvous URL. | `url` (`realm://` or `realm+http://`), `stunServers`, `tlsConfig` |
 | `udphop` | — | yes | Port hopping: moves the UDP flow to another server port, and another local socket, every few seconds or per connection. | see below |
 | `turn` | — | yes | Sends the UDP flow through a TURN relay, as a video call does. | see below |
+| `webrtc` | — | yes | Makes the UDP flow look like a WebRTC call: STUN, DTLS and SRTP. See [Hysteria2 as a WebRTC call](../protocols/hysteria2-webrtc.en.md). | `password` |
 
 An unknown type, a TCP-only type in `udp` (or the other way round) or bad settings is a
 configuration error that names the mask, such as `finalmask.tcp[0] fragment`.
@@ -269,6 +271,33 @@ unchanged. Do not put it under another mask that splits the ClientHello (`fragme
 `{"type": "oob", "settings": {"bytes": [0, 32]}}` after the link's other masks. It needs a real
 TCP socket: through a `detour` it does nothing.
 
+`tsudoku` settings, the same on both sides:
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `password` | string | — | A UUID, the key. Required. |
+| `paddingRate` | number | `0` | Padding, 0 to 1: how many more symbols than the data needs. Each side can have its own. |
+| `lowEntropy` | boolean | `false` | Bytes that look less random, for a filter that blocks what looks fully random. |
+
+A Hysteria2 outbound with it:
+
+```json
+{
+  "type": "hysteria2",
+  "server": "example.com",
+  "server_port": 443,
+  "password": "...",
+  "tls": { "enabled": true, "server_name": "example.com", "alpn": ["h3"] },
+  "finalmask": {
+    "udp": [{ "type": "tsudoku", "settings": { "password": "bf000d23-0752-40b4-affe-68f7707a9661" } }]
+  }
+}
+```
+
+It hides the protocol and does not encrypt: the protocol inside still has to. Over UDP each packet gets 1.25 times as long, more with
+`paddingRate`, so a QUIC packet no longer fits in one IP packet and is sent in fragments, which some networks drop. `sudoku` and
+`tsudoku` do not understand each other.
+
 `decoy222` settings:
 
 | Field | Type | Default | Meaning |
@@ -279,13 +308,18 @@ TCP socket: through a `detour` it does nothing.
 |---|---|
 | `strict` | Closes a connection that cannot get its decoy. Without it, the connection goes on without one, and the log says why. |
 | method | `hello` (default): the ClientHello of Chrome 120 for the name. `swap`: the real ClientHello with the name exchanged. `hex`: the bytes given in place of the name. `get`, `post`: an HTTP request for the name. `embed`: the decoy is inside the real ClientHello, as an extension the server ignores, and only what is before it is lost first. |
-| drop | How the decoy is lost. `auto` (default): measures how many hops away the server is and sends the decoy with a TTL two below, and tries `md5` and `ipopt` where that does not work. `1` to `255`: this TTL. `md5`: with a TCP MD5 signature, which the server refuses (Linux). `ipopt`: with IP options (IPv4). |
+| drop | How the decoy is lost. `auto` (default): measures how many hops away the server is and sends the decoy with a TTL that is lower by at least two and a quarter of the way, and goes at most ten hops far unless the filter is farther. It tries `md5` and `ipopt` where that does not work. `1` to `255`: this TTL. `md5`: with a TCP MD5 signature, which the server refuses (Linux). `ipopt`: with IP options (IPv4). |
 
 `decoy222` works on the socket: put it last in `tcp`, and under no mask that splits the ClientHello
 (`fragment`, `sni-fragment`, `tls_fragment`). It cannot be used with `tcp_fast_open`. Through a `detour` it does nothing, as the
 filter does not see that ClientHello. The kernel decoys work on Linux, Android and Windows 10 1703 and later. On
 Apple's systems only `embed` can work, so the other methods with a name become `embed` there, and `strict` and `hex`
-fail to load. `embed` needs a uTLS fingerprint. Xray's `transmitfile` is accepted and changes nothing: on Windows the
+fail to load. `embed` needs a uTLS fingerprint. Without a TTL it begins with 1, and when a connection gets no answer it looks for one that works, up to
+8, and sends the ClientHello again on a new connection.
+
+A filter that did not see the decoy, or does not allow its name for this IP, may let the handshake through and stop the connection some
+packets later. Such a connection is closed after 6 to 12 seconds, with a warning in the log, and not when the system has a
+TCP user timeout for it. Xray's `transmitfile` is accepted and changes nothing: on Windows the
 mask always works that way, and never loads the WinDivert driver, so `md5` does not work there.
 
 `ghost` settings:

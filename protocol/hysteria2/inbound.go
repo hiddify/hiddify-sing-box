@@ -57,6 +57,9 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 	var salamanderPassword string
 	var geckoPassword string
 	var geckoMinPacketSize, geckoMaxPacketSize int
+	if options.FinalMask, options.Obfs, err = hWebRTCObfs(options.Obfs, "", options.Realm != nil, options.FinalMask); err != nil { //H
+		return nil, err //H
+	} //H
 	if options.Obfs != nil {
 		if options.Obfs.Password == "" {
 			return nil, E.New("missing obfs password")

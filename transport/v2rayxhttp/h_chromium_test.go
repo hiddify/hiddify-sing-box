@@ -7,24 +7,31 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	boxTLS "github.com/sagernet/sing-box/common/tls"
 	"github.com/sagernet/sing-box/hiddify/h2window"
+	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common/logger"
 
 	"github.com/stretchr/testify/require"
+	xhttp2 "github.com/xtls/xray-core/common/http2"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/hpack"
 )
 
 // hFirstFrames returns what a client with these options sends to open a connection and a stream.
-func hFirstFrames(t *testing.T, content string) (settings []http2.Setting, window uint32, headers *http2.MetaHeadersFrame) {
-	options := hOptions(t, content)
+func hFirstFrames(t *testing.T, content string, tlsConfig boxTLS.Config) (settings []http2.Setting, window uint32, headers *http2.MetaHeadersFrame) {
+	browser, userAgent := hBrowser(tlsConfig)
+	parsed := hOptions(t, content)
+	options := hWithUserAgent(&parsed.V2RayXHTTPBaseOptions, userAgent)
 	client, server := net.Pipe()
 	defer server.Close()
-	transport := hHTTP2Transport(func(context.Context) (net.Conn, error) { return client, nil }, options.H2Params.Build(), 0)
+	transport := hHTTP2Transport(func(context.Context) (net.Conn, error) { return client, nil }, options.H2Params.Build(), 0, browser)
 	go func() {
 		request, _ := http.NewRequest("GET", "https://example.com/", nil)
 		request.Header = options.GetRequestHeader()
@@ -63,7 +70,7 @@ func TestH_ChromiumFirstFrames(t *testing.T) {
 		if limited {
 			streamWindow = 256 << 10
 		}
-		settings, window, headers := hFirstFrames(t, `{"path": "/"}`)
+		settings, window, headers := hFirstFrames(t, `{"path": "/"}`, nil)
 		require.Equal(t, []http2.Setting{{ID: 1, Val: 65536}, {ID: 2, Val: 0}, {ID: 4, Val: streamWindow}, {ID: 6, Val: 262144}}, settings)
 		require.EqualValues(t, 15<<20-65535, window)
 		require.Equal(t, http2.PriorityParam{Exclusive: true, Weight: 219}, headers.Priority)
@@ -81,7 +88,7 @@ func TestH_ChromiumFirstFrames(t *testing.T) {
 
 func TestH_H2Params(t *testing.T) {
 	settings, window, _ := hFirstFrames(t, `{"path": "/", "h2_params": {"max_receive_buffer_per_stream": 1000000,
-		"max_receive_buffer_per_connection": 2000000, "max_read_frame_size": 32768, "max_decoder_header_table_size": 8192}}`)
+		"max_receive_buffer_per_connection": 2000000, "max_read_frame_size": 32768, "max_decoder_header_table_size": 8192}}`, nil)
 	require.Equal(t, []http2.Setting{{ID: 1, Val: 8192}, {ID: 2, Val: 0}, {ID: 4, Val: 1000000}, {ID: 5, Val: 32768}, {ID: 6, Val: 262144}}, settings)
 	require.EqualValues(t, 2000000-65535, window)
 }
@@ -112,7 +119,7 @@ func TestH_ChromiumSmallWindows(t *testing.T) {
 	transport := hHTTP2Transport(func(ctx context.Context) (net.Conn, error) {
 		dials.Add(1)
 		return tls.Dial("tcp", server.Listener.Addr().String(), &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"h2"}})
-	}, nil, 0)
+	}, nil, 0, xhttp2.Chromium)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	get := func(path string) (*http.Response, error) {
@@ -145,4 +152,43 @@ func TestH_ChromiumSmallWindows(t *testing.T) {
 	wait.Wait()
 	require.LessOrEqual(t, stalled.Load(), int64(unread*(256<<10)))
 	require.EqualValues(t, 1, dials.Load())
+}
+
+// With the TLS fingerprint of Firefox or Safari the HTTP/2 is that browser's too, also over REALITY, but not
+// where memory is short.
+func TestH_BrowserOfTheFingerprint(t *testing.T) {
+	defer func() { h2window.Enabled = false }()
+	for _, reality := range []bool{false, true} {
+		for _, test := range []struct{ fingerprint, userAgent string }{
+			{"chrome", "Chrome/"}, {"firefox", "Firefox/"}, {"safari", "Version/"}, {"edge", "Chrome/"},
+		} {
+			tlsOptions := option.OutboundTLSOptions{Enabled: true, ServerName: "example.com", UTLS: &option.OutboundUTLSOptions{Enabled: true, Fingerprint: test.fingerprint}}
+			if reality {
+				tlsOptions.Reality = &option.OutboundRealityOptions{Enabled: true, PublicKey: "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0"}
+			}
+			config, err := boxTLS.NewClientWithOptions(boxTLS.ClientOptions{Context: context.Background(), Logger: logger.NOP(), ServerAddress: "example.com", Options: tlsOptions})
+			require.NoError(t, err)
+			h2window.Enabled = false
+			chromium, _, _ := hFirstFrames(t, `{"path": "/"}`, nil)
+			settings, _, headers := hFirstFrames(t, `{"path": "/"}`, config)
+			isChromium := test.userAgent == "Chrome/"
+			require.Equal(t, isChromium, slices.Equal(chromium, settings), test.fingerprint)
+			require.Contains(t, hField(headers, "user-agent"), test.userAgent)
+			require.Equal(t, isChromium, hField(headers, "sec-ch-ua") != "", test.fingerprint)
+			_, _, headers = hFirstFrames(t, `{"path": "/", "headers": {"user-agent": "mine"}}`, config)
+			require.Equal(t, "mine", hField(headers, "user-agent"))
+			h2window.Enabled = true
+			_, _, headers = hFirstFrames(t, `{"path": "/"}`, config)
+			require.Contains(t, hField(headers, "user-agent"), "Chrome/")
+		}
+	}
+}
+
+func hField(headers *http2.MetaHeadersFrame, name string) string {
+	for _, field := range headers.Fields {
+		if field.Name == name {
+			return field.Value
+		}
+	}
+	return ""
 }

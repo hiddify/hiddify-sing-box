@@ -3,24 +3,69 @@ package xhttp
 import (
 	"context"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/sagernet/sing-box/common/tls"
 	xnet "github.com/sagernet/sing-box/common/xray/net"
 	"github.com/sagernet/sing-box/hiddify/h2frame"
 	"github.com/sagernet/sing-box/hiddify/h2window"
+	"github.com/sagernet/sing-box/option"
 
 	"github.com/xtls/xray-core/common/http2"
+	xtls "github.com/xtls/xray-core/transport/internet/tls"
 )
 
-// hHTTP2Transport is an HTTP/2 client whose frames look like Chromium's, by Xray's copy of Go's
+// hBrowser is whose HTTP/2 and User-Agent go with the TLS fingerprint, as in Xray: a server that sees Firefox's
+// ClientHello and Chromium's frames knows that it is neither. Any but Firefox and Safari is Chromium. Where
+// memory is short it is always Chromium: Firefox gives each stream 12 MB, which h2window does not limit.
+func hBrowser(tlsConfig tls.Config) (browser http2.Browser, userAgent string) {
+	if client, _, ok := tls.UTLSHelloID(tlsConfig); ok && !h2window.Enabled {
+		switch client {
+		case "Firefox":
+			return http2.Firefox, "firefox"
+		case "Safari":
+			return http2.Safari, "safari"
+		}
+	}
+	return http2.Chromium, "chrome"
+}
+
+// hKeepAlive is the ReadIdleTimeout for hKeepAlivePeriod: with none it is the browser's own, and a negative one
+// turns the PINGs off. Chromium's 0 stands for a PING with its next frame after 10 s of silence.
+func hKeepAlive(browser http2.Browser, period time.Duration) time.Duration {
+	if period != 0 {
+		return period
+	}
+	return xtls.BrowserKeepAlivePeriod(browser)
+}
+
+// hWithUserAgent returns options with the User-Agent, unless they have one.
+func hWithUserAgent(options *option.V2RayXHTTPBaseOptions, userAgent string) *option.V2RayXHTTPBaseOptions {
+	for name := range options.Headers {
+		if strings.EqualFold(name, "User-Agent") {
+			return options
+		}
+	}
+	changed := *options
+	changed.Headers = maps.Clone(options.Headers)
+	if changed.Headers == nil {
+		changed.Headers = make(map[string]string)
+	}
+	changed.Headers["User-Agent"] = userAgent
+	return &changed
+}
+
+// hHTTP2Transport is an HTTP/2 client whose frames look like those of browser, by Xray's copy of Go's
 // client: SETTINGS, the connection's window, the order of the headers and their priority.
 //
 // h2frame keeps the upload buffers at 16 KB. Chromium sends no larger frames either.
-func hHTTP2Transport(dial func(context.Context) (net.Conn, error), params *http.HTTP2Config, keepAlivePeriod time.Duration) http.RoundTripper {
+func hHTTP2Transport(dial func(context.Context) (net.Conn, error), params *http.HTTP2Config, keepAlivePeriod time.Duration, browser http2.Browser) http.RoundTripper {
 	limited := h2window.Enabled
 	transport := http2.ClientConfig{
 		Dial: func(ctx context.Context) (net.Conn, error) {
@@ -36,8 +81,8 @@ func hHTTP2Transport(dial func(context.Context) (net.Conn, error), params *http.
 		},
 		HTTP2:           params,
 		IdleConnTimeout: xnet.ConnIdleTimeout,
-		ReadIdleTimeout: keepAlivePeriod,
-		Browser:         http2.Chromium,
+		ReadIdleTimeout: hKeepAlive(browser, keepAlivePeriod),
+		Browser:         browser,
 	}.NewHTTP2Transport()
 	if limited {
 		return &hWindowTransport{transport}

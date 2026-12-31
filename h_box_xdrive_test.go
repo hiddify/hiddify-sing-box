@@ -148,7 +148,9 @@ func TestH_XDriveOptions(t *testing.T) {
 		{`{"type": "xdrive", "service": "google-drive", "remote_folder": "x", "secrets": ["id", "secret", "token"]}`, ""},
 		{`{"type": "xdrive", "service": "google-drive", "secrets": ["id"]}`, "3 secrets"},
 		{`{"type": "xdrive", "service": "s3", "remote_folder": "x", "s3": {"endpoint": "https://s3.example.com", "region": "us-east-1", "bucket": "b"}, "secrets": ["key", "secret"]}`, ""},
-		{`{"type": "xdrive", "service": "s3"}`, `"s3" object`},
+		{`{"type": "xdrive", "service": "s3"}`, "bucket endpoint"},
+		{`{"type": "xdrive", "service": "s3", "endpoint": "https://s3.example.com/b", "s3": {"prefix": "x"}, "secrets": ["key", "secret"]}`, ""},
+		{`{"type": "xdrive", "service": "db", "endpoint": "postgres://db.example.com/base/objects", "db": {"max_open_conns": 2}, "secrets": ["user", "password"]}`, ""},
 		{`{"type": "xdrive", "service": "dropbox"}`, "unknown"},
 		{`{"type": "xdrive"}`, "missing"},
 	} {
