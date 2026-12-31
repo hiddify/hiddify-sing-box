@@ -47,7 +47,7 @@ func hPeerHex(u hLiveUser) string {
 
 func (s *hLiveServer) gone(conn net.Conn, echo *hLiveEcho, stay int32, message string) {
 	s.Helper()
-	require.Eventually(s, func() bool { return echo.open.Load() == stay }, 2*time.Second, 10*time.Millisecond, message)
+	echo.waitOpen(s.T, stay, message)
 	require.Error(s, hExchange(conn, 100), message)
 }
 
@@ -209,7 +209,7 @@ func TestH_LiveUsersOpenVPNAddress(t *testing.T) {
 
 	addresses[hCleo] = "10.9.0.200"
 	server.update(hAnna, hBen, hCleo)
-	require.Error(t, hExchange(cleoConn, 100))
+	server.gone(cleoConn, echo, 1, "cleo's old address")
 	require.NoError(t, hExchange(benConn, 10_000), "ben was disconnected")
 
 	addresses[hCleo] = "10.10.0.1"

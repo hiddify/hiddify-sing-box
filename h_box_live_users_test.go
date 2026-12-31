@@ -628,6 +628,12 @@ type hLiveEcho struct {
 	open atomic.Int32
 }
 
+// waitOpen waits for the connections of a removed user to end: the reload does not wait for it.
+func (e *hLiveEcho) waitOpen(t *testing.T, count int32, message string) {
+	t.Helper()
+	require.Eventually(t, func() bool { return e.open.Load() == count }, 2*time.Second, 10*time.Millisecond, message)
+}
+
 func hEchoTCP(t *testing.T) *hLiveEcho {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -771,7 +777,7 @@ func TestH_LiveUsers(t *testing.T) {
 			require.True(t, result.Inbounds.IsEmpty(), "%+v", result.Inbounds)
 			require.True(t, result.Outbounds.IsEmpty(), "%+v", result.Outbounds)
 
-			require.Eventually(t, func() bool { return echo.open.Load() == 1 }, 2*time.Second, 10*time.Millisecond, "the server goes on with anna's connection")
+			echo.waitOpen(t, 1, "the server goes on with anna's connection")
 			if protocol.tunnel.IsValid() { // her tunnel is gone, and nothing can tell her
 				require.Error(t, hExchange(annaConn, 100), "anna's connection is still open")
 			} else {
@@ -934,6 +940,7 @@ func TestH_LiveUsersNaive(t *testing.T) {
 	require.NoError(t, exchange(benBody, benWriter))
 
 	require.Equal(t, []string{"in"}, server.update(hCleo, hBen).Users)
+	echo.waitOpen(t, 1, "the server goes on with anna's stream")
 	require.Error(t, exchange(annaBody, annaWriter), "anna's stream is still open")
 	status, _, _ = open(hAnna)
 	require.Equal(t, 407, status)
@@ -1018,6 +1025,7 @@ func TestH_LiveUsersWithoutNames(t *testing.T) {
 			benConn, err := hDialTCP(server.client(ben), echo)
 			require.NoError(t, err)
 			require.Equal(t, []string{"in"}, server.update(ben).Users)
+			echo.waitOpen(t, 1, "the server goes on with anna's connection")
 			require.Error(t, hExchange(annaConn, 100))
 			require.NoError(t, hExchange(benConn, 100_000), "ben was disconnected")
 		})
