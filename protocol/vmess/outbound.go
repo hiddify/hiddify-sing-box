@@ -223,7 +223,7 @@ func (h *vmessDialer) DialContext(ctx context.Context, network string, destinati
 	}
 	switch N.NetworkName(network) {
 	case N.NetworkTCP:
-		return h.client.DialEarlyConn(conn, destination), nil
+		return hBatch(h.client.DialEarlyConn(conn, destination), conn), nil //H
 	case N.NetworkUDP:
 		return h.client.DialEarlyPacketConn(conn, destination), nil
 	default:

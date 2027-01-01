@@ -21,9 +21,8 @@ const batchSize = 64 << 10
 // Batch returns conn, a protocol's connection that reads its chunks from ahead, with a reader that
 // gathers chunks: further chunks are taken while one of wire bytes on the wire, the largest the
 // protocol may send, is read ahead in full and plain bytes of it fit in the buffer. The protocol's
-// reader must keep what does not fit in a read for the next one, as Shadowsocks's does; VMess's
-// fails on a read shorter than its chunk, whose length it does not bound below 64 KB. With ahead
-// not a Conn, conn is returned as it is.
+// reader must keep what does not fit in a read for the next one, as Shadowsocks's does; for one that
+// does not, as VMess's, there is BatchWhole. With ahead not a Conn, conn is returned as it is.
 func Batch(conn net.Conn, ahead net.Conn, wire int, plain int) net.Conn {
 	aheadConn, isAhead := ahead.(*Conn)
 	if conn == nil || !isAhead || wire <= 0 || plain <= 0 || plain > batchSize/2 {
@@ -32,8 +31,24 @@ func Batch(conn net.Conn, ahead net.Conn, wire int, plain int) net.Conn {
 	return &batchConn{Conn: conn, ahead: aheadConn, wire: wire, plain: plain}
 }
 
+// BatchWhole is Batch for a protocol whose reader fails when a chunk does not fit in what it reads to, as VMess's:
+// plain is then the room its largest chunk needs, with what the reader takes off again. After a chunk that is larger
+// than that, from a server that does not keep to the protocol, each one gets a buffer of its own.
+func BatchWhole(conn net.Conn, ahead net.Conn, wire int, plain int) net.Conn {
+	reader, isExtended := conn.(N.ExtendedReader)
+	batch, isBatch := Batch(conn, ahead, wire, plain).(*batchConn)
+	if !isExtended || !isBatch {
+		return conn
+	}
+	batch.whole = reader
+	return batch
+}
+
 type batchConn struct {
 	net.Conn
+	whole   N.ExtendedReader // of BatchWhole
+	single  bool             // a chunk was larger than plain
+	drained bool             // the last read left room, so the protocol's reader keeps nothing
 	ahead   *Conn
 	wire    int
 	plain   int
@@ -54,6 +69,13 @@ func (c *batchConn) WaitReadBuffer() (*buf.Buffer, error) {
 		c.pending = nil
 		return nil, err
 	}
+	// A connection that waits, as most do, holds no buffer for what it gathers. That is only for when the protocol's
+	// reader has nothing left of a chunk itself: then nothing may come, and it would wait with data at hand.
+	if c.drained && c.ahead.ahead == nil && c.ahead.pending == nil {
+		if err := c.ahead.fill(); err != nil {
+			c.ahead.pending = err
+		}
+	}
 	buffer := c.options.NewBufferSize(batchSize)
 	var (
 		n   int
@@ -64,15 +86,15 @@ func (c *batchConn) WaitReadBuffer() (*buf.Buffer, error) {
 			err = errNoProgress // as io.ReadAtLeast: a reader that keeps bringing nothing
 			break
 		}
-		n, err = c.Conn.Read(buffer.FreeBytes())
+		n, err = c.read(buffer)
 	}
 	if n == 0 {
 		buffer.Release()
 		return nil, err
 	}
 	buffer.Extend(n)
-	for err == nil && buffer.FreeLen() >= c.plain && c.ahead.Buffered() >= c.wire {
-		n, err = c.Conn.Read(buffer.FreeBytes())
+	for err == nil && !c.single && buffer.FreeLen() >= c.plain && c.ahead.Buffered() >= c.wire {
+		n, err = c.read(buffer)
 		if n == 0 {
 			break
 		}
@@ -83,6 +105,27 @@ func (c *batchConn) WaitReadBuffer() (*buf.Buffer, error) {
 	}
 	c.options.PostReturn(buffer)
 	return buffer, nil
+}
+
+// Read may leave a part of a chunk with the protocol's reader.
+func (c *batchConn) Read(p []byte) (int, error) {
+	c.drained = false
+	return c.Conn.Read(p)
+}
+
+// read reads once to the free part of buffer.
+func (c *batchConn) read(buffer *buf.Buffer) (n int, err error) {
+	room := buffer.FreeLen()
+	defer func() { c.drained = n > 0 && n < room }()
+	if c.whole == nil {
+		return c.Conn.Read(buffer.FreeBytes())
+	}
+	chunk := buf.With(buffer.FreeBytes())
+	if err = c.whole.ReadBuffer(chunk); err != nil {
+		return 0, err
+	}
+	c.single = c.single || chunk.Len() > c.plain
+	return chunk.Len(), nil
 }
 
 func (c *batchConn) Upstream() any {

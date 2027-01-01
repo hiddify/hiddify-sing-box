@@ -58,14 +58,22 @@ func (c *Conn) Read(p []byte) (int, error) {
 	if len(p) >= Size {
 		return c.Conn.Read(p)
 	}
+	if err := c.fill(); c.ahead == nil {
+		return 0, err
+	}
+	return c.take(p), nil
+}
+
+// fill reads the connection once. An error that comes with data is for after it.
+func (c *Conn) fill() error {
 	ahead := buf.NewSize(Size)
 	n, err := ahead.ReadOnceFrom(c.Conn)
 	if n == 0 {
 		ahead.Release()
-		return 0, err
+		return err
 	}
 	c.ahead, c.pending = ahead, err
-	return c.take(p), nil
+	return nil
 }
 
 // take copies what was read ahead into p, and gives the buffer back once it is all taken.
