@@ -4997,6 +4997,9 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "private_source_only": {
+              "type": "boolean"
+            },
             "system": {
               "type": "boolean"
             },
@@ -5591,6 +5594,9 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "private_source_only": {
+              "type": "boolean"
             },
             "system": {
               "type": "boolean"
@@ -6560,6 +6566,9 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "private_source_only": {
+              "type": "boolean"
+            },
             "system": {
               "type": "boolean"
             },
@@ -7077,6 +7086,9 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "private_source_only": {
+              "type": "boolean"
             },
             "system": {
               "type": "boolean"
@@ -9438,6 +9450,9 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "private_source_only": {
+              "type": "boolean"
+            },
             "tls": {
               "$ref": "#/$defs/InboundTLSOptions"
             },
@@ -9795,6 +9810,9 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "private_source_only": {
+              "type": "boolean"
+            },
             "network": {
               "anyOf": [
                 {
@@ -9908,6 +9926,9 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "private_source_only": {
+              "type": "boolean"
             },
             "users": {
               "type": "array",
@@ -10068,6 +10089,9 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "private_source_only": {
+              "type": "boolean"
             },
             "up": {
               "anyOf": [
@@ -10230,6 +10254,9 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "private_source_only": {
+              "type": "boolean"
             },
             "up_mbps": {
               "type": "integer"
@@ -10506,6 +10533,9 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "private_source_only": {
+              "type": "boolean"
+            },
             "users": {
               "type": "array",
               "items": {
@@ -10648,6 +10678,9 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "private_source_only": {
+              "type": "boolean"
+            },
             "users": {
               "type": "array",
               "items": {
@@ -10769,6 +10802,9 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "private_source_only": {
+              "type": "boolean"
+            },
             "users": {
               "type": "array",
               "items": {
@@ -10868,6 +10904,9 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "private_source_only": {
+              "type": "boolean"
             },
             "users": {
               "type": "array",
@@ -10991,6 +11030,9 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "private_source_only": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -11076,6 +11118,9 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "private_source_only": {
+              "type": "boolean"
             },
             "users": {
               "type": "array",
@@ -11197,6 +11242,9 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "private_source_only": {
+              "type": "boolean"
             },
             "network": {
               "anyOf": [
@@ -11350,6 +11398,9 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "private_source_only": {
+              "type": "boolean"
+            },
             "version": {
               "type": "integer",
               "enum": [
@@ -11480,6 +11531,9 @@
                 "mend": {
                   "$ref": "#/$defs/MendOptions"
                 },
+                "private_source_only": {
+                  "type": "boolean"
+                },
                 "psk": {
                   "type": "string",
                   "x-sensitive": true
@@ -11587,6 +11641,9 @@
                 "mend": {
                   "$ref": "#/$defs/MendOptions"
                 },
+                "private_source_only": {
+                  "type": "boolean"
+                },
                 "psk": {
                   "type": "string",
                   "x-sensitive": true
@@ -11693,6 +11750,9 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "private_source_only": {
+              "type": "boolean"
+            },
             "users": {
               "type": "array",
               "items": {
@@ -11786,6 +11846,9 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "private_source_only": {
+              "type": "boolean"
             },
             "users": {
               "type": "array",
@@ -11928,6 +11991,9 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "private_source_only": {
+              "type": "boolean"
             },
             "key": {
               "type": "string",
@@ -12281,6 +12347,9 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "private_source_only": {
+              "type": "boolean"
+            },
             "network": {
               "anyOf": [
                 {
@@ -12410,6 +12479,9 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "private_source_only": {
+              "type": "boolean"
+            },
             "users": {
               "type": "array",
               "items": {
@@ -12518,6 +12590,9 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "private_source_only": {
+              "type": "boolean"
             },
             "users": {
               "type": "array",
@@ -12636,6 +12711,9 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "private_source_only": {
+              "type": "boolean"
             },
             "users": {
               "type": "array",
@@ -13165,6 +13243,9 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "private_source_only": {
+              "type": "boolean"
+            },
             "users": {
               "type": "array",
               "items": {
@@ -13267,6 +13348,9 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "private_source_only": {
+              "type": "boolean"
             },
             "users": {
               "type": "array",
@@ -25525,6 +25609,9 @@
             "mend": {
               "$ref": "#/$defs/MendOptions"
             },
+            "private_source_only": {
+              "type": "boolean"
+            },
             "secret": {
               "type": "string",
               "x-sensitive": true
@@ -25672,6 +25759,9 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "private_source_only": {
+              "type": "boolean"
             },
             "tls": {
               "$ref": "#/$defs/InboundTLSOptions"
@@ -26233,6 +26323,9 @@
                     },
                     "mend": {
                       "$ref": "#/$defs/MendOptions"
+                    },
+                    "private_source_only": {
+                      "type": "boolean"
                     }
                   },
                   "additionalProperties": false
@@ -26323,6 +26416,9 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "private_source_only": {
+              "type": "boolean"
             },
             "tls": {
               "$ref": "#/$defs/InboundTLSOptions"
@@ -26494,6 +26590,9 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "private_source_only": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -26579,6 +26678,9 @@
             },
             "mend": {
               "$ref": "#/$defs/MendOptions"
+            },
+            "private_source_only": {
+              "type": "boolean"
             },
             "servers": {
               "type": "object",
@@ -26834,6 +26936,9 @@
                 "mend": {
                   "$ref": "#/$defs/MendOptions"
                 },
+                "private_source_only": {
+                  "type": "boolean"
+                },
                 "devices": {
                   "type": "array",
                   "items": {
@@ -26927,6 +27032,9 @@
                 },
                 "mend": {
                   "$ref": "#/$defs/MendOptions"
+                },
+                "private_source_only": {
+                  "type": "boolean"
                 }
               },
               "required": [

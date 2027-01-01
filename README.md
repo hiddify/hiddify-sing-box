@@ -119,6 +119,7 @@ its changes small and close to upstream so it can follow every sing-box release.
 - [Sleep, wake and Wi-Fi rules](docs/hiddify/features/sleep-wake-wifi.en.md): on desktop Linux the
   network is paused and reset around a sleep, from logind's signal, and a Wi-Fi rule added by hot
   reload starts the Wi-Fi monitor.
+- [Private source only](docs/hiddify/features/private-source-only.en.md): an inbound that refuses public addresses.
 - [Live users](docs/hiddify/features/live-users.en.md): a hot reload adds and removes the users of a
   running server, WireGuard peers too, without disconnecting anybody else.
 - [Log rotation](docs/hiddify/features/log-rotation.en.md): each run writes its own log file, the last
