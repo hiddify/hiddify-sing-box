@@ -57,6 +57,8 @@ do about it. Items marked **Required** break or misbehave until they are handled
   See [finalmask](features/transports/finalmask.en.md).
 - **WireGuard `port_rotation` (hiddify-core#317).** Off unless a link has `wrotation=` or an imported Xray config sets it. The app needs no
   change. See [WireGuard](features/protocols/wireguard-hiddify.en.md).
+- **finalmask `udphop` with `packetLocal` (hiddify-core#319).** A new local port every few packets, for filters that cut UDP flows. Only a link's `fm=` or an
+  imported Xray config sets it. The app needs no change. See [finalmask](features/transports/finalmask.en.md).
 
 ## Fake Host
 

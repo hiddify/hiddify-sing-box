@@ -161,7 +161,7 @@ func newMaskConfig(maskType string, tcp bool) any {
 	case "turn":
 		return new(Turn)
 	case "udphop":
-		return new(UDPHop)
+		return new(UDPHopMask)
 	case "webrtc":
 		return new(WebRTCMask)
 	}

@@ -28,7 +28,7 @@ Masks that only change sizes and timing (`fragment`, `sni-fragment`, `merge`, `o
 server. Masks that change the content (headers, `salamander`, `tsudoku`, `webrtc`, `sudoku`, `xdns`, `xicmp`, `xmc`,
 `mkcp-legacy`, `realm`) need the same mask on the server, which means an Xray or Hiddify server
 configured for it, and so does `proxy-protocol`. `turn` needs only a TURN server: the proxy server sees plain
-packets from the relay. `udphop` needs a server that listens on every port it hops to. A mask does not help when
+packets from the relay. `udphop` needs a server that listens on every port it hops to, and no change of the server with `packetLocal`. A mask does not help when
 the filter blocks the server's IP address, except two: `xdns` reaches the server through public
 DNS resolvers and `turn` through a relay, so the server's own address is never contacted.
 
@@ -127,7 +127,7 @@ Supported mask types:
 | `xdns` | — | yes | Carries UDP in DNS queries to the server's domain, through DNS resolvers over UDP, TCP or DoH. | see below |
 | `xicmp` | — | yes | Carries UDP in ICMP echo packets. | `ips`, `dgram` |
 | `realm` | — | yes | Connects to the peer through NAT hole punching, using STUN servers and a rendezvous URL. | `url` (`realm://` or `realm+http://`), `stunServers`, `tlsConfig` |
-| `udphop` | — | yes | Port hopping: moves the UDP flow to another server port, and another local socket, every few seconds or per connection. | see below |
+| `udphop` | — | yes | Port hopping: moves the UDP flow to another server port, and another local socket, every few seconds or per connection, or to another local port every few packets. | see below |
 | `turn` | — | yes | Sends the UDP flow through a TURN relay, as a video call does. | see below |
 | `webrtc` | — | yes | Makes the UDP flow look like a WebRTC call: STUN, DTLS and SRTP. See [Hysteria2 as a WebRTC call](../protocols/hysteria2-webrtc.en.md). | `password` |
 
@@ -199,10 +199,23 @@ becomes the domain `t.example.com` with the resolver `udp://8.8.8.8:53`, and `{"
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `mode` | string | — | Comma separated: `intervalLocal` changes the local socket, `intervalRemote` the server port on a timer, `perConnRemote` picks a server port per connection. Required. |
+| `mode` | string | — | Comma separated: `intervalLocal` changes the local socket, `intervalRemote` the server port on a timer, `perConnRemote` picks a server port per connection, `packetLocal` changes the local port every few packets (below; not together with `intervalLocal`). Required. |
 | `interval` | range | `30` | Seconds between hops, at least 5. |
 | `remotePorts` | port list | — | Server ports to hop between: `"20000-20100,443"`. |
 | `remoteIPs` | string list | — | Server addresses or prefixes to hop between as well. |
+| `packets` | range | `6-10` | `packetLocal`: how many packets go out from one local port. |
+| `packetsReceived` | range | off | `packetLocal`: also moves after this many packets have arrived, on any port. |
+| `resendAfter` | range | off | `packetLocal`: when nothing arrives for this many milliseconds after the last packet, at least 100, it goes out again from a new port. Up to four times, each after twice the wait. |
+
+`packetLocal` is for filters that cut a UDP flow, the addresses and ports of both sides, after some number of packets. It works with a usual server, on
+one port, when the protocol goes on as its client moves: Hysteria2, TUIC, XHTTP over HTTP/3 and WireGuard do; mKCP does not. The ports before
+are still read for 10 seconds, at most 128 of them (32 in the low-memory builds), and the one that received last for as long as the connection lives.
+With `intervalRemote`, each new server port comes with a new local one. `resendAfter` repeats a packet as it is, which QUIC and WireGuard
+drop if they have it already. It is from GFW-knocker's Xray-core, whose configs and links with this mask are read as they are.
+
+```json
+{ "udp": [{ "type": "udphop", "settings": { "mode": "packetLocal", "packets": "4-8", "packetsReceived": "20-30", "resendAfter": "300-400" } }] }
+```
 
 `turn` settings:
 
@@ -396,7 +409,7 @@ Parts of this feature come from these projects. Thanks to their authors.
 
 - [XTLS/Xray-core](https://github.com/XTLS/Xray-core): the finalmask masks come from it.
 - [patterniha/Xray-core](https://github.com/patterniha/Xray-core): the `merge`, `oob` and `decoy222` masks.
-- [GFW-knocker/Xray-core](https://github.com/GFW-knocker/Xray-core): the `ghost`, `tcp-reset` and `fakehost2` masks, and `gen` and `count` of `noise`.
+- [GFW-knocker/Xray-core](https://github.com/GFW-knocker/Xray-core): the `ghost`, `tcp-reset` and `fakehost2` masks, `gen` and `count` of `noise`, and the mode `packetLocal` of `udphop`.
 - [PoriyaVali/mirage](https://github.com/PoriyaVali/mirage): the `mirage` TCP mask.
 - [SNiBypass Android](https://github.com/mado3ein/SNiBypass-Android): the idea of `sni-fragment` (no code).
 

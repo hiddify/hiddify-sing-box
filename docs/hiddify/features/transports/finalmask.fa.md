@@ -29,7 +29,7 @@
 کار می‌کنند. ماسک‌هایی که محتوا را تغییر می‌دهند (هدرها، `salamander`، `tsudoku`، `webrtc`، `sudoku`، `xdns`، `xicmp`،
 `xmc`، `mkcp-legacy`، `realm`) همان ماسک را روی سرور لازم دارند، یعنی سرور Xray یا هیدیفای که برای آن تنظیم شده
 باشد؛ `proxy-protocol` هم همین‌طور. `turn` فقط یک سرور TURN لازم دارد: سرور پروکسی بسته‌های ساده را از
-رله می‌گیرد. `udphop` سروری می‌خواهد که روی همهٔ پورت‌هایی که به آن‌ها می‌پرد گوش بدهد. وقتی فیلتر IP سرور را
+رله می‌گیرد. `udphop` سروری می‌خواهد که روی همهٔ پورت‌هایی که به آن‌ها می‌پرد گوش بدهد، و با `packetLocal` تغییری در سرور لازم نیست. وقتی فیلتر IP سرور را
 مسدود کرده باشد ماسک کمکی نمی‌کند، جز دو مورد: `xdns` از راه resolverهای عمومی DNS و `turn` از راه یک
 رله به سرور می‌رسند و هرگز به نشانی خود سرور وصل نمی‌شوند.
 
@@ -127,7 +127,7 @@
 | `xdns` | — | بله | UDP را در درخواست‌های DNS به دامنهٔ سرور حمل می‌کند، از راه resolverهای DNS روی UDP، TCP یا DoH. | پایین را ببینید |
 | `xicmp` | — | بله | UDP را در بسته‌های ICMP echo حمل می‌کند. | `ips`، `dgram` |
 | `realm` | — | بله | از راه NAT hole punching با سرورهای STUN و یک نشانی rendezvous به طرف مقابل وصل می‌شود. | `url` (`realm://` یا `realm+http://`)، `stunServers`، `tlsConfig` |
-| `udphop` | — | بله | پرش پورت: جریان UDP را هر چند ثانیه، یا برای هر اتصال، به پورت دیگری از سرور و سوکت محلی دیگری می‌برد. | پایین را ببینید |
+| `udphop` | — | بله | پرش پورت: جریان UDP را هر چند ثانیه، یا برای هر اتصال، به پورت دیگری از سرور و سوکت محلی دیگری می‌برد، یا پس از هر چند بسته به پورت محلی دیگری. | پایین را ببینید |
 | `turn` | — | بله | جریان UDP را مثل یک تماس تصویری از راه رلهٔ TURN می‌فرستد. | پایین را ببینید |
 | `webrtc` | — | بله | جریان UDP را شبیه تماس WebRTC می‌کند: STUN، DTLS و SRTP. [Hysteria2 به شکل تماس WebRTC](../protocols/hysteria2-webrtc.fa.md) را ببینید. | `password` |
 
@@ -199,10 +199,23 @@
 
 | فیلد | نوع | پیش‌فرض | معنا |
 |---|---|---|---|
-| `mode` | string | — | با کاما جدا: `intervalLocal` سوکت محلی را، `intervalRemote` پورت سرور را در فاصله‌های زمانی عوض می‌کند، `perConnRemote` برای هر اتصال یک پورت سرور برمی‌گزیند. الزامی. |
+| `mode` | string | — | با کاما جدا: `intervalLocal` سوکت محلی را، `intervalRemote` پورت سرور را در فاصله‌های زمانی عوض می‌کند، `perConnRemote` برای هر اتصال یک پورت سرور برمی‌گزیند، `packetLocal` پورت محلی را پس از هر چند بسته عوض می‌کند (پایین؛ نه همراه `intervalLocal`). الزامی. |
 | `interval` | range | `30` | ثانیه‌های میان پرش‌ها، دست‌کم ۵. |
 | `remotePorts` | فهرست پورت | — | پورت‌های سرور برای پرش: `"20000-20100,443"`. |
 | `remoteIPs` | فهرست رشته | — | نشانی‌ها یا پیشوندهای سرور که میانشان هم پرش می‌شود. |
+| `packets` | range | `6-10` | در `packetLocal`: از هر پورت محلی چند بسته فرستاده می‌شود. |
+| `packetsReceived` | range | خاموش | در `packetLocal`: پس از رسیدن این تعداد بسته، روی هر پورتی، هم پورت عوض می‌شود. |
+| `resendAfter` | range | خاموش | در `packetLocal`: اگر پس از آخرین بسته این چند میلی‌ثانیه (دست‌کم ۱۰۰) چیزی نرسد، همان بسته از پورت تازه‌ای دوباره می‌رود. تا چهار بار، هر بار پس از دو برابر انتظار. |
+
+`packetLocal` برای فیلترهایی است که یک جریان UDP، یعنی نشانی و پورت دو طرف، را پس از تعدادی بسته قطع می‌کنند. با سرور معمولی و یک پورت کار
+می‌کند، به شرط این که پروتکل با جابه‌جا شدن کلاینت ادامه بدهد: Hysteria2، TUIC، XHTTP روی HTTP/3 و WireGuard این‌طورند و mKCP نیست. پورت‌های قبلی تا ۱۰ ثانیه
+هنوز خوانده می‌شوند، حداکثر ۱۲۸ پورت (۳۲ در نسخه‌های کم‌حافظه)، و پورتی که آخرین بار چیزی گرفته تا پایان اتصال باز می‌ماند. با
+`intervalRemote` هر پورت تازهٔ سرور با یک پورت محلی تازه می‌آید. `resendAfter` بسته را بی‌تغییر تکرار می‌کند و QUIC و WireGuard بستهٔ تکراری را کنار
+می‌گذارند. این از Xray-core نسخهٔ GFW-knocker آمده و کانفیگ‌ها و لینک‌های آن با همین ماسک بدون تغییر خوانده می‌شوند.
+
+```json
+{ "udp": [{ "type": "udphop", "settings": { "mode": "packetLocal", "packets": "4-8", "packetsReceived": "20-30", "resendAfter": "300-400" } }] }
+```
 
 تنظیمات `turn`:
 
@@ -391,7 +404,7 @@ TUN ترافیک سوکت‌هایی را که به رابطی بسته نشده
 
 - [XTLS/Xray-core](https://github.com/XTLS/Xray-core): ماسک‌های finalmask از این پروژه آمده‌اند.
 - [patterniha/Xray-core](https://github.com/patterniha/Xray-core): ماسک‌های `merge`، `oob` و `decoy222`.
-- [GFW-knocker/Xray-core](https://github.com/GFW-knocker/Xray-core): ماسک‌های `ghost`، `tcp-reset` و `fakehost2`، و `gen` و `count` در `noise`.
+- [GFW-knocker/Xray-core](https://github.com/GFW-knocker/Xray-core): ماسک‌های `ghost`، `tcp-reset` و `fakehost2`، `gen` و `count` در `noise`، و حالت `packetLocal` در `udphop`.
 - [PoriyaVali/mirage](https://github.com/PoriyaVali/mirage): ماسک TCP با نام `mirage`.
 - [SNiBypass Android](https://github.com/mado3ein/SNiBypass-Android): ایدهٔ `sni-fragment` (بدون کد آن).
 

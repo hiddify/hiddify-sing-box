@@ -133,7 +133,7 @@ Hiddify's features build on these projects. Each feature page names what it take
 - [shtorm-7/sing-dns](https://github.com/shtorm-7/sing-dns) and [shtorm-7/dnscrypt](https://github.com/shtorm-7/dnscrypt): the forks sing-box-extended uses.
 - [starifly/sing-vmess](https://github.com/starifly/sing-vmess): VLESS encryption.
 - [refraction-networking/utls](https://github.com/refraction-networking/utls) and [metacubex/utls](https://github.com/metacubex/utls): TLS fingerprints.
-- [GFW-knocker](https://github.com/GFW-knocker): the WireGuard noise packets, the `ghost`, `tcp-reset` and `fakehost2` finalmasks, the packets of the `noise` one, WireGuard port rotation, and MASQUE with a browser fingerprint and a server for clients with a key.
+- [GFW-knocker](https://github.com/GFW-knocker): the WireGuard noise packets, the `ghost`, `tcp-reset` and `fakehost2` finalmasks, the packets of the `noise` one, the `packetLocal` mode of `udphop`, WireGuard port rotation, and MASQUE with a browser fingerprint and a server for clients with a key.
 - [cretz/bine](https://github.com/cretz/bine): the embedded Tor.
 - [xtaci/kcp-go](https://github.com/xtaci/kcp-go): mKCP.
 - [Pion](https://github.com/pion): WebRTC for the call tunnel.

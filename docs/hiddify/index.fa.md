@@ -135,7 +135,7 @@
 - [shtorm-7/sing-dns](https://github.com/shtorm-7/sing-dns) و [shtorm-7/dnscrypt](https://github.com/shtorm-7/dnscrypt): فورک‌هایی که sing-box-extended به کار می‌برد.
 - [starifly/sing-vmess](https://github.com/starifly/sing-vmess): رمزنگاری VLESS.
 - [refraction-networking/utls](https://github.com/refraction-networking/utls) و [metacubex/utls](https://github.com/metacubex/utls): اثرانگشت‌های TLS.
-- [GFW-knocker](https://github.com/GFW-knocker): بسته‌های noise در WireGuard، ماسک‌های finalmask با نام `ghost`، `tcp-reset` و `fakehost2`، بسته‌های ماسک `noise`، عوض کردن پورت WireGuard، و MASQUE با اثر انگشت مرورگر و سرور برای کلاینت‌های کلیددار.
+- [GFW-knocker](https://github.com/GFW-knocker): بسته‌های noise در WireGuard، ماسک‌های finalmask با نام `ghost`، `tcp-reset` و `fakehost2`، بسته‌های ماسک `noise`، حالت `packetLocal` در `udphop`، عوض کردن پورت WireGuard، و MASQUE با اثر انگشت مرورگر و سرور برای کلاینت‌های کلیددار.
 - [cretz/bine](https://github.com/cretz/bine): Tor درون برنامه.
 - [xtaci/kcp-go](https://github.com/xtaci/kcp-go): mKCP.
 - [Pion](https://github.com/pion): WebRTC برای تونل تماس.
