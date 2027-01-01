@@ -5000,6 +5000,19 @@
             "private_source_only": {
               "type": "boolean"
             },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
+            },
             "system": {
               "type": "boolean"
             },
@@ -5597,6 +5610,19 @@
             },
             "private_source_only": {
               "type": "boolean"
+            },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
             },
             "system": {
               "type": "boolean"
@@ -6569,6 +6595,19 @@
             "private_source_only": {
               "type": "boolean"
             },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
+            },
             "system": {
               "type": "boolean"
             },
@@ -7089,6 +7128,19 @@
             },
             "private_source_only": {
               "type": "boolean"
+            },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
             },
             "system": {
               "type": "boolean"
@@ -9453,6 +9505,19 @@
             "private_source_only": {
               "type": "boolean"
             },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
+            },
             "tls": {
               "$ref": "#/$defs/InboundTLSOptions"
             },
@@ -9813,6 +9878,19 @@
             "private_source_only": {
               "type": "boolean"
             },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
+            },
             "network": {
               "anyOf": [
                 {
@@ -9929,6 +10007,19 @@
             },
             "private_source_only": {
               "type": "boolean"
+            },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
             },
             "users": {
               "type": "array",
@@ -10092,6 +10183,19 @@
             },
             "private_source_only": {
               "type": "boolean"
+            },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
             },
             "up": {
               "anyOf": [
@@ -10257,6 +10361,19 @@
             },
             "private_source_only": {
               "type": "boolean"
+            },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
             },
             "up_mbps": {
               "type": "integer"
@@ -10536,6 +10653,19 @@
             "private_source_only": {
               "type": "boolean"
             },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
+            },
             "users": {
               "type": "array",
               "items": {
@@ -10681,6 +10811,19 @@
             "private_source_only": {
               "type": "boolean"
             },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
+            },
             "users": {
               "type": "array",
               "items": {
@@ -10805,6 +10948,19 @@
             "private_source_only": {
               "type": "boolean"
             },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
+            },
             "users": {
               "type": "array",
               "items": {
@@ -10907,6 +11063,19 @@
             },
             "private_source_only": {
               "type": "boolean"
+            },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
             },
             "users": {
               "type": "array",
@@ -11033,6 +11202,19 @@
             },
             "private_source_only": {
               "type": "boolean"
+            },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
             }
           },
           "required": [
@@ -11121,6 +11303,19 @@
             },
             "private_source_only": {
               "type": "boolean"
+            },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
             },
             "users": {
               "type": "array",
@@ -11245,6 +11440,19 @@
             },
             "private_source_only": {
               "type": "boolean"
+            },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
             },
             "network": {
               "anyOf": [
@@ -11401,6 +11609,19 @@
             "private_source_only": {
               "type": "boolean"
             },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
+            },
             "version": {
               "type": "integer",
               "enum": [
@@ -11534,6 +11755,19 @@
                 "private_source_only": {
                   "type": "boolean"
                 },
+                "allowed_source_ips": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/IPPrefix"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/IPPrefix"
+                      }
+                    }
+                  ]
+                },
                 "psk": {
                   "type": "string",
                   "x-sensitive": true
@@ -11644,6 +11878,19 @@
                 "private_source_only": {
                   "type": "boolean"
                 },
+                "allowed_source_ips": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/IPPrefix"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/IPPrefix"
+                      }
+                    }
+                  ]
+                },
                 "psk": {
                   "type": "string",
                   "x-sensitive": true
@@ -11753,6 +12000,19 @@
             "private_source_only": {
               "type": "boolean"
             },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
+            },
             "users": {
               "type": "array",
               "items": {
@@ -11849,6 +12109,19 @@
             },
             "private_source_only": {
               "type": "boolean"
+            },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
             },
             "users": {
               "type": "array",
@@ -11994,6 +12267,19 @@
             },
             "private_source_only": {
               "type": "boolean"
+            },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
             },
             "key": {
               "type": "string",
@@ -12350,6 +12636,19 @@
             "private_source_only": {
               "type": "boolean"
             },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
+            },
             "network": {
               "anyOf": [
                 {
@@ -12482,6 +12781,19 @@
             "private_source_only": {
               "type": "boolean"
             },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
+            },
             "users": {
               "type": "array",
               "items": {
@@ -12593,6 +12905,19 @@
             },
             "private_source_only": {
               "type": "boolean"
+            },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
             },
             "users": {
               "type": "array",
@@ -12714,6 +13039,19 @@
             },
             "private_source_only": {
               "type": "boolean"
+            },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
             },
             "users": {
               "type": "array",
@@ -13246,6 +13584,19 @@
             "private_source_only": {
               "type": "boolean"
             },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
+            },
             "users": {
               "type": "array",
               "items": {
@@ -13351,6 +13702,19 @@
             },
             "private_source_only": {
               "type": "boolean"
+            },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
             },
             "users": {
               "type": "array",
@@ -25612,6 +25976,19 @@
             "private_source_only": {
               "type": "boolean"
             },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
+            },
             "secret": {
               "type": "string",
               "x-sensitive": true
@@ -25762,6 +26139,19 @@
             },
             "private_source_only": {
               "type": "boolean"
+            },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
             },
             "tls": {
               "$ref": "#/$defs/InboundTLSOptions"
@@ -26326,6 +26716,19 @@
                     },
                     "private_source_only": {
                       "type": "boolean"
+                    },
+                    "allowed_source_ips": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/IPPrefix"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/$defs/IPPrefix"
+                          }
+                        }
+                      ]
                     }
                   },
                   "additionalProperties": false
@@ -26419,6 +26822,19 @@
             },
             "private_source_only": {
               "type": "boolean"
+            },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
             },
             "tls": {
               "$ref": "#/$defs/InboundTLSOptions"
@@ -26593,6 +27009,19 @@
             },
             "private_source_only": {
               "type": "boolean"
+            },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
             }
           },
           "required": [
@@ -26681,6 +27110,19 @@
             },
             "private_source_only": {
               "type": "boolean"
+            },
+            "allowed_source_ips": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPPrefix"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPPrefix"
+                  }
+                }
+              ]
             },
             "servers": {
               "type": "object",
@@ -26939,6 +27381,19 @@
                 "private_source_only": {
                   "type": "boolean"
                 },
+                "allowed_source_ips": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/IPPrefix"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/IPPrefix"
+                      }
+                    }
+                  ]
+                },
                 "devices": {
                   "type": "array",
                   "items": {
@@ -27035,6 +27490,19 @@
                 },
                 "private_source_only": {
                   "type": "boolean"
+                },
+                "allowed_source_ips": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/IPPrefix"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/IPPrefix"
+                      }
+                    }
+                  ]
                 }
               },
               "required": [

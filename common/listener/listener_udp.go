@@ -27,7 +27,7 @@ func (l *Listener) ListenUDP() (net.PacketConn, error) {
 
 func (l *Listener) ListenUDPWithConfig(listenConfig net.ListenConfig) (net.PacketConn, error) {
 	if l.hMend != nil { //H: ListenTCP opened the socket
-		return l.hPackets, nil //H
+		return l.hFilterSource(l.hPackets, nil) //H
 	} //H
 	bindAddr := M.SocksaddrFrom(l.listenOptions.Listen.Build(netip.AddrFrom4([4]byte{127, 0, 0, 1})), l.listenOptions.ListenPort)
 	listenConfig.Control = control.Append(listenConfig.Control, control.UDPSocketBuffer(UDPSocketBufferSize()))
@@ -73,7 +73,7 @@ func (l *Listener) ListenUDPWithConfig(listenConfig net.ListenConfig) (net.Packe
 		followInterface(l.udpConn)
 	}
 	l.logger.Info("udp server started at ", udpConn.LocalAddr())
-	return l.hMask(udpConn) //H
+	return l.hFilterSource(l.hMask(udpConn)) //H
 }
 
 func (l *Listener) ListenPacket(listenConfig net.ListenConfig, ctx context.Context, network string, address string) (net.PacketConn, error) {
@@ -146,6 +146,12 @@ func (l *Listener) loopUDPIn() {
 				return
 			}
 			buffer.Truncate(n)
+			if l.hRefuses(addr.Addr()) { //H
+				if l.threadUnsafePacketWriter { //H
+					buffer.Release() //H
+				} //H
+				continue //H
+			} //H
 			l.oobPacketHandler.NewPacket(buffer, oob[:oobN], M.SocksaddrFromNetIP(addr).Unwrap())
 			readCount++
 			if readCount == sBufio.DefaultPacketReadBatchSize {
@@ -173,6 +179,12 @@ func (l *Listener) loopUDPIn() {
 				return
 			}
 			buffer.Truncate(n)
+			if l.hRefuses(addr.Addr()) { //H
+				if l.threadUnsafePacketWriter { //H
+					buffer.Release() //H
+				} //H
+				continue //H
+			} //H
 			l.packetHandler.NewPacket(buffer, M.SocksaddrFromNetIP(addr).Unwrap())
 			readCount++
 			if readCount == sBufio.DefaultPacketReadBatchSize {
@@ -200,6 +212,7 @@ func (l *Listener) loopUDPInBatch(handler adapter.PacketBatchHandler, readWaiter
 			return
 		}
 		fullBatch := len(buffers) == readWaitOptions.BatchSize
+		buffers, sources = l.hAllowed(buffers, sources) //H
 		handler.NewPacketBatch(buffers, sources)
 		if fullBatch {
 			runtime.Gosched()

@@ -129,8 +129,8 @@ func (l *Listener) loopTCPIn() {
 		//nolint:staticcheck
 		metadata.InboundDetour = l.listenOptions.Detour
 		metadata.Source = M.SocksaddrFromNet(conn.RemoteAddr()).Unwrap()
-		if l.listenOptions.PrivateSourceOnly && !hPrivateSource(metadata.Source.Addr) { //H
-			l.logger.Debug("refused a connection from outside the local network") //H
+		if l.hRefuses(metadata.Source.Addr) { //H
+			l.logger.Debug("refused a connection from an address that is not allowed") //H
 			conn.Close() //H: before a byte is read: nothing is asked of it, and it sends nothing
 			continue //H
 		} //H

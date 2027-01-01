@@ -56,6 +56,10 @@ func (l *Listener) hLoopUDPIn() {
 			return
 		}
 		buffer.Truncate(n)
+		if l.hRefuses(M.SocksaddrFromNet(from).Addr) {
+			buffer.Release()
+			continue
+		}
 		if !l.threadUnsafePacketWriter {
 			buffer.IncRef()
 		}

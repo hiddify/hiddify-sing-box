@@ -2,6 +2,7 @@ package option
 
 import (
 	"context"
+	"net/netip"
 	"time"
 
 	C "github.com/sagernet/sing-box/constant"
@@ -102,9 +103,11 @@ type ListenOptions struct {
 	FinalMask *FinalMaskOptions `json:"finalmask,omitempty"`
 	// H: as the outbound's, with the same password
 	Mend *MendOptions `json:"mend,omitempty"`
-	// H: refuse TCP connections from public addresses, for an inbound that only the local network may
+	// H: take nothing from public addresses, TCP or UDP, for an inbound that only the local network may
 	// reach (a plaintext proxy such as SOCKS)
 	PrivateSourceOnly bool `json:"private_source_only,omitempty"`
+	// H: take nothing from other addresses than these. A pointer, as tailscale.go compares ListenOptions
+	AllowedSourceIPs *badoption.Listable[netip.Prefix] `json:"allowed_source_ips,omitempty"`
 	// Legacy inbound fields are rejected since sing-box 1.13.0.
 	//nolint:staticcheck
 	InboundOptions `schema:"omit"`
