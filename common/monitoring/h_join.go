@@ -37,3 +37,15 @@ func (m *OutboundMonitoring) joinRunningTest(task *testTask, state *outboundStat
 	// to this one too
 	m.keepTopNoted(task.outboundTag)
 }
+
+// testAfter runs task once the running test, which asks another URL, is over. When every proxy fails, a cycle goes on
+// to the next URL as soon as it has the results, a moment before the last test ends; and a test that was
+// asked for may still run. The result of those, against the URL that does not answer, was taken for the new one's: with the
+// first URL blocked, a proxy that works was shown as failed.
+func (m *OutboundMonitoring) testAfter(done <-chan struct{}, task *testTask) {
+	select {
+	case <-m.ctx.Done():
+	case <-done:
+		m.executeTask(task)
+	}
+}

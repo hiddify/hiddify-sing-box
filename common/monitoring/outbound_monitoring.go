@@ -689,6 +689,11 @@ func (m *OutboundMonitoring) executeTask(task *testTask) {
 
 	state.mu.Lock()
 	if state.testing { //H: a test of it runs: its result is this one's, see joinRunningTest
+		if state.testURL != m.currentURL() { // but not one against another URL
+			go m.testAfter(state.testDone, task)
+			state.mu.Unlock()
+			return
+		}
 		state.mu.Unlock()
 		if task.priority {
 			m.joinRunningTest(task, state)
@@ -699,6 +704,7 @@ func (m *OutboundMonitoring) executeTask(task *testTask) {
 	}
 	state.testing = true
 	state.testDone = make(chan struct{}) //H
+	state.testURL = m.currentURL()       //H
 	state.mu.Unlock()
 	defer func() {
 		state.mu.Lock()
@@ -889,7 +895,9 @@ func (m *OutboundMonitoring) runCycle() (worked bool) { //H: whether an outbound
 		}
 	}()
 
-	urls := m.testURLs() //H: one list for the cycle; a hot reload may replace it meanwhile, see SetURLs
+	list := m.urls.Load() //H: one list for the cycle; a hot reload may replace it meanwhile, see SetURLs
+	urls := *list         //H
+	first := m.currentLinkIndex.Load()
 	for idx := range urls {
 		outcomes := m.runStage(cycleID, tags)
 		success := 0
@@ -899,7 +907,10 @@ func (m *OutboundMonitoring) runCycle() (worked bool) { //H: whether an outbound
 			}
 		}
 		if success > 0 || idx == len(urls)-1 {
-			worked = success > 0 //H
+			worked = success > 0                  //H
+			if !worked && m.urls.Load() == list { //H: no URL is better than the one that worked for the outbounds not in this cycle
+				m.currentLinkIndex.Store(first)
+			}
 			return
 		}
 		m.currentLinkIndex.Store((m.currentLinkIndex.Load() + 1) % uint32(len(urls)))
@@ -1319,6 +1330,7 @@ type outboundState struct {
 	priorityQueued bool
 	testing        bool
 	testDone       chan struct{} // H: closed when the running test is over, see joinRunningTest
+	testURL        string        // H: what the running test asks
 	enqueuedCycle  uint64
 	from_cache     bool
 	answeredConn   atomic.Bool              // H: a connection through it was answered since it last failed a test
