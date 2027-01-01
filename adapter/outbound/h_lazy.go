@@ -564,7 +564,7 @@ func (l *Lazy) release(linger bool) {
 		l.access.Unlock()
 		return
 	}
-	if linger && !l.unwanted {
+	if linger && !l.unwanted && !l.asleep() { // while the device sleeps nothing lingers, see CloseIdleConnections
 		l.idleAt = time.Now().Add(lazyLinger)
 	}
 	wait := time.Until(l.idleAt)

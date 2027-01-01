@@ -622,7 +622,7 @@ func TestH_SSHOutboundDeadlineAtHandshakeEnd(t *testing.T) {
 	for range 20 {
 		ctx, cancel := context.WithCancel(context.Background())
 		out.logger = hCancelOnConnectedLogger{ContextLogger: log.NewNOPFactory().Logger(), cancel: cancel}
-		client, err := out.connect(ctx)
+		client, err := out.connect(ctx, false)
 		cancel()
 		out.clientAccess.Lock()
 		published := out.client

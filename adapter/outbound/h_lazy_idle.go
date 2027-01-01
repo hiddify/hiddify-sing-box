@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing/service"
+	"github.com/sagernet/sing/service/pause"
 )
 
 // CloseIdleConnections is called when the device goes to sleep (route.ReferenceManager). The real outbound
@@ -27,4 +29,11 @@ func (l *Lazy) CloseIdleConnections() {
 	default:
 		l.unload(false)
 	}
+}
+
+// asleep says whether the device sleeps. A connection that ends meanwhile, one that was open before or one of an app in
+// the background, leaves nothing behind that wakes the phone.
+func (l *Lazy) asleep() bool {
+	manager := service.FromContext[pause.Manager](l.ctx)
+	return manager != nil && manager.IsDevicePaused()
 }

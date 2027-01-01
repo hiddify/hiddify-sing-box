@@ -56,6 +56,7 @@ type Outbound struct {
 	kexAlgorithm      []string
 	clientVersion     string
 	authMethod        []ssh.AuthMethod
+	connectAccess     sync.Mutex //H: one handshake at a time; clientAccess is never held for the network
 	clientAccess      sync.Mutex
 	clientConn        net.Conn
 	client            *ssh.Client
@@ -163,13 +164,27 @@ func randomVersion() string {
 	return version
 }
 
-func (s *Outbound) connect(ctx context.Context) (client *ssh.Client, err error) {
-	s.clientAccess.Lock()
-	defer s.clientAccess.Unlock()
+// connected returns the session there is, counting a stream of it with stream. //H
+func (s *Outbound) connected(stream bool) *ssh.Client { //H
+	s.clientAccess.Lock()          //H
+	defer s.clientAccess.Unlock()  //H
+	if s.client != nil && stream { //H
+		s.streams++ //H
+	} //H
+	return s.client //H
+} //H
 
-	if s.client != nil {
-		return s.client, nil
-	}
+// connect makes the session, if there is none. With stream it is counted as used by one more, before an idle close can take
+// it away. //H
+func (s *Outbound) connect(ctx context.Context, stream bool) (client *ssh.Client, err error) { //H
+	if client = s.connected(stream); client != nil { //H
+		return client, nil //H
+	} //H
+	s.connectAccess.Lock()                           //H
+	defer s.connectAccess.Unlock()                   //H
+	if client = s.connected(stream); client != nil { //H: made while this waited
+		return client, nil //H
+	} //H
 
 	defer func() { // H: the result is shown in the UI
 		if err != nil {
@@ -233,11 +248,23 @@ func (s *Outbound) connect(ctx context.Context) (client *ssh.Client, err error) 
 		return nil, E.Cause(ctx.Err(), "connect to ssh server") //H
 	} //H
 
+	s.clientAccess.Lock() //H
+	select {              //H
+	case <-s.done: //H: closed meanwhile, and nobody would close this one
+		s.clientAccess.Unlock()   //H
+		sshClient.Close()         //H
+		return nil, net.ErrClosed //H
+	default: //H
+	} //H
 	s.clientConn = conn
 	s.client = sshClient //H
 	s.streams = 0
+	if stream { //H
+		s.streams = 1 //H
+	} //H
+	s.ready.Store(true)     //H: with the client, or an idle close in between leaves it on
+	s.clientAccess.Unlock() //H
 	s.logger.InfoContext(ctx, "connected to ssh server ", s.serverAddr)
-	s.ready.Store(true)
 
 	go func() {
 		sshClient.Wait() //H: its own client; the named result may be changed by a defer
@@ -284,7 +311,7 @@ func (s *Outbound) keepConnected() {
 			continue
 		}
 		if !s.ready.Load() {
-			if _, err := s.connect(s.ctx); err != nil {
+			if _, err := s.connect(s.ctx, false); err != nil {
 				s.logger.Debug("connect to ssh server: ", err, ", retry in ", delay)
 				if !s.waitSignal(delay) {
 					return
@@ -419,15 +446,10 @@ func (s *Outbound) DialContext(ctx context.Context, network string, destination 
 	if N.NetworkName(network) != N.NetworkTCP {
 		return nil, E.Extend(N.ErrUnknownNetwork, network)
 	}
-	client, err := s.connect(ctx)
+	client, err := s.connect(ctx, true) //H
 	if err != nil {
 		return nil, err
 	}
-	s.clientAccess.Lock()
-	if s.client == client {
-		s.streams++
-	}
-	s.clientAccess.Unlock()
 
 	s.logger.InfoContext(ctx, "outbound connection to ", destination)
 	payload := struct {
