@@ -296,6 +296,23 @@ func TestH_LinkOpensAgainAfterItFailed(t *testing.T) {
 	}
 }
 
+// Another program has the listen port, on IPv4 only. The endpoint listened on IPv6 alone and nothing told it, so
+// peers that come over IPv4 reached the other program.
+func TestH_LinkTellsThatItsPortIsTaken(t *testing.T) {
+	taken, err := net.ListenPacket("udp4", "0.0.0.0:0")
+	require.NoError(t, err)
+	defer taken.Close()
+	port := uint16(taken.LocalAddr().(*net.UDPAddr).Port)
+	ep := hEndpoint(t, nil, func(options *option.WireGuardEndpointOptions) { options.ListenPort = port })
+	hStart(t, ep)
+	require.True(t, ep.linkFailed(), "it listens without IPv4")
+	taken.Close()
+	require.Eventually(t, func() bool {
+		ep.resume()
+		return !ep.linkFailed()
+	}, 3*time.Second, 50*time.Millisecond, "the link stays closed")
+}
+
 // The endpoint starts once and never after its close.
 func TestH_EndpointStartsOnceAndNotAfterClose(t *testing.T) {
 	ep := hEndpoint(t, nil, nil)
