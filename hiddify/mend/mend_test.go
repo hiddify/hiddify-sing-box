@@ -7,6 +7,7 @@ import (
 	"net"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -40,19 +41,67 @@ func (l *hLossy) WriteTo(p []byte, to net.Addr) (int, error) {
 }
 
 func hPair(t testing.TB, loss float64, burst int) (client, server *Conn, wire *hLossy) {
+	return hPairOver(t, loss, burst, nil, nil)
+}
+
+func hPairOver(t testing.TB, loss float64, burst int, clientConn, serverConn net.PacketConn) (client, server *Conn, wire *hLossy) {
 	listen := func() net.PacketConn {
 		conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 		require.NoError(t, err)
 		return conn
 	}
-	wire = &hLossy{PacketConn: listen(), random: rand.New(rand.NewPCG(1, 2)), loss: loss, burst: burst}
+	if clientConn == nil {
+		clientConn, serverConn = listen(), listen()
+	}
+	wire = &hLossy{PacketConn: clientConn, random: rand.New(rand.NewPCG(1, 2)), loss: loss, burst: burst}
 	client, err := NewConn(wire, "secret", false, 0)
 	require.NoError(t, err)
-	server, err = NewConn(&hLossy{PacketConn: listen(), random: rand.New(rand.NewPCG(3, 4)), loss: loss, burst: burst}, "secret", true, 0)
+	server, err = NewConn(&hLossy{PacketConn: serverConn, random: rand.New(rand.NewPCG(3, 4)), loss: loss, burst: burst}, "secret", true, 0)
 	require.NoError(t, err)
 	t.Cleanup(func() { client.Close(); server.Close() })
 	return
 }
+
+// hMemory is a line without a kernel: with a busy machine, a socket's buffer runs over and the delays look like a full line.
+type hMemory struct {
+	address net.Addr
+	in      chan []byte
+	other   *hMemory
+	closed  chan struct{}
+	once    sync.Once
+}
+
+func hMemoryPair() (a, b *hMemory) {
+	end := func(port int) *hMemory {
+		return &hMemory{address: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}, in: make(chan []byte, 1<<14), closed: make(chan struct{})}
+	}
+	a, b = end(1), end(2)
+	a.other, b.other = b, a
+	return
+}
+
+func (m *hMemory) ReadFrom(p []byte) (int, net.Addr, error) {
+	select {
+	case packet := <-m.in:
+		return copy(p, packet), m.other.address, nil
+	case <-m.closed:
+		return 0, nil, net.ErrClosed
+	}
+}
+
+func (m *hMemory) WriteTo(p []byte, _ net.Addr) (int, error) {
+	select {
+	case m.other.in <- bytes.Clone(p):
+	case <-m.other.closed:
+	}
+	return len(p), nil
+}
+
+func (m *hMemory) Close() error                     { m.once.Do(func() { close(m.closed) }); return nil }
+func (m *hMemory) LocalAddr() net.Addr              { return m.address }
+func (m *hMemory) SetDeadline(time.Time) error      { return nil }
+func (m *hMemory) SetReadDeadline(time.Time) error  { return nil }
+func (m *hMemory) SetWriteDeadline(time.Time) error { return nil }
 
 func TestH_Solver(t *testing.T) {
 	random := rand.New(rand.NewPCG(5, 6))
@@ -114,6 +163,7 @@ func hContains(list []int, i int) bool {
 	return false
 }
 
+// The time is that of synctest: it goes on when everybody waits, so how busy the machine is makes no difference.
 func TestH_MendsLoss(t *testing.T) {
 	for _, test := range []struct {
 		name  string
@@ -123,60 +173,63 @@ func TestH_MendsLoss(t *testing.T) {
 		cost  float64 // packets on the wire for each
 	}{{"none", 0, 1, 0, 1.06}, {"1 %", .01, 1, .001, 1.12}, {"5 %", .05, 1, .003, 1.25}, {"20 %", .2, 1, .01, 1.75}, {"bursts", .03, 6, .03, 1.45}} {
 		t.Run(test.name, func(t *testing.T) {
-			client, server, wire := hPair(t, test.loss, test.burst)
-			const count = 30000
-			done := make(chan struct{})
-			var got, wrong, disorder int
-			go func() {
-				defer close(done)
-				p := make([]byte, 2000)
-				last := -1
-				for got < count {
-					server.SetReadDeadline(time.Now().Add(time.Second))
-					n, from, err := server.ReadFrom(p)
-					if err != nil {
-						return
+			synctest.Test(t, func(t *testing.T) {
+				clientConn, serverConn := hMemoryPair()
+				client, server, wire := hPairOver(t, test.loss, test.burst, clientConn, serverConn)
+				const count = 30000
+				done := make(chan struct{})
+				var got, wrong, disorder int
+				go func() {
+					defer close(done)
+					p := make([]byte, 2000)
+					last := -1
+					for got < count {
+						server.SetReadDeadline(time.Now().Add(time.Second))
+						n, from, err := server.ReadFrom(p)
+						if err != nil {
+							return
+						}
+						i := int(binary.BigEndian.Uint32(p))
+						if n != 4+i%1200 || !bytes.Equal(p[4:n], bytes.Repeat([]byte{byte(i)}, n-4)) {
+							wrong++
+						}
+						if i < last {
+							disorder++
+						}
+						last = max(last, i)
+						got++
+						if i%8 == 0 { // the other way has traffic too
+							server.WriteTo(p[:n], from)
+						}
 					}
-					i := int(binary.BigEndian.Uint32(p))
-					if n != 4+i%1200 || !bytes.Equal(p[4:n], bytes.Repeat([]byte{byte(i)}, n-4)) {
-						wrong++
+				}()
+				go func() {
+					p := make([]byte, 2000)
+					for {
+						if _, _, err := client.ReadFrom(p); err != nil {
+							return
+						}
 					}
-					if i < last {
-						disorder++
-					}
-					last = max(last, i)
-					got++
-					if i%8 == 0 { // the other way has traffic too
-						server.WriteTo(p[:n], from)
+				}()
+				to := server.LocalAddr()
+				for i := range count {
+					p := append(binary.BigEndian.AppendUint32(nil, uint32(i)), bytes.Repeat([]byte{byte(i)}, i%1200)...)
+					_, err := client.WriteTo(p, to)
+					require.NoError(t, err)
+					if i%20 == 0 {
+						time.Sleep(time.Millisecond)
 					}
 				}
-			}()
-			go func() {
-				p := make([]byte, 2000)
-				for {
-					if _, _, err := client.ReadFrom(p); err != nil {
-						return
-					}
-				}
-			}()
-			to := server.LocalAddr()
-			for i := range count {
-				p := append(binary.BigEndian.AppendUint32(nil, uint32(i)), bytes.Repeat([]byte{byte(i)}, i%1200)...)
-				_, err := client.WriteTo(p, to)
-				require.NoError(t, err)
-				if i%20 == 0 {
-					time.Sleep(time.Millisecond)
-				}
-			}
-			<-done
-			lost := float64(count-got) / count
-			wire.access.Lock()
-			cost := float64(wire.sent) / count
-			wire.access.Unlock()
-			t.Logf("lost %.2f %%, out of order %d, %.2f packets for each", lost*100, disorder, cost)
-			require.Zero(t, wrong)
-			require.LessOrEqual(t, lost, test.most)
-			require.LessOrEqual(t, cost, test.cost)
+				<-done
+				lost := float64(count-got) / count
+				wire.access.Lock()
+				cost := float64(wire.sent) / count
+				wire.access.Unlock()
+				t.Logf("lost %.2f %%, out of order %d, %.2f packets for each", lost*100, disorder, cost)
+				require.Zero(t, wrong)
+				require.LessOrEqual(t, lost, test.most)
+				require.LessOrEqual(t, cost, test.cost)
+			})
 		})
 	}
 }
