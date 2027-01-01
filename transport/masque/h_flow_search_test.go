@@ -1,11 +1,13 @@
 package masque
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net"
 	"net/http"
 	"net/netip"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -75,8 +77,12 @@ func hFlowTunnel(t *testing.T, good func(call int, endpoint string) bool) (*Tunn
 	flows := &hFlows{}
 	originalConnect, originalData, originalFlow := connectTunnel, checkData, checkFlow
 	t.Cleanup(func() {
-		require.Eventually(t, func() bool { return flows.running.Load() == 0 }, time.Second, time.Millisecond)
-		time.Sleep(20 * time.Millisecond) // the ones that lost read what is put back here
+		// the connections that lost still read what is put back here
+		require.Eventually(t, func() bool {
+			stacks := make([]byte, 1<<20)
+			return !bytes.Contains(stacks[:runtime.Stack(stacks, true)], []byte("(*Tunnel).searchFlow"))
+		}, 10*time.Second, time.Millisecond)
+		require.Zero(t, flows.running.Load()) // tells the race detector that they ended
 		connectTunnel, checkData, checkFlow = originalConnect, originalData, originalFlow
 	})
 	connectTunnel = func(_ context.Context, _ N.Dialer, _ aTLS.Config, _ *quic.Config, _ string, endpoint net.Addr, _ bool) (net.PacketConn, *http3.Transport, *connectip.Conn, *http.Response, error) {
