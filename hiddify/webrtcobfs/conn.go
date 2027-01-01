@@ -15,17 +15,20 @@ import (
 	"encoding/hex"
 	"errors"
 	"net"
+	"net/netip"
 	"os"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/sagernet/sing/common/buf"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 )
 
 const (
 	packetSize  = 2048
+	wrapMost    = 64 // what wrapRTP adds at most
 	maxSessions = 4096
 	// how long a server keeps a client that sends nothing, and one that did not end its handshake
 	sessionIdle, handshakeIdle = 3 * time.Minute, 15 * time.Second
@@ -33,36 +36,48 @@ const (
 	leastResend                = 300 * time.Millisecond
 )
 
-var packets = sync.Pool{New: func() any { return new([packetSize]byte) }}
-
 func isRTP(packet []byte) bool {
 	// not RTCP, whose types look like the payload types 72 to 78
 	return len(packet) > rtpHeaderLen && packet[0]&0xC0 == 0x80 && (packet[1]&0x7F < 72 || packet[1]&0x7F > 78)
 }
 
-func writeMedia(conn net.PacketConn, addr net.Addr, p []byte, media *rtpState, tx *srtpContext) error {
-	out := packets.Get().(*[packetSize]byte)
-	defer packets.Put(out)
+func writeMedia(out *sender, addr net.Addr, p []byte, media *rtpState, tx *srtpContext) error {
 	now := time.Now()
-	write := func(piece []byte, again bool, meta *[2]byte) error {
-		n := wrapRTP(out[:], piece, media, now, false, again, meta, tx)
+	wrap := func(piece []byte, again bool, meta *[2]byte) *buf.Buffer {
+		packet := buf.NewSize(len(piece) + wrapMost)
+		n := wrapRTP(packet.FreeBytes(), piece, media, now, false, again, meta, tx)
 		if n <= 0 {
-			return E.New("webrtc: a packet of ", len(p), " bytes is too long")
+			packet.Release()
+			return nil
 		}
-		_, err := conn.WriteTo(out[:n], addr)
-		return err
+		packet.Truncate(n)
+		return packet
 	}
 	pieces := splitRTPPayload(p, maxRTPFragPayload)
+	if pieces == nil && len(p) > packetSize-wrapMost {
+		return E.New("webrtc: a packet of ", len(p), " bytes is too long")
+	}
 	if pieces == nil {
-		return write(p, false, nil)
+		pieces = [][]byte{p}
 	}
-	id := uint8(atomic.AddUint32(&media.fragSeq, 1))
+	packets := make([]*buf.Buffer, 0, len(pieces))
+	var id uint8
+	if len(pieces) > 1 {
+		id = uint8(atomic.AddUint32(&media.fragSeq, 1))
+	}
 	for i, piece := range pieces {
-		if err := write(piece, i > 0, &[2]byte{id, uint8(i<<4 | len(pieces))}); err != nil {
-			return err
+		var meta *[2]byte
+		if len(pieces) > 1 {
+			meta = &[2]byte{id, uint8(i<<4 | len(pieces))}
 		}
+		packet := wrap(piece, i > 0, meta)
+		if packet == nil {
+			buf.ReleaseMulti(packets)
+			return E.New("webrtc: cannot wrap a packet")
+		}
+		packets = append(packets, packet)
 	}
-	return nil
+	return out.send(packets, addr)
 }
 
 // Client is the client's side of one flow to one server. The first write makes the connection.
@@ -74,7 +89,8 @@ type Client struct {
 
 	handshaking sync.Mutex
 	reading     chan struct{} // held by who reads the socket
-	buffer      [packetSize]byte
+	in          *receiver
+	out         *sender
 	handshake   chan []byte // of the STUN and DTLS packets that ReadFrom got
 	closed      chan struct{}
 	closeOnce   sync.Once
@@ -88,6 +104,8 @@ func NewClient(conn net.PacketConn, password string) *Client {
 		PacketConn: conn,
 		secret:     DeriveSTUNSecret(password),
 		reading:    make(chan struct{}, 1),
+		in:         newReceiver(conn),
+		out:        newSender(conn),
 		handshake:  make(chan []byte, 16),
 		closed:     make(chan struct{}),
 	}
@@ -130,8 +148,8 @@ func (c *Client) read(end time.Time) (packet []byte, err error) {
 			c.PacketConn.SetReadDeadline(end)
 		}
 		c.deadlineAccess.Unlock()
-		n, _, err := c.PacketConn.ReadFrom(c.buffer[:])
-		packet = append([]byte(nil), c.buffer[:max(n, 0)]...)
+		packet, _, err := c.in.next()
+		packet = append([]byte(nil), packet...)
 		c.deadlineAccess.Lock()
 		c.PacketConn.SetReadDeadline(c.deadline)
 		c.deadlineAccess.Unlock()
@@ -252,7 +270,7 @@ func (c *Client) WriteTo(p []byte, addr net.Addr) (int, error) {
 			return 0, err
 		}
 	}
-	if err := writeMedia(c.PacketConn, addr, p, &c.media, keys.tx); err != nil {
+	if err := writeMedia(c.out, addr, p, &c.media, keys.tx); err != nil {
 		return 0, err
 	}
 	return len(p), nil
@@ -266,11 +284,10 @@ func (c *Client) ReadFrom(p []byte) (int, net.Addr, error) {
 	}
 	defer func() { <-c.reading }()
 	for {
-		n, addr, err := c.PacketConn.ReadFrom(c.buffer[:])
+		packet, from, err := c.in.next()
 		if err != nil {
-			return 0, addr, err
+			return 0, nil, err
 		}
-		packet := c.buffer[:n]
 		keys := c.keys.Load()
 		switch {
 		case keys == nil && (isSTUNPacket(packet) || isDTLSRecord(packet)):
@@ -279,15 +296,18 @@ func (c *Client) ReadFrom(p []byte) (int, net.Addr, error) {
 			default:
 			}
 		case keys != nil && isRTP(packet):
-			if n, _ = unwrapRTP(p, packet, keys.rx, &c.media.fragReasm, time.Now().UnixNano()); n > 0 {
-				return n, addr, nil
+			if n, _ := unwrapRTP(p, packet, keys.rx, &c.media.fragReasm, time.Now().UnixNano()); n > 0 {
+				return n, from.UDPAddr(), nil
 			}
 		}
 	}
 }
 
 func (c *Client) Close() error {
-	c.closeOnce.Do(func() { close(c.closed) })
+	c.closeOnce.Do(func() {
+		close(c.closed)
+		c.out.close()
+	})
 	return c.PacketConn.Close()
 }
 
@@ -297,8 +317,9 @@ type Server struct {
 	secret       string
 	cookieSecret [32]byte
 	reading      sync.Mutex
-	buffer       [packetSize]byte
-	sessions     sync.Map // *session by the address of the client
+	in           *receiver
+	out          *sender
+	sessions     sync.Map // *session by the netip.AddrPort of the client
 	count        atomic.Int64
 	closed       chan struct{}
 	closeOnce    sync.Once
@@ -312,7 +333,7 @@ type session struct {
 }
 
 func NewServer(conn net.PacketConn, password string) *Server {
-	s := &Server{PacketConn: conn, secret: DeriveSTUNSecret(password), closed: make(chan struct{})}
+	s := &Server{PacketConn: conn, in: newReceiver(conn), out: newSender(conn), secret: DeriveSTUNSecret(password), closed: make(chan struct{})}
 	_, _ = rand.Read(s.cookieSecret[:])
 	go s.loopForget()
 	return s
@@ -345,7 +366,7 @@ func (s *Server) forget(now time.Time) {
 	})
 }
 
-func (s *Server) session(key string) *session {
+func (s *Server) session(key netip.AddrPort) *session {
 	value, _ := s.sessions.Load(key)
 	known, _ := value.(*session)
 	return known
@@ -355,23 +376,26 @@ func (s *Server) ReadFrom(p []byte) (int, net.Addr, error) {
 	s.reading.Lock()
 	defer s.reading.Unlock()
 	for {
-		n, addr, err := s.PacketConn.ReadFrom(s.buffer[:])
+		packet, from, err := s.in.next()
 		if err != nil {
-			return 0, addr, err
+			return 0, nil, err
 		}
-		packet, now := s.buffer[:n], time.Now().UnixNano()
-		if isSTUNPacket(packet) {
-			s.answer(packet, addr, now)
+		if !from.IsIP() {
 			continue
 		}
-		client := s.session(addr.String())
+		key, now := from.AddrPort(), time.Now().UnixNano()
+		if isSTUNPacket(packet) {
+			s.answer(packet, key, now)
+			continue
+		}
+		client := s.session(key)
 		if client == nil {
 			continue
 		}
 		switch {
 		case isDTLSRecord(packet):
 			// a packet that is none of the handshake changes nothing
-			answer, _ := client.handshake.handle(addr.String(), packet)
+			answer, _ := client.handshake.handle(key.String(), packet)
 			if keys := client.handshake.keys; keys != nil && keys != client.keys.Load() {
 				if client.keys.Load() != nil {
 					// The client connected again from the same port. Its new keys go with new packet numbers: a
@@ -379,13 +403,13 @@ func (s *Server) ReadFrom(p []byte) (int, net.Addr, error) {
 					client = &session{handshake: client.handshake}
 					client.media.init()
 					client.seen.Store(now)
-					s.sessions.Store(addr.String(), client)
+					s.sessions.Store(key, client)
 				}
 				client.keys.Store(keys)
 			}
 			if answer != nil {
 				client.seen.Store(now)
-				_, _ = s.PacketConn.WriteTo(answer, addr)
+				_, _ = s.PacketConn.WriteTo(answer, from.UDPAddr())
 			}
 		case isRTP(packet):
 			keys := client.keys.Load()
@@ -397,37 +421,33 @@ func (s *Server) ReadFrom(p []byte) (int, net.Addr, error) {
 				client.seen.Store(now)
 			}
 			if n > 0 {
-				return n, addr, nil
+				return n, from.UDPAddr(), nil
 			}
 		}
 	}
 }
 
 // answer answers a STUN request with the password, after which the client may start its handshake.
-func (s *Server) answer(packet []byte, addr net.Addr, now int64) {
+func (s *Server) answer(packet []byte, from netip.AddrPort, now int64) {
 	request, err := parseSTUN(packet)
 	if err != nil || request.msgType != stunTypeBindingRequest || !request.verifyIntegrity(s.secret) {
 		return
 	}
-	source := M.SocksaddrFromNet(addr).Unwrap()
-	if !source.IsIP() {
-		return
-	}
-	if s.session(addr.String()) == nil {
+	if s.session(from) == nil {
 		if s.count.Load() >= maxSessions {
 			return
 		}
 		client := &session{handshake: serverHandshake{cookieSecret: s.cookieSecret}}
 		client.media.init()
 		client.seen.Store(now)
-		s.sessions.Store(addr.String(), client)
+		s.sessions.Store(from, client)
 		s.count.Add(1)
 	}
-	_, _ = s.PacketConn.WriteTo(buildSTUNBindingResponse(request.txID, source.UDPAddr(), s.secret), addr)
+	_, _ = s.PacketConn.WriteTo(buildSTUNBindingResponse(request.txID, net.UDPAddrFromAddrPort(from), s.secret), net.UDPAddrFromAddrPort(from))
 }
 
 func (s *Server) WriteTo(p []byte, addr net.Addr) (int, error) {
-	client := s.session(addr.String())
+	client := s.session(M.SocksaddrFromNet(addr).Unwrap().AddrPort())
 	if client == nil {
 		return len(p), nil // gone, as a packet that is lost
 	}
@@ -435,13 +455,16 @@ func (s *Server) WriteTo(p []byte, addr net.Addr) (int, error) {
 	if keys == nil {
 		return len(p), nil
 	}
-	if err := writeMedia(s.PacketConn, addr, p, &client.media, keys.tx); err != nil {
+	if err := writeMedia(s.out, addr, p, &client.media, keys.tx); err != nil {
 		return 0, err
 	}
 	return len(p), nil
 }
 
 func (s *Server) Close() error {
-	s.closeOnce.Do(func() { close(s.closed) })
+	s.closeOnce.Do(func() {
+		close(s.closed)
+		s.out.close()
+	})
 	return s.PacketConn.Close()
 }

@@ -202,7 +202,7 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 			ConnectionReceiveWindow: options.ConnectionReceiveWindow.Value(),
 			MaxConcurrentStreams:    options.MaxConcurrentStreams,
 			InitialPacketSize:       options.InitialPacketSize,
-			DisablePathMTUDiscovery: options.DisablePathMTUDiscovery,
+			DisablePathMTUDiscovery: options.DisablePathMTUDiscovery || hInTwoPieces(options.FinalMask), //H
 		},
 		IgnoreClientBandwidth: options.IgnoreClientBandwidth,
 		UDPTimeout:            udpTimeout,

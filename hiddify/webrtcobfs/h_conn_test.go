@@ -221,8 +221,9 @@ func TestH_ManyPackets(t *testing.T) {
 			}
 		}
 	}}
+	out := newSender(line)
 	for i := range 20000 {
-		require.NoError(t, writeMedia(line, nil, bytes.Repeat([]byte{byte(i * 7)}, 1252), &sender, client.tx))
+		require.NoError(t, writeMedia(out, nil, bytes.Repeat([]byte{byte(i * 7)}, 1252), &sender, client.tx))
 	}
 	require.Zero(t, wrong)
 	require.Greater(t, received, 19000)
@@ -269,10 +270,11 @@ func BenchmarkWrite(b *testing.B) {
 	keys, _ := deriveSRTPKeyPair(make([]byte, 56), true)
 	line := &lineConn{}
 	line.send = func(net.PacketConn, []byte, net.Addr) {}
+	out := newSender(line)
 	p := make([]byte, 1252)
 	b.SetBytes(1252)
 	b.ReportAllocs()
 	for b.Loop() {
-		writeMedia(line, nil, p, &media, keys.tx)
+		writeMedia(out, nil, p, &media, keys.tx)
 	}
 }

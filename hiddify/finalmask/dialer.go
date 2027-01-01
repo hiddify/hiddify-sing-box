@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 
+	"github.com/sagernet/sing-box/hiddify/udpbuffer"
 	"github.com/sagernet/sing/common/bufio"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -85,6 +86,7 @@ func (m *Masks) WrapPacketConnServer(conn net.PacketConn) (net.PacketConn, error
 	if !m.HasUDP() {
 		return conn, nil
 	}
+	udpbuffer.Grow(conn)
 	return internet.NewFinalMask(nil, m.udp, nil).WrapUDPPacketConn(context.Background(), conn)
 }
 
@@ -100,12 +102,14 @@ func dialUDPFunc(dial DialFunc, listen ListenPacketFunc) func(context.Context, x
 			if err != nil {
 				return nil, nil, err
 			}
+			udpbuffer.Grow(conn)
 			return conn, address.UDPAddr(), nil
 		}
 		conn, err := dial(ctx, N.NetworkUDP, address)
 		if err != nil {
 			return nil, nil, err
 		}
+		udpbuffer.Grow(conn)
 		remoteAddr := conn.RemoteAddr()
 		if remote := M.SocksaddrFromNet(remoteAddr); remote.IsIP() {
 			remoteAddr = remote.UDPAddr()

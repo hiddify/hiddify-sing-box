@@ -160,11 +160,12 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 			ConnectionReceiveWindow: options.ConnectionReceiveWindow.Value(),
 			MaxConcurrentStreams:    options.MaxConcurrentStreams,
 			InitialPacketSize:       options.InitialPacketSize,
-			DisablePathMTUDiscovery: options.DisablePathMTUDiscovery,
+			DisablePathMTUDiscovery: options.DisablePathMTUDiscovery || hInTwoPieces(options.FinalMask), //H
 		},
 		UDPDisabled:  !common.Contains(networkList, N.NetworkUDP),
 		BBRProfile:   options.BBRProfile,
 		ChromeParrot: !options.DisableChromeParrot,
+		Hidden:       hHidden(options.FinalMask), //H
 		RealmOptions: realmOptions,
 	} //H
 	client, err := quicsilence.New(ctx, func(ctx context.Context) (*hysteria2.Client, error) { //H

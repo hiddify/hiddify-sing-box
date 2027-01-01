@@ -1,6 +1,9 @@
 package hysteria2
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -33,4 +36,23 @@ func hWebRTCObfs(obfs *option.Hysteria2Obfs, password string, hasRealm bool, mas
 	}
 	changed.UDP = append([]option.FinalMaskItem{{Type: "webrtc", Settings: settings}}, changed.UDP...)
 	return &changed, nil, nil
+}
+
+// hInTwoPieces reports whether the masks have webrtc, which sends a packet in pieces of 640 bytes. Two hold a packet of
+// QUIC's first size, 1,280 bytes; the larger ones that MTU discovery finds would need three.
+func hInTwoPieces(masks *option.FinalMaskOptions) bool {
+	return masks != nil && slices.ContainsFunc(masks.UDP, func(mask option.FinalMaskItem) bool {
+		return strings.EqualFold(mask.Type, "webrtc")
+	})
+}
+
+// hHidden reports whether one of the masks hides what is inside, so that nobody on the way sees how QUIC looks.
+func hHidden(masks *option.FinalMaskOptions) bool {
+	return masks != nil && slices.ContainsFunc(masks.UDP, func(mask option.FinalMaskItem) bool {
+		switch strings.ToLower(mask.Type) {
+		case "mend", "salamander", "sudoku", "tsudoku", "webrtc":
+			return true
+		}
+		return false
+	})
 }

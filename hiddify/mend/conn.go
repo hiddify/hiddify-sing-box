@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sagernet/sing-box/hiddify/udpbuffer"
 	"github.com/sagernet/sing/common/buf"
 	M "github.com/sagernet/sing/common/metadata"
 	"github.com/sagernet/sing/common/pipe"
@@ -61,13 +62,7 @@ func NewConn(conn net.PacketConn, password string, server bool, order time.Durat
 	if err != nil {
 		return nil, err
 	}
-	if socket, ok := conn.(interface {
-		SetReadBuffer(int) error
-		SetWriteBuffer(int) error
-	}); ok { // no more is read ahead than the kernel holds
-		_ = socket.SetReadBuffer(7 << 20)
-		_ = socket.SetWriteBuffer(7 << 20)
-	}
+	udpbuffer.Grow(conn) // no more is read ahead than the kernel holds
 	c := &Conn{
 		PacketConn: conn, order: order, sendKeys: send, receiveKeys: receive,
 		sendings: make(map[netip.AddrPort]*sending), receivers: make(map[uint64]*receiving),

@@ -2,6 +2,7 @@ package webrtcobfs
 
 import (
 	"net"
+	"net/netip"
 	"sync/atomic"
 	"testing"
 
@@ -25,7 +26,7 @@ func TestH_ConnectsAgainFromTheSamePort(t *testing.T) {
 		}
 		require.NoError(t, client.Close())
 		// as many packets as a download of 80 MB has
-		media := &server.session(local).media
+		media := &server.session(netip.MustParseAddrPort(local)).media
 		atomic.AddUint64(&media.videoExtSeq, 1<<16)
 		atomic.AddUint64(&media.audioExtSeq, 1<<16)
 	}
