@@ -60,9 +60,14 @@ func TestH_WindowFollowsTheLine(t *testing.T) {
 	slow := New()
 	defer slow.Close()
 	require.LessOrEqual(t, hUpload(slow, hSlowLine, 100), int64(2*free+1700), "it tries a larger one now and then")
+	for range settled {
+		if slow.size.Limit() > free {
+			hUpload(slow, hSlowLine, 1)
+		}
+	}
 	require.EqualValues(t, free, slow.size.Limit(), "and goes back")
 
-	require.Greater(t, hUpload(slow, hFastLine, pause), int64(4<<20), "a line that gets faster is noticed at once")
+	require.Greater(t, hUpload(slow, hFastLine, pause+settled+1), int64(4<<20), "a line that gets faster is noticed soon")
 }
 
 // What a connection holds counts for all protocols, and comes back when it rests or ends.
@@ -100,4 +105,38 @@ func TestH_WindowSurvivesAShortage(t *testing.T) {
 	hMemory(t, 100<<20)
 	require.Eventually(t, func() bool { return hUpload(w, hFastLine, 1) >= most }, 5*time.Second, 20*time.Millisecond,
 		"it stayed small for good")
+}
+
+// A short stall, of the line or of the device, makes one round trip slow and the next one fast: what waited arrives at once.
+// That is not a faster line. The window was doubled for it, several times in a row, up to four times what the line has use for.
+func TestH_StallIsNoFasterLine(t *testing.T) {
+	line := hLine{40e6 / 8, 160 * time.Millisecond}
+	for at := range 24 {
+		for _, stall := range []time.Duration{80 * time.Millisecond, 200 * time.Millisecond, 500 * time.Millisecond} {
+			hMemory(t, 100<<20)
+			w := New()
+			before, largest := int64(free), int64(0)
+			var late int64
+			for round := range 48 {
+				taken := int64(0)
+				for w.Allows(taken) {
+					taken += 1700
+				}
+				largest = max(largest, taken)
+				took := max(line.rtt, time.Duration(float64(before)/line.speed*float64(time.Second)))
+				carried := before + late
+				late = 0
+				if round == 10+at {
+					took += stall
+					late, carried = carried/2, carried-carried/2
+				}
+				w.Round(taken, true, carried, took)
+				before = taken
+			}
+			if largest > 2<<20+1700 {
+				t.Errorf("a stall of %s in round %d: %d KB", stall, 10+at, largest>>10)
+			}
+			w.Close()
+		}
+	}
 }

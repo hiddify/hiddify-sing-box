@@ -20,8 +20,9 @@ const (
 	// most is the largest window: 470 Mbit/s with a round trip of 100 ms.
 	most = 8 << 20
 
-	// settled is after how many round trips a new window shows: the first still brings what the last one sent.
-	settled = 2
+	// settled is after how many round trips a new window shows: the first still brings what the last one sent, and a
+	// speed counts when it lasts for two, see sustained.
+	settled = 3
 	// pause is for how many round trips no larger window is tried after one that brought nothing, unless the line
 	// gets faster.
 	pause = 8
@@ -40,6 +41,8 @@ type Window struct {
 
 	tried  int32   // the window that is tried, 0 for none
 	speed  float64 // of the upload at the last change
+	last   float64 // of the last round trip
+	best   float64 // lately
 	rounds int     // since then, or until the next is tried when negative
 }
 
@@ -63,7 +66,7 @@ func (w *Window) begin() {
 		w.resting = false // it was too short to give anything back
 		return
 	}
-	w.used, w.resting, w.tried, w.rounds = true, false, 0, 0
+	w.used, w.resting, w.tried, w.rounds, w.last, w.best = true, false, 0, 0, 0, 0
 	for limit := w.size.Limit(); limit < free; {
 		w.size.Sent(limit, true, 0)
 		if limit == w.size.Limit() {
@@ -80,7 +83,7 @@ func (w *Window) Round(taken int64, limited bool, carried int64, took time.Durat
 		return
 	}
 	limit, sent := w.size.Limit(), int32(min(taken, most))
-	speed := float64(carried) / took.Seconds()
+	speed := w.sustained(float64(carried) / took.Seconds())
 	w.rounds++
 	switch {
 	case !limited || w.tried != 0 && w.tried != limit:
@@ -95,15 +98,28 @@ func (w *Window) Round(taken int64, limited bool, carried int64, took time.Durat
 		w.size.Sent(sent, false, 0)
 	case w.tried != 0 && speed < w.speed*1.1:
 		w.size.Sent(sent, true, 5*dynbuf.Worth) // half of it does as well
-		w.tried, w.speed, w.rounds = 0, speed, -pause
+		w.tried, w.speed, w.rounds = 0, w.best, -pause
 	default:
 		w.size.Sent(sent, true, 0) // twice as large, if there is memory for it
-		w.tried, w.speed = 0, speed
+		w.tried, w.speed = 0, w.best
 		if now := w.size.Limit(); now > limit {
 			w.tried = now
 		}
 		w.rounds = 0
 	}
+}
+
+// sustained is the speed two round trips in a row had. A stall of the line or of the device makes one slow and the next
+// one fast, as what waited arrives at once: with each taken for itself the line seemed to get faster, and the window
+// was doubled, up to four times what it had use for. The best speed is forgotten slowly, for the same reason.
+func (w *Window) sustained(speed float64) float64 {
+	lasting := speed
+	if w.last != 0 {
+		lasting = min(speed, w.last)
+	}
+	w.last = speed
+	w.best = max(lasting, w.best*63/64)
+	return lasting
 }
 
 // Rest tells that nothing is on its way any more. The connection gives its share back when that lasts.
