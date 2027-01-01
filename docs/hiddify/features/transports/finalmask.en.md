@@ -53,7 +53,7 @@ DNS resolvers and `turn` through a relay, so the server's own address is never c
   `address` of a peer it is a client: the masks are on its way to the peer, and it does not listen. An AmneziaWG endpoint uses the masks to reach its
   peers only.
 - The masks are Xray-core's own code (from Xray-core v26.12.31), except `sudoku`, which Xray had up to v26.12.22, `merge`, `oob` and
-  `decoy222`, which come from patterniha's Xray-core, and `ghost` and `tcp-reset`, which come from GFW-knocker's; their behavior and settings follow Xray's documentation for
+  `decoy222`, which come from patterniha's Xray-core, and `ghost`, `tcp-reset` and `fakehost2`, which come from GFW-knocker's; their behavior and settings follow Xray's documentation for
   `finalmask`. Xray's inbound-only `filter` mask is not available.
 
 ## Configuration
@@ -111,6 +111,7 @@ Supported mask types:
 | `oob` | yes | — | Sends each of the first writes with one more byte as TCP urgent (out-of-band) data, which the server drops and a filter may misread. Xray's (patterniha's) `dialMode` `oob.<bytes>`. | see below |
 | `decoy222` | yes | — | Sends the first bytes of the TLS ClientHello as a decoy that names an allowed site and is dropped before the server; the real ones follow as a retransmission. No root. Xray's (patterniha's) `dialMode` `Decoy222.<mode>`. | see below |
 | `ghost` | yes | — | Shows a filter an allowed server name: five bytes of the TLS ClientHello go out as TCP urgent data, which the server drops, and a filter that counts them reads that name and takes the rest for padding. No root. GFW-knocker's `sniSpoof` method `ghost`. | see below |
+| `fakehost2` | yes | — | For HTTP/1.1 without TLS: shows a filter an allowed `Host`, while the real one is in the request's target, where the server looks. GFW-knocker's `packets` `fakehost2`. | see below |
 | `tcp-reset` | yes | — | Makes a filter forget the connection: a second socket with the same ports is closed with a reset that does not count for the server. No root on Linux and Android, slow to open; Windows needs Npcap. GFW-knocker's `sockopt.tcpReset`. | see below |
 | `mirage` | yes | — | Splits the TLS ClientHello into two TLS records, written on their own or in one write, so a filter cannot match the server name. PoriyaVali's Mirage library. | `offset`, `layout` |
 | `sni-fragment` | yes | — | Sends the TLS ClientHello in small pieces up to the end of the server name and the rest in one write, with a limit on all the pauses together. Hiddify's own. | see below |
@@ -352,6 +353,23 @@ or `100`, helps with a slow server; it does not help against lost packets.
 | `strict` | boolean | `false` | Fails in place of opening a usual connection. |
 | `keepAlive` | number | `5` | Seconds between TCP keep-alives: a filter that forgot the connection may drop what the server sends until the client sends something. |
 
+`fakehost2` is for a transport that is HTTP/1.1 without TLS, such as WebSocket, HTTPUpgrade or XHTTP on port 80 of a CDN. A filter there reads the
+server name in the `Host` header. Every request is sent as `GET http://real.example/path HTTP/1.1` with `Host: allowed.example`: an HTTP server has
+to go by the target and ignore `Host`, and a filter that only looks for the header reads the allowed name. The real name is still in the request,
+so this does not help against a filter that reads the target too.
+
+```json
+"finalmask": { "tcp": [ { "type": "fakehost2", "settings": { "host1_domain": "allowed.example" } } ] }
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `host1_domain` | — | The `Host` of every request. Required. Best a site that the same CDN serves. |
+| `firstRequest` | `/cdn-cgi/trace` | The path of a usual request to that host, sent first on each connection for a filter that judges a connection by its first request. Its answer is thrown away. `none` sends none. |
+
+The first request costs one round trip more for each connection. A connection whose server does not answer it in seven seconds, or closes after
+it, fails: then set `none`. TLS, HTTP/2 and everything else that is not an HTTP/1.x request passes unchanged.
+
 `tcp-reset` changes how the socket is opened and not its bytes, so its place in `tcp` does not matter, and it can stand next to `ghost` or
 `decoy222`. A connection takes from one to four seconds to open, as it waits for an answer that the server repeats after a second. With
 some servers it does not work at all: then a usual connection follows after nine seconds. Use it where nothing else helps, best with a
@@ -365,7 +383,8 @@ connection is a usual one. There a connection does not wait for the repeated ans
 adapter must be open to the user who runs the core, which Npcap can restrict to administrators when it is installed.
 
 An Xray config with GFW-knocker's `tlsSettings.sniSpoof` or `sockopt.tcpReset` is read by hiddify-core: the method `ghost` becomes the mask
-`ghost`, the method `decoy` the mask `decoy222` with the first of its names (its `margin`, `delay` and `fingerprint` are not used), and `tcpReset` the mask `tcp-reset`.
+`ghost`, the method `decoy` the mask `decoy222` with the first of its names (its `margin`, `delay` and `fingerprint` are not used), and `tcpReset` the mask `tcp-reset`. A proxy without TLS whose
+`sockopt.dialerProxy` is a freedom outbound with `"packets": "fakehost2"` gets the mask `fakehost2`.
 
 Related options: the outbound's [`tls_fragment`](../tls-fragment.en.md) is added as the first
 `fragment` mask, or `sni-fragment` with its `sni` method. [`tls_tricks`](../tls-tricks.en.md) changes the ClientHello itself and is not a mask.
@@ -377,7 +396,7 @@ Parts of this feature come from these projects. Thanks to their authors.
 
 - [XTLS/Xray-core](https://github.com/XTLS/Xray-core): the finalmask masks come from it.
 - [patterniha/Xray-core](https://github.com/patterniha/Xray-core): the `merge`, `oob` and `decoy222` masks.
-- [GFW-knocker/Xray-core](https://github.com/GFW-knocker/Xray-core): the `ghost` and `tcp-reset` masks, and `gen` and `count` of `noise`.
+- [GFW-knocker/Xray-core](https://github.com/GFW-knocker/Xray-core): the `ghost`, `tcp-reset` and `fakehost2` masks, and `gen` and `count` of `noise`.
 - [PoriyaVali/mirage](https://github.com/PoriyaVali/mirage): the `mirage` TCP mask.
 - [SNiBypass Android](https://github.com/mado3ein/SNiBypass-Android): the idea of `sni-fragment` (no code).
 

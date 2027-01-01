@@ -112,6 +112,8 @@ func newMaskConfig(maskType string, tcp bool) any {
 			return new(GhostMask)
 		case decoy222Type:
 			return new(Decoy222Mask)
+		case fakeHost2Type:
+			return new(FakeHost2Mask)
 		case "fake-ttl":
 			return new(FakeTTLMask)
 		case "fragment":

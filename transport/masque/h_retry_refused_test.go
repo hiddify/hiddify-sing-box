@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	N "github.com/sagernet/sing/common/network"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -105,4 +107,28 @@ func TestH_ConnectRetriesAuto(t *testing.T) {
 	require.Equal(t, []bool{false, true, true, true, true}, legs.reset())
 	require.Len(t, *connected, 1)
 	require.Empty(t, *asked)
+}
+
+// Some servers without MASQUE end the TLS handshake of HTTP/2 with an alert, as they have no certificate
+// for the name. Another alert, or one over HTTP/3, is not theirs.
+func TestH_ConnectRetriesRefusedHandshake(t *testing.T) {
+	for alert, refused := range map[byte]bool{40: true /* handshake_failure */, 80: false /* internal_error */} {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		defer listener.Close()
+		go func() {
+			for {
+				conn, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				conn.Read(make([]byte, 4096))
+				conn.Write([]byte{21, 3, 3, 0, 2, 2, alert})
+				conn.Close()
+			}
+		}()
+		_, _, _, _, err = ConnectTunnel(t.Context(), N.SystemDialer, hClientTLS(t), DefaultQuicConfig(0, 0), DefaultConnectURI, listener.Addr().(*net.TCPAddr), true)
+		require.Error(t, err)
+		require.Equal(t, refused, IsServerWithoutMASQUE(err), "%v", err)
+	}
 }

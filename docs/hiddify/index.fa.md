@@ -65,7 +65,7 @@
 - [XDRIVE](features/transports/xdrive.fa.md): ترنسپورت ذخیره‌سازی Xray؛ اتصال VLESS در فایل‌هایی روی Google Drive، S3، پایگاه داده یا سرویس ذخیره‌سازی دیگر حمل می‌شود و کلاینت هرگز به سرور وصل نمی‌شود (build tag `with_xdrive`).
 - [ترنسپورت raw](features/transports/raw.fa.md): ترنسپورت `raw`، تا کانفیگ‌هایی که از Xray تبدیل شده‌اند بارگذاری شوند.
 - [مسیرهای دلخواه gRPC](features/transports/grpc-custom-path.fa.md): مسیرهای چندبخشی gRPC به سبک Xray در `service_name`.
-- [finalmask](features/transports/finalmask.fa.md): ماسک‌های finalmask از Xray (fragment، noise، header-custom، tsudoku، xdns روی UDP، TCP یا DoH، udphop، merge، oob، decoy222، ghost، tcp-reset و موارد دیگر) روی هر اتصالی که یک خروجی برقرار می‌کند.
+- [finalmask](features/transports/finalmask.fa.md): ماسک‌های finalmask از Xray (fragment، noise، header-custom، tsudoku، xdns روی UDP، TCP یا DoH، udphop، merge، oob، decoy222، ghost، tcp-reset، fakehost2 و موارد دیگر) روی هر اتصالی که یک خروجی برقرار می‌کند.
 - [mend](features/transports/mend.fa.md): ترمیم بسته‌هایی که خط بد گم می‌کند، برای هر پروکسی، با یک تنظیم در هر دو طرف؛ پروکسی‌های TCP را هم روی UDP می‌برد (پیش‌نویس، خاموش مگر روشن شود).
 - [سرور simple-obfs در Shadowsocks](features/transports/shadowsocks-obfs.fa.md): یک سرور simple-obfs روی ورودی‌های Shadowsocks، با یک مقصد فریب وقتی obfs یا ورود شکست بخورد.
 - [rmux](features/transports/rmux.fa.md): یک پروتکل چندگانه‌سازی دیگر برای بردن چند اتصال در یک اتصال، در کنار smux، yamux و h2mux.
@@ -135,7 +135,7 @@
 - [shtorm-7/sing-dns](https://github.com/shtorm-7/sing-dns) و [shtorm-7/dnscrypt](https://github.com/shtorm-7/dnscrypt): فورک‌هایی که sing-box-extended به کار می‌برد.
 - [starifly/sing-vmess](https://github.com/starifly/sing-vmess): رمزنگاری VLESS.
 - [refraction-networking/utls](https://github.com/refraction-networking/utls) و [metacubex/utls](https://github.com/metacubex/utls): اثرانگشت‌های TLS.
-- [GFW-knocker](https://github.com/GFW-knocker): بسته‌های noise در WireGuard، ماسک‌های finalmask با نام `ghost` و `tcp-reset`، بسته‌های ماسک `noise`، عوض کردن پورت WireGuard، و MASQUE با اثر انگشت مرورگر و سرور برای کلاینت‌های کلیددار.
+- [GFW-knocker](https://github.com/GFW-knocker): بسته‌های noise در WireGuard، ماسک‌های finalmask با نام `ghost`، `tcp-reset` و `fakehost2`، بسته‌های ماسک `noise`، عوض کردن پورت WireGuard، و MASQUE با اثر انگشت مرورگر و سرور برای کلاینت‌های کلیددار.
 - [cretz/bine](https://github.com/cretz/bine): Tor درون برنامه.
 - [xtaci/kcp-go](https://github.com/xtaci/kcp-go): mKCP.
 - [Pion](https://github.com/pion): WebRTC برای تونل تماس.

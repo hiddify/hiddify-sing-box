@@ -223,7 +223,7 @@ Besides sing-box, this fork takes work from other forks and projects. Thank you 
 - [masterking32/MasterDnsVPN](https://github.com/masterking32/MasterDnsVPN): MasterDNS.
 - [getlantern/soar](https://github.com/getlantern/soar): Soar.
 - [kianmhz/GooseRelayVPN](https://github.com/kianmhz/GooseRelayVPN): GooseRelay.
-- [GFW-knocker](https://github.com/GFW-knocker): the WireGuard noise packets, the `ghost` and `tcp-reset` finalmasks, the packets of the `noise` one, WireGuard port rotation, and MASQUE with a browser fingerprint and a server for clients with a key.
+- [GFW-knocker](https://github.com/GFW-knocker): the WireGuard noise packets, the `ghost`, `tcp-reset` and `fakehost2` finalmasks, the packets of the `noise` one, WireGuard port rotation, and MASQUE with a browser fingerprint and a server for clients with a key.
 - [XTLS/Xray-core](https://github.com/XTLS/Xray-core): XHTTP, mKCP, XDRIVE, finalmask, VLESS
   encryption and REALITY, which the matching features here follow and are tested against.
 - [patterniha/Xray-core](https://github.com/patterniha/xray-core): the `merge` finalmask and the

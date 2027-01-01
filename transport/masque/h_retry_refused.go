@@ -17,9 +17,10 @@ const DefaultRefusedRetries = 3
 
 // IsServerWithoutMASQUE reports a connect that reached a server that does not serve MASQUE:
 // Cloudflare answers about one connection in four on an anycast address from a server that
-// refuses CONNECT-IP with 400, or that presents another key than the MASQUE edge's. A new
-// connection likely reaches another server behind the same address. The key is checked on every
-// try, so a retry never accepts a wrong one.
+// refuses CONNECT-IP with 400, that ends the TLS handshake of HTTP/2 because it has no certificate for
+// the name (found by GFW-knocker/Xray-core d977776bb97f), or that presents another key than the MASQUE
+// edge's. A new connection likely reaches another server behind the same address. The key is checked on
+// every try, so a retry never accepts a wrong one.
 func IsServerWithoutMASQUE(err error) bool {
 	if err == nil {
 		return false
@@ -32,6 +33,10 @@ func IsServerWithoutMASQUE(err error) bool {
 	if errors.As(err, &invalid) {
 		// the pin of common/tls (NewMASQUEClient, certificate_public_key_sha256)
 		return strings.HasPrefix(invalid.Detail, "remote endpoint")
+	}
+	var remote *net.OpError // what crypto/tls and uTLS make of an alert, whose type neither exports
+	if errors.As(err, &remote) {
+		return remote.Op == "remote error" && remote.Err != nil && remote.Err.Error() == "tls: handshake failure"
 	}
 	return false
 }

@@ -118,8 +118,8 @@ device; the tunnel reports this as a refusal (see "Device"), over HTTP/2 and HTT
 status of such an answer was lost, so it only counted as a failed connect.
 
 **Server without MASQUE.** On one anycast address Cloudflare has several kinds of server. About
-one connection in four lands on one that has no MASQUE: it answers CONNECT-IP with 400, or shows
-another key than the MASQUE edge's. The tunnel then connects again at once, on a new connection,
+one connection in four lands on one that has no MASQUE: it answers CONNECT-IP with 400, refuses
+the TLS handshake over HTTP/2, or shows another key than the MASQUE edge's. The tunnel then connects again at once, on a new connection,
 up to `refused_retries` times (3 by default; a negative value turns this off). The key is checked
 on every try. Only the last try counts for the endpoint's score and the failover, so a good
 endpoint is not dropped for two unlucky connections.
@@ -307,7 +307,7 @@ tunnel never connected through Shadowsocks, VLESS or Trojan.
 | `server_name` | string | `consumer-masque.cloudflareclient.com` | TLS server name. `*.domain` gets a new random label on each connect. |
 | `server_names` | list of strings | empty | More server names to try after `server_name`, searched and rated with the scanner, in turn without it. `*.domain` is a wildcard. See "Server names". |
 | `server_name_labels` | list of strings | `cdn`, `edge`, `api`, `static`, `img`, `assets` | Label prefixes of a wildcard: `*.example.com` is sent as `<label>-<4 hex>.example.com`. |
-| `refused_retries` | number | `3` | Connects made again at once when the server has no MASQUE (a 400 to CONNECT-IP, or another key). `0` is the default; a negative value turns it off. |
+| `refused_retries` | number | `3` | Connects made again at once when the server has no MASQUE (a 400 to CONNECT-IP, a refused TLS handshake over HTTP/2, or another key). `0` is the default; a negative value turns it off. |
 | `opener` | string | `off` | Sent before each HTTP/3 handshake: `stun`, `quic-v2`, `auto` (both) or `off`. See "Opener". |
 | `opener_wait` | duration | `600ms` | Longest wait for the answer to the QUIC v2 packet. A negative value does not wait. |
 | `opener_refresh` | duration | `15s` | The opener is sent again before a packet that follows this long without one sent. A negative value never sends it again. |

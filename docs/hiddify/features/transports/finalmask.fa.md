@@ -53,7 +53,7 @@
   گوش نمی‌دهد. endpoint
   ‏AmneziaWG ماسک‌ها را فقط برای رسیدن به peerهایش به کار می‌برد.
 - ماسک‌ها همان کد Xray-core هستند (از Xray-core v26.12.31)، جز `sudoku` که Xray تا v26.12.22 داشت، `merge`، `oob` و `decoy222` که از Xray-core
-  نسخهٔ patterniha آمده‌اند و `ghost` و `tcp-reset` که از نسخهٔ GFW-knocker آمده‌اند؛ رفتار و تنظیمات آن‌ها از مستندات `finalmask` در Xray پیروی می‌کند. ماسک
+  نسخهٔ patterniha آمده‌اند و `ghost`، `tcp-reset` و `fakehost2` که از نسخهٔ GFW-knocker آمده‌اند؛ رفتار و تنظیمات آن‌ها از مستندات `finalmask` در Xray پیروی می‌کند. ماسک
   `filter` در Xray که فقط برای ورودی است در دسترس نیست.
 
 ## پیکربندی
@@ -108,6 +108,7 @@
 |---|---|---|---|---|
 | `fragment` | بله | — | اولین نوشتن‌ها (یا ClientHello در TLS) را با تأخیر به تکه‌های کوچک می‌برد. | پایین را ببینید |
 | `ghost` | بله | — | یک نام مجاز را به فیلتر نشان می‌دهد: پنج بایت از ClientHello در TLS به‌صورت دادهٔ فوری TCP می‌رود که سرور کنار می‌گذارد؛ فیلتری که آن‌ها را بشمارد آن نام را می‌خواند و بقیه را padding می‌پندارد. بدون root. همان روش `ghost` از `sniSpoof` در نسخهٔ GFW-knocker. | پایین را ببینید |
+| `fakehost2` | بله | — | برای HTTP/1.1 بدون TLS: یک `Host` مجاز را به فیلتر نشان می‌دهد و نام واقعی در نشانی کامل درخواست می‌آید، همان جایی که سرور نگاه می‌کند. همان `packets` با مقدار `fakehost2` در نسخهٔ GFW-knocker. | پایین را ببینید |
 | `tcp-reset` | بله | — | کاری می‌کند که فیلتر اتصال را فراموش کند: سوکت دومی با همان پورت‌ها با ریستی بسته می‌شود که برای سرور به حساب نمی‌آید. روی لینوکس و اندروید بدون root، کند در باز شدن؛ ویندوز Npcap لازم دارد. همان `sockopt.tcpReset` در نسخهٔ GFW-knocker. | پایین را ببینید |
 | `mirage` | بله | — | ClientHello در TLS را به دو رکورد TLS می‌شکند و آن‌ها را جداگانه یا در یک نوشتن می‌فرستد تا فیلتر نتواند نام سرور را تطبیق دهد. کتابخانهٔ Mirage ساختهٔ PoriyaVali. | `offset`، `layout` |
 | `sni-fragment` | بله | — | ClientHello در TLS را تا پایان نام سرور در تکه‌های کوچک و بقیه را در یک نوشتن می‌فرستد، با سقفی برای جمع همهٔ مکث‌ها. از خود هیدیفای. | پایین را ببینید |
@@ -348,6 +349,23 @@ TTL کارساز تا ۸ می‌گردد و ClientHello را روی اتصالی
 | `strict` | بولی | `false` | به‌جای باز کردن یک اتصال معمولی خطا می‌دهد. |
 | `keepAlive` | عدد | `5` | فاصلهٔ keep-aliveهای TCP به ثانیه: فیلتری که اتصال را فراموش کرده ممکن است آنچه سرور می‌فرستد را دور بیندازد تا وقتی کلاینت چیزی بفرستد. |
 
+`fakehost2` برای ترنسپورتی است که HTTP/1.1 بدون TLS باشد، مثل WebSocket، HTTPUpgrade یا XHTTP روی پورت ۸۰ یک CDN. آنجا فیلتر نام سرور را از هدر
+`Host` می‌خواند. هر درخواست به شکل `GET http://real.example/path HTTP/1.1` و با `Host: allowed.example` فرستاده می‌شود: سرور HTTP باید نشانی کامل را
+ملاک بگیرد و `Host` را نادیده بگیرد، ولی فیلتری که فقط دنبال هدر است نام مجاز را می‌خواند. نام واقعی هنوز در درخواست هست؛ پس این روش جلوی فیلتری که
+نشانی کامل را هم می‌خواند کاری نمی‌کند.
+
+```json
+"finalmask": { "tcp": [ { "type": "fakehost2", "settings": { "host1_domain": "allowed.example" } } ] }
+```
+
+| تنظیم | پیش‌فرض | معنا |
+|---|---|---|
+| `host1_domain` | — | مقدار `Host` در همهٔ درخواست‌ها. لازم است. بهتر است سایتی باشد که همان CDN ارائه می‌کند. |
+| `firstRequest` | `/cdn-cgi/trace` | مسیر یک درخواست معمولی به همان نام که اول هر اتصال فرستاده می‌شود، برای فیلتری که اتصال را از روی اولین درخواستش می‌سنجد. پاسخش دور ریخته می‌شود. با `none` چیزی فرستاده نمی‌شود. |
+
+درخواست اول برای هر اتصال یک رفت‌وبرگشت بیشتر زمان می‌برد. اگر سرور تا هفت ثانیه به آن پاسخ ندهد یا بعد از آن اتصال را ببندد، اتصال شکست می‌خورد؛ در این
+حالت `none` بگذارید. TLS و HTTP/2 و هر چیز دیگری که درخواست HTTP/1.x نیست بدون تغییر رد می‌شود.
+
 `tcp-reset` شیوهٔ باز شدن سوکت را عوض می‌کند، نه بایت‌هایش را؛ پس جایش در `tcp` مهم نیست و می‌تواند کنار `ghost` یا `decoy222` باشد. باز
 شدن هر اتصال یک تا چهار ثانیه طول می‌کشد، چون منتظر پاسخی می‌ماند که سرور پس از یک ثانیه تکرار می‌کند. با بعضی سرورها اصلاً کار
 نمی‌کند: آن وقت پس از نه ثانیه یک اتصال معمولی باز می‌شود. آن را جایی به کار ببرید که راه دیگری جواب نمی‌دهد، و بهتر است با ترنسپورتی
@@ -360,7 +378,8 @@ TUN ترافیک سوکت‌هایی را که به رابطی بسته نشده
 باشد؛ Npcap هنگام نصب می‌تواند این را به مدیر سیستم محدود کند.
 
 کانفیگ Xray با `tlsSettings.sniSpoof` یا `sockopt.tcpReset` از نسخهٔ GFW-knocker را hiddify-core می‌خواند: روش `ghost` ماسک `ghost` می‌شود، روش
-`decoy` ماسک `decoy222` با اولین نامش (بدون `margin`، `delay` و `fingerprint`)، و `tcpReset` ماسک `tcp-reset`.
+`decoy` ماسک `decoy222` با اولین نامش (بدون `margin`، `delay` و `fingerprint`)، و `tcpReset` ماسک `tcp-reset`. پروکسی بدون TLS که `sockopt.dialerProxy` آن یک خروجی freedom با
+`"packets": "fakehost2"` است ماسک `fakehost2` را می‌گیرد.
 
 گزینه‌های مرتبط: [`tls_fragment`](../tls-fragment.fa.md) خروجی به‌عنوان اولین ماسک `fragment`، یا با روش `sni` ماسک `sni-fragment`، اضافه
 می‌شود. [`tls_tricks`](../tls-tricks.fa.md) خود ClientHello را تغییر می‌دهد و ماسک نیست.
@@ -372,7 +391,7 @@ TUN ترافیک سوکت‌هایی را که به رابطی بسته نشده
 
 - [XTLS/Xray-core](https://github.com/XTLS/Xray-core): ماسک‌های finalmask از این پروژه آمده‌اند.
 - [patterniha/Xray-core](https://github.com/patterniha/Xray-core): ماسک‌های `merge`، `oob` و `decoy222`.
-- [GFW-knocker/Xray-core](https://github.com/GFW-knocker/Xray-core): ماسک‌های `ghost` و `tcp-reset`، و `gen` و `count` در `noise`.
+- [GFW-knocker/Xray-core](https://github.com/GFW-knocker/Xray-core): ماسک‌های `ghost`، `tcp-reset` و `fakehost2`، و `gen` و `count` در `noise`.
 - [PoriyaVali/mirage](https://github.com/PoriyaVali/mirage): ماسک TCP با نام `mirage`.
 - [SNiBypass Android](https://github.com/mado3ein/SNiBypass-Android): ایدهٔ `sni-fragment` (بدون کد آن).
 

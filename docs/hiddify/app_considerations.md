@@ -58,6 +58,12 @@ do about it. Items marked **Required** break or misbehave until they are handled
 - **WireGuard `port_rotation` (hiddify-core#317).** Off unless a link has `wrotation=` or an imported Xray config sets it. The app needs no
   change. See [WireGuard](features/protocols/wireguard-hiddify.en.md).
 
+## Fake Host
+
+- **finalmask `fakehost2` (hiddify-core#318).** For a proxy that is HTTP/1.1 without TLS, a filter reads an allowed `Host`. hiddify-core writes the mask into
+  the link's `fm=` for an Xray config whose proxy dials through a freedom outbound with `"packets": "fakehost2"`. The app needs no change.
+  See [finalmask](features/transports/finalmask.en.md).
+
 ## SNI spoof
 
 - **finalmask `ghost` and `tcp-reset` (hiddify-core#316).** GFW-knocker's `tlsSettings.sniSpoof` and `sockopt.tcpReset` of an Xray config are
