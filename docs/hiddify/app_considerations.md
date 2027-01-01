@@ -161,6 +161,8 @@ do about it. Items marked **Required** break or misbehave until they are handled
   hiddify-core. The `replace` for `github.com/xtls/xray-core` in hiddify-core has to name the same commit of `hiddify/xray-core` as this
   module. New: the finalmask `tsudoku`; XDRIVE's `endpoint`, service `db` and `s3.prefix`. Xray took `sudoku` out, this fork keeps it.
   Old XDRIVE configs mean the same as before.
+  The fork keeps `gorilla/websocket` in place of Xray's own WebSocket code, which Kaspersky takes for a backdoor
+  ([bug fixes](bugfix/v5.en.md)). Keep that revert when merging a newer Xray, or scan a build on VirusTotal first.
 - **XHTTP looks like Firefox or Safari over HTTP/2 when the uTLS fingerprint is theirs.** With nothing to set. A `User-Agent` in `headers`
   is kept.
 - **Xray-core v26.12.22.** finalmask, KCP and XDRIVE now use Xray v26.12.22 (`cb0b20ee851d`), with

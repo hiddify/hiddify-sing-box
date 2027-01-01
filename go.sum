@@ -209,6 +209,8 @@ github.com/google/pprof v0.0.0-20240727154555-813a5fbdbec8 h1:FKHo8hFI3A+7w0aUQu
 github.com/google/pprof v0.0.0-20240727154555-813a5fbdbec8/go.mod h1:K1liHPHnj73Fdn/EKuT8nrFqBihUSKXoLYU0BuatOYo=
 github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=
 github.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=
+github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=
+github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
 github.com/grafov/m3u8 v0.0.0-20171211212457-6ab8f28ed427 h1:xh96CCAZTX8LJPFoOVRgTwZbn2DvJl8fyCyivohhSIg=
 github.com/grafov/m3u8 v0.0.0-20171211212457-6ab8f28ed427/go.mod h1:PdjzaU/pJUo4jTIn2rcgMFs+HqBGl/sPJLr8BI0Xq/I=
 github.com/hashicorp/golang-lru v1.0.2 h1:dV3g9Z/unq5DpblPpw+Oqcv4dU/1omnb4Ok8iPY6p1c=
@@ -227,8 +229,8 @@ github.com/hiddify/utls v0.0.0-20261226075552-86188fb5fbdc h1:gCZeVpjOIfYy8GU1Tt
 github.com/hiddify/utls v0.0.0-20261226075552-86188fb5fbdc/go.mod h1:kncGGVhFaoGn5M3pFe3SXhZCzsbCJayNOH4UEqTKTko=
 github.com/hiddify/vaydns v0.3.1-0.20261230175144-81f264cbf3b7 h1:7/BYpPIOFqQGcVzER2vp3NSjtGsrM3qF39gTUDH2voo=
 github.com/hiddify/vaydns v0.3.1-0.20261230175144-81f264cbf3b7/go.mod h1:5JdWUTLawcnL+6WIAZs2vMO1s8kBc8WCp3aY1fVBQHo=
-github.com/hiddify/xray-core v0.0.0-20261231213228-c306a7844c5d h1:u7+HsUx2aQEOauHBlLiVmccvPhHeOsp4PicN50xyOmo=
-github.com/hiddify/xray-core v0.0.0-20261231213228-c306a7844c5d/go.mod h1:mm4crMairKiiqOyVVZg2NoR600JM9znHZ4roMPHPTYg=
+github.com/hiddify/xray-core v0.0.0-20270101150148-3313d70167b6 h1:fv9GwkjS/8/K00ko8N5t+mDyKaPKWNhX4G73R3e+KEk=
+github.com/hiddify/xray-core v0.0.0-20270101150148-3313d70167b6/go.mod h1:nUCpPx2/0NX7h9Bg9WYm/tkkypcAoXGCi5y+2wrUEvo=
 github.com/huin/goupnp v1.3.0 h1:UvLUlWDNpoUdYzb2TCn+MuTWtcjXKSza2n6CBdQ0xXc=
 github.com/huin/goupnp v1.3.0/go.mod h1:gnGPsThkYa7bFi/KWmEysQRf48l2dvR5bxr2OFckNX8=
 github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=
