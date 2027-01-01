@@ -354,7 +354,7 @@ func (m *ReferenceManager) CloseIdleConnections() {
 	outboundManager := service.FromContext[adapter.OutboundManager](m.ctx)
 	transportManager := service.FromContext[adapter.DNSTransportManager](m.ctx)
 	for _, outbound := range outboundManager.Outbounds() {
-		keeper, isKeeper := outbound.(adapter.IdleConnectionKeeper)
+		keeper, isKeeper := outbound.(hIdleCloser) //H: a lazy one too
 		if isKeeper {
 			keeper.CloseIdleConnections()
 		}

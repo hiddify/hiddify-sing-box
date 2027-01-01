@@ -108,6 +108,12 @@ func (k *keepTopState) tellLocked() {
 // keepTopSaveEvery is how often the steps of a pick save the pings they got so far.
 const keepTopSaveEvery = 5 * time.Second
 
+// saveEvery is keepTopSaveEvery, and more for a long list: a save writes all of it, which for 2,255 outbounds
+// takes some megabytes for a moment, of the 50 that iOS gives a VPN (hiddify-app#3198).
+func saveEvery(outbounds int) time.Duration {
+	return max(keepTopSaveEvery, time.Duration(outbounds)*10*time.Millisecond)
+}
+
 // KeepTopSearching reports a first pick still going through the outbounds: the ones in use all
 // failing does not mean that none works, while there are others to test.
 func (m *OutboundMonitoring) KeepTopSearching() bool {
@@ -826,8 +832,8 @@ func (m *OutboundMonitoring) keepTopStepLocked(k *keepTopState, order topOrder) 
 		// the pings so far order the next run's tests, also when this run ends without a close
 		// (the iOS extension is killed, not stopped). A pick steps once for every outbound it
 		// tests, and a save writes them all and syncs the disk: while it goes on they are saved
-		// every keepTopSaveEvery, not at each of its hundreds of steps
-		if m.started && m.cacheDirty.Load() && (!k.picking || now.Sub(k.saved) >= keepTopSaveEvery) {
+		// every saveEvery, not at each of its hundreds of steps
+		if m.started && m.cacheDirty.Load() && (!k.picking || now.Sub(k.saved) >= saveEvery(len(m.reg().outbounds))) {
 			m.cacheDirty.Store(false)
 			k.saved = now
 			_ = m.saveHistory()

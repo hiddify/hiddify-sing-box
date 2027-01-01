@@ -258,14 +258,15 @@ func (m *OutboundMonitoring) getMinGroupOutboundHistory(groupTag string) *adapte
 	}
 	var minHis *adapter.URLTestHistory
 	var minHisFromCache *adapter.URLTestHistory
+	var read adapter.URLTestHistory //H: of each member in turn, a copy only of the ones kept
 	for outboundTag := range grp.outbounds {
-		his := m.getUrlTest(outboundTag)
-		if his == nil || his.Delay == 0 || m.Parked(outboundTag) { //H
+		if !m.readUrlTest(outboundTag, &read) || read.Delay == 0 || m.Parked(outboundTag) { //H
 			continue
 		}
+		his := &read //H
 		if !his.IsFromCache {
 			if minHis == nil {
-				minHis = his
+				minHis = common.Ptr(read) //H
 			} else if his.Delay < minHis.Delay {
 				minHis.Delay = his.Delay
 				takeIpInfo(minHis, his) //H: the exit and the server of one member, see h_server_ipinfo.go
@@ -274,7 +275,7 @@ func (m *OutboundMonitoring) getMinGroupOutboundHistory(groupTag string) *adapte
 			}
 		} else {
 			if minHisFromCache == nil {
-				minHisFromCache = his
+				minHisFromCache = common.Ptr(read) //H
 			} else if his.Delay < minHisFromCache.Delay {
 				minHisFromCache.Delay = his.Delay
 				takeIpInfo(minHisFromCache, his) //H
@@ -1361,10 +1362,11 @@ func (m *OutboundMonitoring) saveHistory() error {
 	if m.cache == nil {
 		return nil
 	}
+	outbounds := m.reg().outbounds //H
 	history := &History{
-		OutboundData: make(map[string]*adapter.URLTestHistory),
+		OutboundData: make(map[string]*adapter.URLTestHistory, len(outbounds)), //H
 	}
-	for tag, state := range m.reg().outbounds {
+	for tag, state := range outbounds { //H
 		state.mu.Lock()
 		h := state.history
 		state.mu.Unlock()

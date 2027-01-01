@@ -84,7 +84,20 @@ func lastPing(history *adapter.URLTestHistory) *topPing {
 // the failed, the ones that answered before come first, fastest first: after a while without
 // network every proxy has failed, and the ones that worked are still the ones to try. Ties keep the config's order.
 func testOrder(tags []string, pings map[string]*topPing) []string {
-	var answered, untested, failed []string
+	// a pick asks for it after every test: one slice for the three parts, not each grown by doubling
+	var answers, timeouts int
+	for _, tag := range tags {
+		switch ping := pings[tag]; {
+		case ping == nil || ping.Delay == 0:
+		case pingTimedOut(ping.Delay):
+			timeouts++
+		default:
+			answers++
+		}
+	}
+	parts := make([]string, len(tags))
+	answered, failed := parts[:0:answers], parts[answers:answers:answers+timeouts]
+	untested := parts[answers+timeouts : answers+timeouts]
 	for _, tag := range tags {
 		switch ping := pings[tag]; {
 		case ping == nil || ping.Delay == 0:

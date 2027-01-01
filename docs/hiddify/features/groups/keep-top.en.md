@@ -31,7 +31,8 @@ It does not. It only decides which outbounds exist and which are used.
 - When the last connection closes, the real outbound stays for 30 seconds, for the next
   connection of the same browsing, then it is closed. After a test it is closed at once, so
   testing a whole profile keeps as many created as are tested at a time (the monitoring's
-  `workers`, 10).
+  `workers`, 10). When the device goes to sleep it is closed at once too, unless something uses it:
+  the keepalives of its server would wake the device.
 - It is never closed under a connection.
 - If the real outbound cannot be created (its options are wrong), the connection fails with
   that error, the outbound shows as failed with the reason, and it is tried again after 30

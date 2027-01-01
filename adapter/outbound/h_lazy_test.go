@@ -27,6 +27,7 @@ type lazyTestOptions struct {
 // lazyTestWorld counts the real outbounds a lazy one creates and closes.
 type lazyTestWorld struct {
 	created, closed atomic.Int32
+	idle            atomic.Int32 // times it was asked to close its idle connections
 	dialErr         atomic.Bool
 }
 
@@ -39,6 +40,10 @@ func (o *lazyTestOutbound) Close() error {
 	o.world.closed.Add(1)
 	return nil
 }
+
+func (o *lazyTestOutbound) SetKeepIdleConnections(bool) {}
+
+func (o *lazyTestOutbound) CloseIdleConnections() { o.world.idle.Add(1) }
 
 func (o *lazyTestOutbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
 	if o.world.dialErr.Load() {

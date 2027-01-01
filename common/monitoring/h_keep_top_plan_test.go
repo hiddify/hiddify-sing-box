@@ -384,3 +384,10 @@ func TestH_KeepTopPlanFirstFoundCount(t *testing.T) {
 	pick, _ = runPick(t, w, topPlanInput{pick: 3, count: 5, batch: 10, firstFound: true, firstFoundCount: 50})
 	require.Equal(t, []string{"p099", "p096", "p093", "p090", "p087"}, pick)
 }
+
+// A save writes every outbound: a pick of a long list saves less often (hiddify-app#3198).
+func TestH_KeepTopSavesALongListLessOften(t *testing.T) {
+	require.Equal(t, keepTopSaveEvery, saveEvery(20))
+	require.Equal(t, keepTopSaveEvery, saveEvery(500))
+	require.Equal(t, 20*time.Second, saveEvery(2000))
+}

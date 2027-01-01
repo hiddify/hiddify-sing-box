@@ -119,6 +119,7 @@ type SavedBinary struct {
 
 func (s *SavedBinary) MarshalBinary() ([]byte, error) {
 	var buffer bytes.Buffer
+	buffer.Grow(len(s.Content) + len(s.LastEtag) + len(s.URLHash) + 64) //H: not grown to twice its size on the way
 	err := binary.Write(&buffer, binary.BigEndian, uint8(2))
 	if err != nil {
 		return nil, err
