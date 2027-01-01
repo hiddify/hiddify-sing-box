@@ -60,7 +60,7 @@ type edgeScanner struct {
 	key     string
 	port    uint16 // the edges' port: cdnPort, another in tests
 
-	// resolve looks a server name up (the box's DNS); nil leaves the scan without seeds
+	// resolve looks a server name up (see Outbound.resolveEdge); nil leaves the scan without seeds
 	resolve func(ctx context.Context, name string) ([]netip.Addr, error)
 
 	store   *edgescan.Store // shared with the other scanners on the network, see newEdgeScanner

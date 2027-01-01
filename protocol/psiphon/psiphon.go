@@ -91,7 +91,7 @@ func (p *Psiphon) Dial(address string, conn net.Conn) (net.Conn, error) {
 	case strings.Contains(err.Error(), noActiveTunnels):
 		p.setConnected(false)
 	}
-	return tunneled, err
+	return tunneled, explainRefused(err) //H: see h_refused.go
 }
 
 // DialUDP opens a UDP flow to address, an IP address and port, over the tunnel's udpgw channel.

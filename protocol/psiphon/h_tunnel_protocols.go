@@ -3,15 +3,12 @@ package psiphon
 import (
 	"context"
 	"errors"
-	"net/netip"
 	"runtime"
 	"slices"
 
 	"github.com/Psiphon-Labs/psiphon-tunnel-core/psiphon"
 	"github.com/Psiphon-Labs/psiphon-tunnel-core/psiphon/common/parameters"
 	"github.com/Psiphon-Labs/psiphon-tunnel-core/psiphon/common/protocol"
-	"github.com/sagernet/sing-box/adapter"
-	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/hiddify/edgescan"
 	"github.com/sagernet/sing-box/hiddify/rating"
 	"github.com/sagernet/sing-box/option"
@@ -230,10 +227,7 @@ func (h *Outbound) useScanner() {
 	h.scanner.noEdges = !h.edgesWanted()
 	h.psiphon.onInfo = h.scanner.onNotice
 	if h.dnsRouter != nil {
-		dnsRouter := h.dnsRouter
-		h.scanner.resolve = func(ctx context.Context, name string) ([]netip.Addr, error) {
-			return dnsRouter.Lookup(ctx, name, adapter.DNSQueryOptions{Strategy: C.DomainStrategyIPv4Only})
-		}
+		h.scanner.resolve = h.resolveEdge
 	}
 }
 

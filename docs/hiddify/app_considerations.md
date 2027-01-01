@@ -545,6 +545,8 @@ do about it. Items marked **Required** break or misbehave until they are handled
   `establish_tunnel_timeout` 3 minutes. The outbound carries UDP (except QUIC) over the fork's
   udpgw client (`Controller.DialUDP`), which upstream Psiphon does not have: going back to the
   upstream core needs that client kept here.
+- **Psiphon refused the proxy's server.** The error of a proxy behind a Psiphon whose server did not open the connection (`OutboundInfo.error`) contains
+  `psiphon is connected, but its server could not or would not connect to this destination`. The app recognizes this text to say what to do.
 - **ModPsiphon.** A `psiphon` outbound whose server list, list key, server-entry key or target
   server is not Psiphon's own (the defaults or the embedded `"hiddify"` config), as a
   `psiphon://` link with `remote_server_list_url` or `remote_server_list_signature_public_key`
