@@ -36,7 +36,54 @@ func (l *Listener) hFilterSource(conn net.PacketConn, err error) (net.PacketConn
 	if err != nil || !l.listenOptions.PrivateSourceOnly && l.listenOptions.AllowedSourceIPs == nil {
 		return conn, err
 	}
-	return &hSourceConn{conn, func(addr net.Addr) bool { return l.hRefuses(M.SocksaddrFromNet(addr).Addr) }}, nil
+	source := hSourceConn{conn, func(addr net.Addr) bool { return l.hRefuses(M.SocksaddrFromNet(addr).Addr) }}
+	if messages, ok := conn.(hMessageConn); ok {
+		return &hSourceMessageConn{source, messages, l}, nil
+	}
+	return &source, nil
+}
+
+// hMessageConn is what a UDP socket has for who asks which of this device's addresses a packet came to, as IKEv2 does: the
+// answer has to leave from that one.
+type hMessageConn interface {
+	ReadMsgUDPAddrPort(b, oob []byte) (n, oobn, flags int, addr netip.AddrPort, err error)
+	WriteMsgUDPAddrPort(b, oob []byte, addr netip.AddrPort) (n, oobn int, err error)
+}
+
+type hSourceMessageConn struct {
+	hSourceConn
+	messages hMessageConn
+	listener *Listener
+}
+
+func (c *hSourceMessageConn) ReadMsgUDPAddrPort(b, oob []byte) (n, oobn, flags int, addr netip.AddrPort, err error) {
+	for {
+		n, oobn, flags, addr, err = c.messages.ReadMsgUDPAddrPort(b, oob)
+		if err != nil || !c.listener.hRefuses(addr.Addr()) {
+			return
+		}
+	}
+}
+
+func (c *hSourceMessageConn) WriteMsgUDPAddrPort(b, oob []byte, addr netip.AddrPort) (n, oobn int, err error) {
+	return c.messages.WriteMsgUDPAddrPort(b, oob, addr)
+}
+
+// Upstream is for who sets an option of the socket. It is not ReaderReplaceable: reading goes through the filter.
+func (c *hSourceMessageConn) Upstream() any { return c.PacketConn }
+
+// HWrapUDP puts wrap around the socket itself, under the filter of its sources.
+func HWrapUDP(conn net.PacketConn, wrap func(conn *net.UDPConn) net.PacketConn) net.PacketConn {
+	switch conn := conn.(type) {
+	case *net.UDPConn:
+		return wrap(conn)
+	case *hSourceMessageConn:
+		if socket, ok := conn.PacketConn.(*net.UDPConn); ok {
+			filtered, _ := conn.listener.hFilterSource(wrap(socket), nil)
+			return filtered
+		}
+	}
+	return conn
 }
 
 type hSourceConn struct {

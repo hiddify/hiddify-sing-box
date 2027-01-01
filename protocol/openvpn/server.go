@@ -203,7 +203,9 @@ func (s *ServerEndpoint) Start(stage adapter.StartStage, scope *adapter.Scope) e
 		if err == nil {
 			tuneOpenVPNUDPSocket(packetConn)
 			if udpDialer != nil {
-				packetConn = udpDialer.NewUDPListenerConn(s.logger, M.NetworkFromNetAddr(N.NetworkUDP, listenAddress), packetConn.(*net.UDPConn))
+				packetConn = listener.HWrapUDP(packetConn, func(conn *net.UDPConn) net.PacketConn { //H: with a filter of its sources it is no *net.UDPConn
+					return udpDialer.NewUDPListenerConn(s.logger, M.NetworkFromNetAddr(N.NetworkUDP, listenAddress), conn)
+				}) //H
 			}
 		}
 	}

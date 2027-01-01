@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/buf"
 	"github.com/sagernet/sing/common/json/badoption"
 	M "github.com/sagernet/sing/common/metadata"
@@ -64,4 +65,36 @@ func TestH_SourceFilterUDP(t *testing.T) {
 			buffer.Release()
 		}
 	}
+}
+
+// Who asks which address a packet came to, as IKEv2 does, still can, and OpenVPN's wrapper goes around the socket itself.
+func TestH_SourceFilterKeepsTheSocket(t *testing.T) {
+	socket, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+	defer socket.Close()
+	l := &Listener{listenOptions: option.ListenOptions{AllowedSourceIPs: &badoption.Listable[netip.Prefix]{netip.MustParsePrefix("127.0.0.2/32")}}}
+	conn, err := l.hFilterSource(socket, nil)
+	require.NoError(t, err)
+	messages, ok := conn.(hMessageConn)
+	require.True(t, ok)
+	found, ok := common.Cast[*net.UDPConn](conn)
+	require.True(t, ok)
+	require.Same(t, socket, found)
+
+	wrapped := HWrapUDP(conn, func(inner *net.UDPConn) net.PacketConn { require.Same(t, socket, inner); return inner })
+	_, filtered := wrapped.(*hSourceMessageConn)
+	require.True(t, filtered)
+	require.Same(t, socket, HWrapUDP(socket, func(inner *net.UDPConn) net.PacketConn { return inner }))
+
+	for _, from := range []string{"127.0.0.1", "127.0.0.2"} {
+		sender, err := net.DialUDP("udp4", &net.UDPAddr{IP: net.ParseIP(from)}, socket.LocalAddr().(*net.UDPAddr))
+		require.NoError(t, err)
+		defer sender.Close()
+		_, err = sender.Write([]byte(from))
+		require.NoError(t, err)
+	}
+	p := make([]byte, 100)
+	n, _, _, _, err := messages.ReadMsgUDPAddrPort(p, nil)
+	require.NoError(t, err)
+	require.Equal(t, "127.0.0.2", string(p[:n]))
 }
