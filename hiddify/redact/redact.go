@@ -54,8 +54,9 @@ func Current() *Values { return current.Load() }
 // Active reports whether the running config is hidden.
 func Active() bool { return current.Load() != nil }
 
-// String is text without the hidden values.
-func String(text string) string { return current.Load().String(text) }
+// String is text without the hidden values, for a message to the app. What is no UTF-8, as the answer of a broken server in
+// an error can be, is replaced: protobuf refuses it, and the whole stream with the message ended.
+func String(text string) string { return current.Load().String(strings.ToValidUTF8(text, "\uFFFD")) }
 
 // String is text without these values; text itself when values is nil.
 func (v *Values) String(text string) string {

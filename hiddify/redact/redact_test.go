@@ -35,3 +35,10 @@ func TestH_Redact(t *testing.T) {
 	require.True(t, Active(), "a hidden config with no value to hide")
 	require.Equal(t, "x", String("x"))
 }
+
+// Text that is no UTF-8 ended the stream of the proxies, or the log, to the app.
+func TestStringIsUTF8(t *testing.T) {
+	if got := String("bad \xff answer سلام"); got != "bad \uFFFD answer سلام" {
+		t.Fatalf("%q", got)
+	}
+}
