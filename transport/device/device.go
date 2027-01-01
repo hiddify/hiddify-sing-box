@@ -61,6 +61,7 @@ type Options struct {
 	InterfaceRoute      bool
 	TCPCongestion       func(peer netip.Addr) string //H: of each connection with an address in the tunnel; nil: BBR
 	Configuration       Configuration
+	portReservation     tun.PortWithSelectorReservation
 }
 
 type Configuration struct {
@@ -79,20 +80,20 @@ func New(options Options) (Device, error) {
 
 func newStack(options Options, memoryTun *tun.MemoryTun) (*tun.Go, error) {
 	return tun.NewGo(tun.StackOptions{
-		Context:         options.Context,
-		Tun:             memoryTun,
-		TunOptions:      tun.Options{MTU: options.MTU},
-		UDPTimeout:      options.UDPTimeout,
-		ICMPTimeout:     options.ICMPTimeout,
-		UDPMapping:      options.UDPMapping,
-		UDPFiltering:    options.UDPFiltering,
-		UDPNATMax:       options.UDPNATMax,
-		Handler:         options.Handler,
-		Logger:          options.Logger,
-		InterfaceFinder: options.InterfaceFinder,
-		MemoryPressure:  options.MemoryPressure,
-
-		TCPCongestionControl: tcpcc.Default,         //H: Cubic got 5 Mbit/s through a tunnel that loses 2 % of the packets
+		Context:              options.Context,
+		Tun:                  memoryTun,
+		TunOptions:           tun.Options{MTU: options.MTU},
+		TCPCongestionControl: tcpcc.Default, //H: Cubic got 5 Mbit/s through a tunnel that loses 2 % of the packets
+		UDPTimeout:           options.UDPTimeout,
+		ICMPTimeout:          options.ICMPTimeout,
+		UDPMapping:           options.UDPMapping,
+		UDPFiltering:         options.UDPFiltering,
+		UDPNATMax:            options.UDPNATMax,
+		Handler:              options.Handler,
+		Logger:               options.Logger,
+		InterfaceFinder:      options.InterfaceFinder,
+		MemoryPressure:       options.MemoryPressure,
+		PortReservation:      options.portReservation,
 		HTCPCongestion:       options.TCPCongestion, //H
 	})
 }

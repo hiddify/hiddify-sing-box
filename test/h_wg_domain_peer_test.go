@@ -85,7 +85,7 @@ func hTestDomainPeer(t *testing.T, endpointType string, fakeDNS bool, defaultRes
 	require.NoError(t, err)
 	instance := startInstance(t, options)
 
-	client, loaded := instance.Endpoint().Get("client")
+	client, loaded := instance.Outbound().Outbound("client")
 	require.True(t, loaded)
 
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})

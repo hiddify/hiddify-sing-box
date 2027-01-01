@@ -31,7 +31,7 @@ func (n *hSpreadNetwork) InterfaceFinder() control.InterfaceFinder {
 	return control.NewDefaultInterfaceFinder()
 }
 func (n *hSpreadNetwork) AutoDetectInterface() bool { return true }
-func (n *hSpreadNetwork) AutoDetectInterfaceFunc() control.Func {
+func (n *hSpreadNetwork) AutoDetectInterfaceFunc(**control.Interface) control.Func {
 	return func(string, string, syscall.RawConn) error { return errors.New("no network in this test") }
 }
 func (n *hSpreadNetwork) AutoRedirectOutputMarkFunc() control.Func { return nil }

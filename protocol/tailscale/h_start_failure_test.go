@@ -136,7 +136,7 @@ func TestH_StartFailureStaysInTheEndpoint(t *testing.T) {
 	_, err = endpoint.ListenPacket(ctx, destination)
 	require.ErrorContains(t, err, "Tailscale failed to start")
 	require.ErrorContains(t, endpoint.Logout(ctx), "Tailscale failed to start")
-	require.ErrorContains(t, endpoint.StartTailscalePing(ctx, "100.64.0.1", func(*adapter.TailscalePingResult) {}), "Tailscale failed to start")
+	require.ErrorContains(t, endpoint.StartTailscalePing(ctx, "100.64.0.1", func(*adapter.TailscalePingResult) error { return nil }), "Tailscale failed to start")
 	require.NoError(t, scope.Close())
 }
 

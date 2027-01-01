@@ -46,6 +46,7 @@ type Locale struct {
 	VPNConnecting           string
 	VPNAuthentication       string
 	VPNConnected            string
+	VPNSuspended            string
 	VPNError                string
 	VPNUsername             string
 	VPNPassword             string
@@ -72,6 +73,7 @@ var defaultLocale = &Locale{
 	VPNConnecting:           "Connecting",
 	VPNAuthentication:       "Authentication required",
 	VPNConnected:            "Connected",
+	VPNSuspended:            "Suspended",
 	VPNError:                "Error",
 	VPNUsername:             "Username",
 	VPNPassword:             "Password",
@@ -170,7 +172,7 @@ func (l *Locale) TailscaleStateText(state string) string {
 	case "NeedsMachineAuth":
 		return l.TailscaleNeedsApproval
 	case "Stopped":
-		return l.TailscaleStopped
+		return l.VPNSuspended
 	case "Starting":
 		return l.TailscaleStarting
 	case "Running":
@@ -190,6 +192,8 @@ func (l *Locale) VPNStateText(state string) string {
 		return l.VPNAuthentication
 	case "connected":
 		return l.VPNConnected
+	case "suspended":
+		return l.VPNSuspended
 	case "error":
 		return l.VPNError
 	default:

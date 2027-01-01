@@ -32,7 +32,7 @@ func newDeviceBinder(ctx context.Context) *deviceBinder {
 		if platformInterface != nil && platformInterface.UsePlatformNetworkInterfaces() {
 			controls = control.Append(controls, networkManager.ProtectFunc())
 		} else {
-			controls = control.Append(controls, networkManager.AutoDetectInterfaceFunc())
+			controls = control.Append(controls, networkManager.AutoDetectInterfaceFunc(nil))
 		}
 	} else if defaultOptions.BindInterface != "" {
 		controls = control.Append(controls, control.BindToInterface(networkManager.InterfaceFinder(), defaultOptions.BindInterface, -1))

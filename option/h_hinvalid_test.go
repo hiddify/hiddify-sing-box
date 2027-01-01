@@ -58,7 +58,7 @@ func TestHInvalidOptionsDoNotFailDecode(t *testing.T) {
 	out, loaded := instance.Outbound().Outbound("bad-vless")
 	require.True(t, loaded)
 	require.Equal(t, C.TypeHInvalidConfig, out.Type())
-	ep, loaded := instance.Endpoint().Get("bad-endpoint")
+	ep, loaded := instance.Outbound().Outbound("bad-endpoint")
 	require.True(t, loaded)
 	require.Equal(t, C.TypeHInvalidConfig, ep.Type())
 }

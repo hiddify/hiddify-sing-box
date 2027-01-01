@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"context"
 	"net/netip"
 	"time"
 
@@ -12,6 +13,7 @@ const (
 	VPNStateConnecting  = "connecting"
 	VPNStateAuthPending = "auth-pending"
 	VPNStateConnected   = "connected"
+	VPNStateSuspended   = "suspended"
 	VPNStateError       = "error"
 )
 
@@ -23,14 +25,19 @@ type VPNEndpoint interface {
 	StatusUpdated() <-chan struct{}
 }
 
-type VPNAuthEndpoint interface {
+type VPNAuthResponder interface {
 	VPNEndpoint
 	CompleteAuthChallenge(challengeID string, response VPNAuthResponse) error
-	CancelAuthChallenge(challengeID string) error
+}
+
+type VPNDeviceCodeRequester interface {
+	VPNEndpoint
+	RequestDeviceCode(ctx context.Context, challengeID string) error
 }
 
 type VPNStatus struct {
 	ProtocolName  string
+	Suspended     bool
 	AuthChallenge *VPNAuthChallenge
 	Error         string
 	LastError     string
@@ -39,6 +46,8 @@ type VPNStatus struct {
 
 func (s VPNStatus) State() string {
 	switch {
+	case s.Suspended:
+		return VPNStateSuspended
 	case s.AuthChallenge != nil:
 		return VPNStateAuthPending
 	case s.Error != "":
@@ -83,8 +92,20 @@ type VPNAuthChallenge struct {
 	Username string
 	Deadline time.Time
 	Form     *VPNAuthForm
-	OpenURL  string
 	Browser  *VPNBrowserRequest
+	Links    *VPNAuthLinks
+}
+
+type VPNAuthLinks struct {
+	URLs                 []VPNAuthURL
+	CanRequestDeviceCode bool
+}
+
+type VPNAuthURL struct {
+	URL      string
+	Local    bool
+	Code     string
+	Deadline time.Time
 }
 
 type VPNAuthForm struct {

@@ -25,7 +25,7 @@ import (
 // handshakes are the times of the last handshakes of a server's peers, by public key.
 func (s *hLiveServer) handshakes() map[string]string {
 	s.Helper()
-	server, _ := s.box.Endpoint().Get("in")
+	server, _ := s.box.Outbound().Outbound("in")
 	state, err := server.(interface{ IpcGet() (string, error) }).IpcGet()
 	require.NoError(s, err)
 	times := make(map[string]string)

@@ -20,6 +20,7 @@ func (m *Manager) HRelease() {
 	m.insecure = make(map[string]string)
 	m.sunsets = make(map[string]*sunset.Subject)
 	m.servers = make(map[string]string)
+	m.firstOutbound = nil
 	m.defaultOutbound = &closedOutbound{NewAdapter("closed", "closed", []string{N.NetworkTCP, N.NetworkUDP}, nil)}
 }
 

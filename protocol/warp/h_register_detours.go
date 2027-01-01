@@ -140,11 +140,6 @@ type apiWay interface {
 // that goes through self, fails at once (notReady).
 func registerWays(ctx context.Context, outbounds adapter.OutboundManager, self string, first string) []adapter.Outbound {
 	all := slices.Clone(outbounds.Outbounds())
-	if endpoints := service.FromContext[adapter.EndpointManager](ctx); endpoints != nil {
-		for _, endpoint := range endpoints.Endpoints() {
-			all = append(all, endpoint)
-		}
-	}
 	seen := map[string]bool{self: true, first: true}
 	ways := all[:0]
 	for _, way := range all {

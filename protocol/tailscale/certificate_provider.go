@@ -12,6 +12,7 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing-tailscale"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/service"
 )
@@ -28,7 +29,7 @@ var (
 type CertificateProvider struct {
 	certificate.Adapter
 	endpointTag     string
-	endpointManager adapter.EndpointManager
+	outboundManager adapter.OutboundManager
 	endpoint        *Endpoint
 }
 
@@ -39,7 +40,7 @@ func NewCertificateProvider(ctx context.Context, _ log.ContextLogger, tag string
 	return &CertificateProvider{
 		Adapter:         certificate.NewAdapter(C.TypeTailscale, tag),
 		endpointTag:     options.Endpoint,
-		endpointManager: service.FromContext[adapter.EndpointManager](ctx),
+		outboundManager: service.FromContext[adapter.OutboundManager](ctx),
 	}, nil
 }
 
@@ -51,7 +52,7 @@ func (p *CertificateProvider) Start(stage adapter.StartStage, scope *adapter.Sco
 	if stage != adapter.StartStateInitialize {
 		return nil
 	}
-	rawEndpoint, loaded := p.endpointManager.Get(p.endpointTag)
+	rawEndpoint, loaded := p.outboundManager.Outbound(p.endpointTag)
 	if !loaded {
 		return E.New("endpoint not found: ", p.endpointTag)
 	}
@@ -67,7 +68,10 @@ func (p *CertificateProvider) GetCertificate(clientHello *tls.ClientHelloInfo) (
 	if clientHello.ServerName == "" {
 		return nil, E.New("missing SNI server name")
 	}
-	if !p.endpoint.started.Load() {
+	if p.endpoint == nil {
+		return nil, tailscale.ErrNotReady
+	}
+	if !p.endpoint.started.Load() { //H
 		return nil, p.endpoint.hNotReady() //H
 	}
 	ctx, cancel := context.WithTimeout(clientHello.Context(), time.Minute)

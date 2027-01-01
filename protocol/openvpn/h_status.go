@@ -1,9 +1,11 @@
 package openvpn
 
 import (
+	"errors"
+
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/monitoring"
-	E "github.com/sagernet/sing/common/exceptions"
+	ovpn "github.com/sagernet/sing-openvpn"
 )
 
 // A client gives up for good on an error OpenVPN does not retry: a refused user name and password
@@ -46,11 +48,12 @@ func (c *ClientEndpoint) tunnelReady() {
 
 // StatusError is the error the client gave up with, nil while it has not.
 func (c *ClientEndpoint) StatusError() error {
-	c.statusAccess.Lock()
-	terminalError := c.terminalError
-	c.statusAccess.Unlock()
-	if terminalError == "" {
+	if c.client == nil {
 		return nil
 	}
-	return E.New(terminalError)
+	err := c.client.Status().TerminalError
+	if errors.Is(err, ovpn.ErrClientClosed) {
+		return nil
+	}
+	return err
 }

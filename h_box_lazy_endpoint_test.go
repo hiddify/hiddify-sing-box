@@ -64,7 +64,7 @@ func TestH_LazyEndpointInBox(t *testing.T) {
 	t.Cleanup(func() { instance.Close() })
 	require.NoError(t, instance.Start())
 
-	endpoint, loaded := instance.Endpoint().Get("wg")
+	endpoint, loaded := instance.Outbound().Outbound("wg")
 	require.True(t, loaded)
 	wg, isLazy := endpoint.(adapter.LazyOutbound)
 	require.True(t, isLazy, "a client endpoint can be lazy")
@@ -76,7 +76,7 @@ func TestH_LazyEndpointInBox(t *testing.T) {
 		return !wg.Loaded()
 	}, 20*time.Second, 10*time.Millisecond, "nothing stays created for one that is not used")
 	require.Same(t, endpoint, hOutbound(t, instance, "wg"), "found by its tag as an outbound")
-	server, _ := instance.Endpoint().Get("wg-server")
+	server, _ := instance.Outbound().Outbound("wg-server")
 	_, isLazy = server.(adapter.LazyOutbound)
 	require.False(t, isLazy, "a WireGuard that listens is a server, never lazy")
 
@@ -106,7 +106,7 @@ func TestH_LazyEndpointInBox(t *testing.T) {
 	result, err := instance.HotReloadWithResult(context.Background(), &same)
 	require.NoError(t, err)
 	require.True(t, result.IsEmpty())
-	current, _ := instance.Endpoint().Get("wg")
+	current, _ := instance.Outbound().Outbound("wg")
 	require.Same(t, endpoint, current)
 
 	// no longer lazy: replaced by the real endpoint
@@ -114,7 +114,7 @@ func TestH_LazyEndpointInBox(t *testing.T) {
 	result, err = instance.HotReloadWithResult(context.Background(), &eager)
 	require.NoError(t, err)
 	require.Contains(t, result.Outbounds.Replaced, "wg")
-	current, _ = instance.Endpoint().Get("wg")
+	current, _ = instance.Outbound().Outbound("wg")
 	_, isLazy = current.(adapter.LazyOutbound)
 	require.False(t, isLazy)
 }

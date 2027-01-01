@@ -71,7 +71,7 @@ func TestH_MatchRuleTunnelSource(t *testing.T) {
 		},
 	)
 	metadata := hTunnelMetadata()
-	selectedRule, selectedIndex, _, _, err := router.matchRule(context.Background(), metadata, nil, nil)
+	selectedRule, selectedIndex, _, _, _, err := router.matchRule(context.Background(), metadata, nil, nil)
 	require.NoError(t, err)
 	require.NotNil(t, selectedRule)
 	require.Equal(t, 1, selectedIndex)
@@ -109,7 +109,7 @@ func TestH_MatchRuleOverrideTunnelDestination(t *testing.T) {
 		},
 	)
 	metadata := hTunnelMetadata()
-	selectedRule, selectedIndex, _, _, err := router.matchRule(context.Background(), metadata, nil, nil)
+	selectedRule, selectedIndex, _, _, _, err := router.matchRule(context.Background(), metadata, nil, nil)
 	require.NoError(t, err)
 	require.Equal(t, hTunnelDestinationUUID, metadata.TunnelDestination)
 	require.NotNil(t, selectedRule)

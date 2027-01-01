@@ -133,7 +133,7 @@ func newTunnel(t *testing.T, cut, limit int, noise hiddify.FakePacketOptions) *t
 	server.Start()
 
 	var peer atomic.Pointer[wireguard.Peer[struct{}]]
-	link := udp.NewDetourLink(t.Context(), tun.client, udp.Options{Logger: logger.NOP(), Noise: noise}, Dialer(tun.line, limit, func() { peer.Load().Rekey() }))
+	link := udp.NewLink(t.Context(), tun.client, udp.Options{Logger: logger.NOP(), Noise: noise, UDPDetour: Dialer(tun.line, limit, func() { peer.Load().Rekey() })}, 0)
 	require.NoError(t, tun.client.SetPeers([]wireguard.PeerOptions{{
 		PublicKey: serverPublic, AllowedIPs: []netip.Prefix{netip.PrefixFrom(tun.to, 128)},
 		Endpoint: link.Endpoint(M.ParseSocksaddrHostPort("127.0.0.1", port), [3]byte{}),

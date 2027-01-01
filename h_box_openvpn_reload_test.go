@@ -109,7 +109,7 @@ func TestH_HotReloadOpenVPNExitNotify(t *testing.T) {
 	waitReady := func() {
 		t.Helper()
 		require.Eventually(t, func() bool {
-			endpoint, loaded := instance.Endpoint().Get("vpn")
+			endpoint, loaded := instance.Outbound().Outbound("vpn")
 			require.True(t, loaded)
 			require.NoError(t, adapter.StatusError(endpoint))
 			return endpoint.Status() == adapter.StatusReady

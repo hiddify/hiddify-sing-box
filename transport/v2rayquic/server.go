@@ -12,9 +12,9 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/tls"
 	C "github.com/sagernet/sing-box/constant"
-	"github.com/sagernet/sing-box/hiddify/quicbbr" //H
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-quic"
+	congestion_meta2 "github.com/sagernet/sing-quic/congestion_meta2"
 	"github.com/sagernet/sing/common"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
@@ -76,6 +76,7 @@ func (s *Server) acceptLoop() {
 		if err != nil {
 			return
 		}
+		conn.SetCongestionControl(congestion_meta2.NewBbrSenderWithProfile(conn.InitialPacketSize(), congestion_meta2.ProfileStandard))
 		go func() {
 			hErr := s.streamAcceptLoop(conn)
 			if hErr != nil && !E.IsClosedOrCanceled(hErr) {
@@ -86,7 +87,6 @@ func (s *Server) acceptLoop() {
 }
 
 func (s *Server) streamAcceptLoop(conn *quic.Conn) error {
-	quicbbr.Use(conn) //H
 	for {
 		stream, err := conn.AcceptStream(s.ctx)
 		if err != nil {

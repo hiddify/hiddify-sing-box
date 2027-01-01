@@ -125,7 +125,7 @@ func hAwgFirstPing(t *testing.T, peer string, drop time.Duration, limit time.Dur
 		history := monitor.OutboundsHistory("")["proxy"]
 		return history != nil && history.Delay > 0 && history.Delay < monitoring.TimeoutDelay && !history.IsFromCache
 	}, limit, 20*time.Millisecond, "no ping")
-	endpoint, _ := client.Endpoint().Get("proxy")
+	endpoint, _ := client.Outbound().Outbound("proxy")
 	require.True(t, adapter.IsReady(endpoint))
 	return time.Since(started)
 }

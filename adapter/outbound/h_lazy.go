@@ -222,28 +222,28 @@ func (l *Lazy) StatusError() error {
 }
 
 // AuthEndpoint is the real outbound when there is one and its server can ask the user for a code.
-func (l *Lazy) AuthEndpoint() (adapter.VPNAuthEndpoint, func()) {
+func (l *Lazy) AuthEndpoint() (adapter.VPNAuthResponder, func()) {
 	inner, release := l.use()
 	if inner == nil {
 		return nil, func() {}
 	}
-	endpoint, canAsk := inner.(adapter.VPNAuthEndpoint)
+	endpoint, canAsk := inner.(adapter.VPNAuthResponder)
 	if !canAsk {
 		release()
 		return nil, func() {}
 	}
-	return &lazyAuthEndpoint{VPNAuthEndpoint: endpoint, lazy: l}, release
+	return &lazyAuthEndpoint{VPNAuthResponder: endpoint, lazy: l}, release
 }
 
 // lazyAuthEndpoint is the real outbound, for the user's answer: the login goes on after it with nothing
 // pending, and with the last dial long ago, so the lazy outbound has to know of it to stay (signingIn).
 type lazyAuthEndpoint struct {
-	adapter.VPNAuthEndpoint
+	adapter.VPNAuthResponder
 	lazy *Lazy
 }
 
 func (e *lazyAuthEndpoint) CompleteAuthChallenge(challengeID string, response adapter.VPNAuthResponse) error {
-	if err := e.VPNAuthEndpoint.CompleteAuthChallenge(challengeID, response); err != nil {
+	if err := e.VPNAuthResponder.CompleteAuthChallenge(challengeID, response); err != nil {
 		return err
 	}
 	e.lazy.access.Lock()
@@ -259,7 +259,7 @@ func (l *Lazy) signingInLocked() bool {
 	if l.loginUntil.IsZero() {
 		return false
 	}
-	endpoint, canAsk := l.inner.(adapter.VPNAuthEndpoint)
+	endpoint, canAsk := l.inner.(adapter.VPNAuthResponder)
 	if canAsk && time.Now().Before(l.loginUntil) && endpoint.VPNStatus().State() == adapter.VPNStateConnecting {
 		return true
 	}
@@ -289,9 +289,24 @@ func (l *Lazy) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	}
 	// held before the box started: the real one starts with the box, a stage at a time
 	if lifecycle, isLifecycle := adapter.AsLifecycle(inner); isLifecycle {
-		return innerScope.Start(l.kind+"/"+l.typ+"["+l.tag+"]", lifecycle, stage)
+		err := innerScope.Start(l.kind+"/"+l.typ+"["+l.tag+"]", lifecycle, stage)
+		if err != nil {
+			return err
+		}
+		if stage == adapter.StartStateStarted {
+			wakeOnDemand(inner)
+		}
 	}
 	return nil
+}
+
+// wakeOnDemand connects a real endpoint with on_demand, which starts suspended until the reference manager finds
+// that the routing uses it. That one does not know it: it is here because something uses it, and is closed when
+// nothing does.
+func wakeOnDemand(inner adapter.Outbound) {
+	if endpoint, isEndpoint := inner.(adapter.OnDemandEndpoint); isEndpoint && endpoint.OnDemand() {
+		endpoint.SetKeepIdleConnections(true)
+	}
 }
 
 // Hold creates the real one now, when it is not there, and keeps it until release: it is never
@@ -532,6 +547,9 @@ func (l *Lazy) loadLocked() (adapter.Outbound, error) {
 					break
 				}
 			}
+		}
+		if err == nil {
+			wakeOnDemand(created)
 		}
 	}
 	l.access.Lock()

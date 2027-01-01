@@ -246,7 +246,10 @@ func (p *mtuProber) discover(ctx context.Context, handshake bool) {
 		}
 	}, func(ctx context.Context, sizes []int, timeout time.Duration) int {
 		return p.probes.Round(ctx, source, target, sizes, timeout, func(packets [][]byte) bool {
-			w.resume()
+			if w.suspended.Load() {
+				return false
+			}
+			w.retryLink()
 			unmatched := w.wgDevice.WritePackets(packets)
 			buf.ReleaseMulti(unmatched)
 			return len(unmatched) == 0

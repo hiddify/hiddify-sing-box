@@ -161,7 +161,7 @@ func (m *OutboundMonitoring) learnServerIpInfo(parent context.Context, tag strin
 	out.mu.Unlock()
 	// a lazy outbound stays for the lookup. Held here, while the test still holds it: held only
 	// in the goroutine, the test could let it go first, and the lookup would create it again
-	release := adapter.AcquireOutbound(out.outbound)
+	release := adapter.AcquireOutbound(m.ctx, out.outbound)
 	go func() {
 		defer release()
 		// as long as the exit's lookup may take: time for a few services that do not answer

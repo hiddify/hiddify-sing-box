@@ -173,7 +173,7 @@ func (m *OutboundMonitoring) nextIpLookup() {
 			return
 		}
 		if lookup.ctx.Err() == nil && m.registeredNow(lookup.tag, lookup.out) {
-			go m.runIpLookup(lookup, adapter.AcquireOutbound(lookup.out.outbound))
+			go m.runIpLookup(lookup, adapter.AcquireOutbound(m.ctx, lookup.out.outbound))
 			return
 		}
 		m.ipLookingUp.CompareAndDelete(lookup.out.outbound, lookup.ctx) // closed, asleep or replaced while it waited

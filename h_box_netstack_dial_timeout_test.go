@@ -56,7 +56,7 @@ func TestH_WireGuardDialGivesUpAfterTCPTimeout(t *testing.T) {
 	require.NoError(t, err)
 	defer instance.Close()
 	require.NoError(t, instance.Start())
-	endpoint, loaded := instance.Endpoint().Get("wg")
+	endpoint, loaded := instance.Outbound().Outbound("wg")
 	require.True(t, loaded)
 	result := make(chan error, 1)
 	start := time.Now()

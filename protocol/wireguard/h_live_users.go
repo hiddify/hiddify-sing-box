@@ -87,7 +87,7 @@ func (w *Endpoint) PrepareLiveUsers(options any) (func() error, error) {
 
 // hServesPeers says that every peer is known by its addresses in the tunnel.
 func (w *Endpoint) hServesPeers() bool {
-	return len(w.peers) > 0 && w.legacyRouting && !w.hasDomainPeer && len(w.fallbackTo) == 0
+	return len(w.peers) > 0 && w.legacyRouting && !common.Any(w.peers, func(it peerConfig) bool { return it.address.IsDomain() }) && len(w.fallbackTo) == 0
 }
 
 // updatePeers gives the running device other peers: those it has keep their session keys, and the address

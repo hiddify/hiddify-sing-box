@@ -132,7 +132,7 @@ func (b *hWARPBox) warp() adapter.Outbound {
 		outbound, _ := b.instance.Outbound().Outbound("warp")
 		return outbound
 	}
-	endpoint, _ := b.instance.Endpoint().Get("warp")
+	endpoint, _ := b.instance.Outbound().Outbound("warp")
 	return endpoint
 }
 
@@ -348,7 +348,7 @@ func TestH_WARPLiveTwoEndpoints(t *testing.T) {
 	devices := func(instance *box.Box) (string, string) {
 		var keys [2]string
 		for i, tag := range []string{"warp-a", "warp-b"} {
-			endpoint, _ := instance.Endpoint().Get(tag)
+			endpoint, _ := instance.Outbound().Outbound(tag)
 			require.Eventually(t, func() bool { return adapter.IsReady(endpoint) }, 60*time.Second, 200*time.Millisecond, tag+" not connected")
 			keys[i] = endpoint.(interface{ DevicePrivateKey() string }).DevicePrivateKey()
 		}

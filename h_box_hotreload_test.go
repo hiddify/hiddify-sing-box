@@ -207,12 +207,17 @@ func TestH_HotReloadOutboundBecomesEndpoint(t *testing.T) {
 	result, err := instance.HotReloadWithResult(context.Background(), &newOptions)
 	require.NoError(t, err)
 	require.Equal(t, []string{"b", "select"}, result.Outbounds.Replaced)
-	endpoint, loaded := instance.Endpoint().Get("b")
+	endpoint, loaded := instance.Outbound().Outbound("b")
 	require.True(t, loaded, "b is now an endpoint")
 	require.Same(t, adapter.Outbound(endpoint), hOutbound(t, instance, "b"))
+	count := 0
 	for _, outbound := range instance.Outbound().Outbounds() {
-		require.NotEqual(t, "b", outbound.Tag(), "b left the outbound manager")
+		if outbound.Tag() == "b" {
+			count++
+			require.Implements(t, (*adapter.Endpoint)(nil), outbound, "the outbound b is gone")
+		}
 	}
+	require.Equal(t, 1, count)
 }
 
 func TestH_HotReloadRejectsOtherChanges(t *testing.T) {

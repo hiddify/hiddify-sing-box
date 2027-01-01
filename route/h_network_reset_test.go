@@ -73,10 +73,6 @@ type hResetHTTPClients struct {
 
 func (m *hResetHTTPClients) ResetNetwork() { m.resets.Add(1) }
 
-type hResetNoEndpoints struct{ adapter.EndpointManager }
-
-func (hResetNoEndpoints) Endpoints() []adapter.Endpoint { return nil }
-
 type hResetNoInbounds struct{ adapter.InboundManager }
 
 func (hResetNoInbounds) Inbounds() []adapter.Inbound { return nil }
@@ -106,7 +102,6 @@ func TestH_NetworkResetReachesTheDNSServers(t *testing.T) {
 	manager := &NetworkManager{
 		ctx:      context.Background(),
 		router:   &Router{dns: dnsRouter, httpClientManager: httpClients},
-		endpoint: hResetNoEndpoints{},
 		inbound:  hResetNoInbounds{},
 		outbound: hResetNoOutbounds{},
 	}

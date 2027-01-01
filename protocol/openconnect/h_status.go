@@ -46,11 +46,8 @@ func (e *Endpoint) Status() adapter.Status {
 
 // StatusError is the error that stops the client until the user acts; nil while there is none.
 func (e *Endpoint) StatusError() error {
-	e.statusAccess.Lock()
-	terminalError := e.terminalError
-	e.statusAccess.Unlock()
-	if terminalError != "" {
-		return E.New(terminalError)
+	if err := e.client.Status().TerminalError; err != nil && !errors.Is(err, openconnect.ErrClientClosed) {
+		return E.New(terminalErrorText(err))
 	}
 	if challenge := e.client.PendingAuthChallenge(); challenge != nil {
 		return challengeError(challenge, e.clientOptions.Username, e.clientOptions.Password, e.answered.Load())

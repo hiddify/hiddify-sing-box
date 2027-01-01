@@ -886,7 +886,7 @@ func (s *Box) hotReloadCreate(item *hotReloadItem) error {
 	}
 	create := s.outbound.Create
 	if item.kind == hotReloadEndpoint {
-		create = s.endpoint.Create
+		create = s.outbound.CreateEndpoint
 	}
 	createType, createOptions := item.toCreate()
 	ctx := s.ctx
@@ -909,10 +909,8 @@ func (s *Box) hotReloadCreate(item *hotReloadItem) error {
 func (s *Box) hotReloadRemove(item *hotReloadItem) {
 	var err error
 	switch item.kind {
-	case hotReloadOutbound:
+	case hotReloadOutbound, hotReloadEndpoint:
 		err = s.outbound.RemoveForReload(item.tag)
-	case hotReloadEndpoint:
-		err = s.endpoint.Remove(item.tag)
 	case hotReloadDNS:
 		err = s.dnsTransport.RemoveForReload(item.tag)
 	case hotReloadInbound:

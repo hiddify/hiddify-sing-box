@@ -66,7 +66,7 @@ func hStart(t *testing.T, ep *Endpoint) {
 	t.Helper()
 	hWithin(t, "the start", func() {
 		require.NoError(t, ep.initialize())
-		require.NoError(t, ep.start())
+		require.NoError(t, ep.start(nil))
 		ep.started.Store(true)
 	})
 	t.Cleanup(func() {
@@ -159,8 +159,8 @@ func TestH_StalledSendDoesNotHoldTheEndpoint(t *testing.T) {
 		return moved
 	}, 10*time.Second, 20*time.Millisecond, "the fallback did not move")
 	hWithin(t, "resting", func() {
-		ep.setIdle(true)
-		ep.setIdle(false)
+		ep.SetKeepIdleConnections(false)
+		ep.SetKeepIdleConnections(true)
 	})
 	hWithin(t, "the close", func() { ep.close() })
 }
@@ -178,8 +178,8 @@ func TestH_SilentDialDoesNotHoldTheEndpoint(t *testing.T) {
 	}), nil)
 	hStart(t, ep)
 	<-dials
-	hWithin(t, "resting", func() { ep.setIdle(true) })
-	ep.setIdle(false)
+	hWithin(t, "resting", func() { ep.SetKeepIdleConnections(false) })
+	ep.SetKeepIdleConnections(true)
 	ep.hPeers.Load().peers[0].Restart()
 	<-dials
 	hWithin(t, "a move", func() { ep.moveTo(ep.hPeers.Load().endpoints[0], M.ParseSocksaddr("127.0.0.2:9")) })
@@ -266,7 +266,7 @@ func TestH_MoveMakesOneHandshake(t *testing.T) {
 func TestH_LinkOpensAgainAfterItFailed(t *testing.T) {
 	for name, retry := range map[string]func(ep *Endpoint){
 		"network change": func(ep *Endpoint) { ep.updateBind(context.Background()) },
-		"connection":     func(ep *Endpoint) { ep.resume() },
+		"connection":     func(ep *Endpoint) { ep.retryLink() },
 	} {
 		t.Run(name, func(t *testing.T) {
 			taken4, err := net.ListenPacket("udp4", "0.0.0.0:0")
@@ -308,7 +308,7 @@ func TestH_LinkTellsThatItsPortIsTaken(t *testing.T) {
 	require.True(t, ep.linkFailed(), "it listens without IPv4")
 	taken.Close()
 	require.Eventually(t, func() bool {
-		ep.resume()
+		ep.retryLink()
 		return !ep.linkFailed()
 	}, 3*time.Second, 50*time.Millisecond, "the link stays closed")
 }
@@ -318,7 +318,7 @@ func TestH_EndpointStartsOnceAndNotAfterClose(t *testing.T) {
 	ep := hEndpoint(t, nil, nil)
 	require.NoError(t, ep.initialize())
 	require.NoError(t, ep.close())
-	require.ErrorIs(t, ep.start(), os.ErrClosed)
+	require.ErrorIs(t, ep.start(nil), os.ErrClosed)
 	ep.device.Close()
 	require.NoError(t, htest.Start(hEndpoint(t, nil, nil), adapter.StartStateInitialize))
 }

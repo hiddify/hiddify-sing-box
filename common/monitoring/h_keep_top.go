@@ -441,11 +441,7 @@ func (m *OutboundMonitoring) keepTopRefreshLocked(k *keepTopState, registry *mon
 	separate := separateTags(k.options)
 	var tags []string
 	// the lazy endpoints too (the clients: WireGuard, OpenVPN, ...), after the outbounds
-	candidates := m.outboundManager.Outbounds()
-	for _, endpoint := range m.endpointManager.Endpoints() {
-		candidates = append(candidates, endpoint)
-	}
-	for _, outbound := range candidates {
+	for _, outbound := range m.outboundManager.Outbounds() {
 		tag := outbound.Tag()
 		state := registry.outbounds[tag]
 		if _, isLazy := outbound.(adapter.LazyOutbound); !isLazy || state == nil || state.outbound != outbound {

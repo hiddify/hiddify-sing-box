@@ -21,7 +21,6 @@ func (s *Box) hRelease() {
 	}
 	defer s.reloadAccess.Unlock()
 	s.outbound.HRelease()
-	s.endpoint.HRelease()
 	s.dnsTransport.HRelease()
 	if monitor := monitoring.Get(s.ctx); monitor != nil {
 		monitor.HRelease()

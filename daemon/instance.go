@@ -36,7 +36,6 @@ type Instance struct {
 	urlTestHistoryStorage *urltest.HistoryStorage
 	overrideOptions       *OverrideOptions // H: applied again to hot reloaded options
 	outboundManager       adapter.OutboundManager
-	endpointManager       adapter.EndpointManager
 	logFactory            log.Factory
 }
 
@@ -122,7 +121,6 @@ func (s *StartedService) newInstance(ctx context.Context, instanceCtx context.Co
 	i.registerPowerReport(ctx, reloading)
 	i.cacheFile = service.FromContext[adapter.CacheFile](ctx)
 	i.outboundManager = service.FromContext[adapter.OutboundManager](ctx)
-	i.endpointManager = service.FromContext[adapter.EndpointManager](ctx)
 	i.logFactory = boxInstance.LogFactory()
 	s.updateDefaultLogLevel(i.logFactory.Level())
 	return i, nil
@@ -138,7 +136,6 @@ func attachInstance(ctx context.Context) *Instance {
 		cacheFile:             service.FromContext[adapter.CacheFile](ctx),
 		urlTestHistoryStorage: service.PtrFromContext[urltest.HistoryStorage](ctx),
 		outboundManager:       service.FromContext[adapter.OutboundManager](ctx),
-		endpointManager:       service.FromContext[adapter.EndpointManager](ctx),
 		logFactory:            service.FromContext[log.Factory](ctx),
 	}
 }

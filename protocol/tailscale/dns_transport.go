@@ -29,6 +29,7 @@ import (
 var (
 	_ adapter.DNSTransportWithPreferredDomain = (*DNSTransport)(nil)
 	_ adapter.DNSTransportWithConfiguration   = (*DNSTransport)(nil)
+	_ adapter.DNSTransportWithEnvironment     = (*DNSTransport)(nil)
 )
 
 func RegistryTransport(registry *dns.TransportRegistry) {
@@ -41,7 +42,7 @@ type DNSTransport struct {
 	endpointTag            string
 	acceptDefaultResolvers bool
 	acceptSearchDomain     bool
-	endpointManager        adapter.EndpointManager
+	outboundManager        adapter.OutboundManager
 	endpoint               *Endpoint
 }
 
@@ -55,7 +56,7 @@ func NewDNSTransport(ctx context.Context, logger log.ContextLogger, tag string, 
 		endpointTag:            options.Endpoint,
 		acceptDefaultResolvers: options.AcceptDefaultResolvers,
 		acceptSearchDomain:     options.AcceptSearchDomain,
-		endpointManager:        service.FromContext[adapter.EndpointManager](ctx),
+		outboundManager:        service.FromContext[adapter.OutboundManager](ctx),
 	}, nil
 }
 
@@ -63,7 +64,7 @@ func (t *DNSTransport) Start(stage adapter.StartStage, scope *adapter.Scope) err
 	if stage != adapter.StartStateInitialize {
 		return nil
 	}
-	rawEndpoint, loaded := t.endpointManager.Get(t.endpointTag)
+	rawEndpoint, loaded := t.outboundManager.Outbound(t.endpointTag)
 	if !loaded {
 		return E.New("endpoint not found: ", t.endpointTag)
 	}
@@ -101,23 +102,16 @@ func (t *DNSTransport) SearchDomains() []string {
 	return t.endpoint.client.Snapshot().DNS.SearchDomains
 }
 
+func (t *DNSTransport) Environment() []string {
+	return t.endpoint.client.Snapshot().DNS.Environment()
+}
+
 func (t *DNSTransport) PreferredDomain(domain string) bool {
 	return t.endpoint.client.Snapshot().DNS.Preferred(domain, t.acceptSearchDomain)
 }
 
 func (t *DNSTransport) Exchange(ctx context.Context, message *mDNS.Msg) (*mDNS.Msg, error) {
-	done := make(chan struct{})
-	var (
-		response *mDNS.Msg
-		err      error
-	)
-	t.ExchangeAsync(ctx, message, func(callbackResponse *mDNS.Msg, callbackErr error) {
-		response = callbackResponse
-		err = callbackErr
-		close(done)
-	})
-	<-done
-	return response, err
+	return transport.ExchangeSync(ctx, t, message)
 }
 
 func (t *DNSTransport) ExchangeAsync(ctx context.Context, message *mDNS.Msg, callback func(response *mDNS.Msg, err error)) {

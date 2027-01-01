@@ -38,7 +38,6 @@ func newServerTestMonitor(t *testing.T, cache adapter.CacheFile, options option.
 	ctx = service.ContextWithDefaultRegistry(ctx)
 	ctx = pause.WithDefaultManager(ctx)
 	ctx = service.ContextWith[adapter.OutboundManager](ctx, &serverManager{&fakeOutboundManager{list: outbounds}, servers})
-	ctx = service.ContextWith[adapter.EndpointManager](ctx, &fakeEndpointManager{})
 	if cache != nil {
 		ctx = service.ContextWith[adapter.CacheFile](ctx, cache)
 	}

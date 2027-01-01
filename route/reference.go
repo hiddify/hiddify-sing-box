@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"sync" //H
-	"sync/atomic"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/urltest"
@@ -29,9 +28,9 @@ type ReferenceManager struct {
 	hOptionsAccess         sync.Mutex // H: a hot reload replaces what was read from the options
 	subscriber             *observable.Subscriber[struct{}]
 	pauseManager           pause.Manager
-	devicePaused           atomic.Bool
 	keepIdle               map[any]bool
 	unreferencedTransports map[string]bool
+	hHolds                 onDemandHolds                    // H: see h_reference_hold.go
 	hResults               *observable.Subscriber[struct{}] // H: test results, see h_reference_pace.go
 }
 
@@ -81,6 +80,7 @@ func NewReferenceManager(ctx context.Context, logger log.ContextLogger, options 
 		staticOutbounds:  staticOutbounds,
 		staticTransports: staticTransports,
 		domainResolvers:  domainResolvers,
+		subscriber:       observable.NewSubscriber[struct{}](1),
 		pauseManager:     service.FromContext[pause.Manager](ctx),
 	}
 }
@@ -100,7 +100,6 @@ func (m *ReferenceManager) Start(stage adapter.StartStage, scope *adapter.Scope)
 	if stage != adapter.StartStateStarted {
 		return nil
 	}
-	m.subscriber = observable.NewSubscriber[struct{}](1)
 	scope.Add(m.subscriber.Close)
 	history := service.PtrFromContext[urltest.HistoryStorage](m.ctx)
 	if history != nil {
@@ -113,7 +112,16 @@ func (m *ReferenceManager) Start(stage adapter.StartStage, scope *adapter.Scope)
 		clashMode.AddUpdateHook(m.subscriber)
 	}
 	if m.pauseManager != nil {
-		m.devicePaused.Store(m.pauseManager.IsDevicePaused())
+		pauseCallback := m.pauseManager.RegisterCallback(func(event int) {
+			switch event {
+			case pause.EventDevicePaused, pause.EventDeviceWake:
+				m.subscriber.Emit(struct{}{})
+			}
+		})
+		scope.Add(func() error {
+			m.pauseManager.UnregisterCallback(pauseCallback)
+			return nil
+		})
 	}
 	// H: the first update closes idle mux sessions of unreferenced outbounds, which waits for any
 	// mux dial in progress (sing-mux holds its lock for the whole dial), so it must not hold Start
@@ -123,23 +131,6 @@ func (m *ReferenceManager) Start(stage adapter.StartStage, scope *adapter.Scope)
 		// H: closed: it can stay in memory with its box, the outbounds not (box.hRelease)
 		m.keepIdle, m.unreferencedTransports = nil, nil //H
 	}() //H
-	if m.pauseManager != nil {
-		pauseCallback := m.pauseManager.RegisterCallback(func(event int) {
-			switch event {
-			case pause.EventDevicePaused:
-				m.devicePaused.Store(true)
-			case pause.EventDeviceWake:
-				m.devicePaused.Store(false)
-			default:
-				return
-			}
-			m.subscriber.Emit(struct{}{})
-		})
-		scope.Add(func() error {
-			m.pauseManager.UnregisterCallback(pauseCallback)
-			return nil
-		})
-	}
 	return nil
 }
 
@@ -159,7 +150,6 @@ func (m *ReferenceManager) update() {
 		mode = clashMode.Mode()
 	}
 	outboundManager := service.FromContext[adapter.OutboundManager](m.ctx)
-	endpointManager := service.FromContext[adapter.EndpointManager](m.ctx)
 	inboundManager := service.FromContext[adapter.InboundManager](m.ctx)
 	serviceManager := service.FromContext[adapter.ServiceManager](m.ctx)
 	transportManager := service.FromContext[adapter.DNSTransportManager](m.ctx)
@@ -184,13 +174,14 @@ func (m *ReferenceManager) update() {
 		}
 	}
 	var onDemandEndpoints []adapter.OnDemandEndpoint
-	for _, endpoint := range endpointManager.Endpoints() {
-		onDemandEndpoint, isOnDemandEndpoint := endpoint.(adapter.OnDemandEndpoint)
-		if isOnDemandEndpoint && onDemandEndpoint.OnDemand() {
+	for _, outbound := range outboundManager.Outbounds() {
+		if onDemandEndpoint, isOnDemandEndpoint := outbound.(adapter.OnDemandEndpoint); isOnDemandEndpoint && onDemandEndpoint.OnDemand() {
 			onDemandEndpoints = append(onDemandEndpoints, onDemandEndpoint)
 			continue
 		}
-		outboundQueue = append(outboundQueue, endpoint.Tag())
+		if _, isEndpoint := outbound.(adapter.Endpoint); isEndpoint {
+			outboundQueue = append(outboundQueue, outbound.Tag())
+		}
 	}
 	referrers := []any{httpClientManager}
 	for _, inbound := range inboundManager.Inbounds() {
@@ -256,7 +247,7 @@ func (m *ReferenceManager) update() {
 	}
 
 	m.hOptionsAccess.Unlock() // H: before anything that can wait (closing idle connections)
-	devicePaused := m.devicePaused.Load()
+	devicePaused := m.pauseManager != nil && m.pauseManager.IsDevicePaused()
 	keepIdle := make(map[any]bool)
 	for _, outbound := range outboundManager.Outbounds() {
 		keeper, isKeeper := outbound.(adapter.IdleConnectionKeeper)
@@ -274,7 +265,7 @@ func (m *ReferenceManager) update() {
 		})
 	}
 	for _, endpoint := range onDemandEndpoints {
-		m.applyKeepIdle(keepIdle, idleTarget{
+		m.applyOnDemand(keepIdle, endpoint, idleTarget{ //H: was applyKeepIdle
 			value:        endpoint,
 			keeper:       endpoint,
 			kind:         "endpoint/",
@@ -285,6 +276,7 @@ func (m *ReferenceManager) update() {
 			devicePaused: devicePaused,
 		})
 	}
+	m.hHolds.forget(onDemandEndpoints) //H
 	unreferencedTransports := make(map[string]bool)
 	for _, transport := range transportManager.Transports() {
 		tag := transport.Tag()
@@ -334,10 +326,6 @@ func (m *ReferenceManager) applyKeepIdle(keepIdle map[any]bool, target idleTarge
 	keepIdle[target.value] = target.keep
 	previous, tracked := m.keepIdle[target.value]
 	if tracked && previous == target.keep {
-		_, isOnDemandEndpoint := target.value.(adapter.OnDemandEndpoint)
-		if !target.keep && isOnDemandEndpoint {
-			target.keeper.SetKeepIdleConnections(false)
-		}
 		return
 	}
 	if !target.keep {

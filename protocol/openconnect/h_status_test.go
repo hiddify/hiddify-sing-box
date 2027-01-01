@@ -273,7 +273,7 @@ func TestH_OpenConnectOneTimeCode(t *testing.T) {
 	changes, unsubscribe := adapter.SubscribeAuthChallenge()
 	defer unsubscribe()
 	e := hStart(t, server, openconnect.ClientOptions{Username: "alice", Password: "right", TLSConfig: hPinned(t, hPin(server))})
-	go e.watchAuthForms(t.Context())
+	go e.watchClient(t.Context())
 
 	require.Contains(t, hStatusError(t, e), "OTP password")
 	first := adapter.PendingAuthChallenge(e)

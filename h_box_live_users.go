@@ -14,7 +14,7 @@ func (s *Box) prepareLiveUsers(oldItem *hotReloadItem, newItem *hotReloadItem) (
 	if oldItem.typ != newItem.typ {
 		return nil, nil
 	}
-	running, loaded := s.endpoint.Get(newItem.tag)
+	running, loaded := s.outbound.Outbound(newItem.tag)
 	if !loaded {
 		return nil, nil
 	}

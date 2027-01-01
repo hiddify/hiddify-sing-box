@@ -22,7 +22,7 @@ func (r *Router) ProbeRoute(ctx context.Context, metadata adapter.InboundContext
 	}
 	ctx = adapter.WithContext(ctx, &metadata)
 	probe := adapter.RouteProbe{RuleIndex: -1}
-	selectedRule, selectedRuleIndex, buffers, packetBuffers, err := r.matchRule(ctx, &metadata, nil, nil)
+	selectedRule, selectedRuleIndex, buffers, packetBuffers, _, err := r.matchRule(ctx, &metadata, nil, nil)
 	// without a connection there is nothing to sniff, so nothing was read; release it anyway
 	buf.ReleaseMulti(buffers)
 	N.ReleaseMultiPacketBuffer(packetBuffers)

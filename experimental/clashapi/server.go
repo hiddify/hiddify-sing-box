@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -52,7 +54,6 @@ type Server struct {
 	router         adapter.Router
 	dnsRouter      adapter.DNSRouter
 	outbound       adapter.OutboundManager
-	endpoint       adapter.EndpointManager
 	logger         log.Logger
 	httpServer     *http.Server
 	trafficManager *trafficontrol.Manager
@@ -65,6 +66,7 @@ type Server struct {
 	externalUI               string
 	externalUIDownloadURL    string
 	externalUIDownloadDetour string
+	externalUIAccess         sync.Mutex
 }
 
 func NewServer(ctx context.Context, logFactory log.ObservableFactory, options option.ClashAPIOptions) (adapter.ClashServer, error) {
@@ -83,7 +85,6 @@ func NewServer(ctx context.Context, logFactory log.ObservableFactory, options op
 		router:    service.FromContext[adapter.Router](ctx),
 		dnsRouter: service.FromContext[adapter.DNSRouter](ctx),
 		outbound:  service.FromContext[adapter.OutboundManager](ctx),
-		endpoint:  service.FromContext[adapter.EndpointManager](ctx),
 		logger:    logFactory.NewLogger("clash-api"),
 		httpServer: &http.Server{
 			Addr:    options.ExternalController,
@@ -91,12 +92,12 @@ func NewServer(ctx context.Context, logFactory log.ObservableFactory, options op
 
 			BaseContext: func(net.Listener) context.Context { return ctx }, //H a group's delay test sees the core's certificate store and clock
 		},
-		trafficManager:           trafficManager,
-		clashMode:                clashMode,
-		logDebug:                 logFactory.Level() >= log.LevelDebug,
-		externalController:       options.ExternalController != "",
-		externalUIDownloadURL:    options.ExternalUIDownloadURL,
-		cleaner:                  cleanup.Add(trafficManager.Clear),
+		trafficManager:        trafficManager,
+		clashMode:             clashMode,
+		logDebug:              logFactory.Level() >= log.LevelDebug,
+		externalController:    options.ExternalController != "",
+		externalUIDownloadURL: options.ExternalUIDownloadURL,
+		cleaner:               cleanup.Add(trafficManager.Clear),
 	}
 	err := adapter.BindOutboundReference(ctx, options.ExternalUIDownloadDetour, &s.externalUIDownloadDetour)
 	if err != nil {
@@ -171,7 +172,7 @@ func (s *Server) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		return nil
 	}
 	if s.externalController {
-		s.checkAndDownloadExternalUI()
+		s.checkAndDownloadExternalUI(scope.Context())
 		var (
 			listener net.Listener
 			err      error
@@ -388,15 +389,19 @@ func getLogs(ctx context.Context, logFactory log.ObservableFactory) func(w http.
 		defer logFactory.UnSubscribe(subscription)
 
 		var conn net.Conn
+		var controls chan wsutil.Message
 		if r.Header.Get("Upgrade") == "websocket" {
-			conn, _, _, err = ws.UpgradeHTTP(r, w)
+			wsConn, rw, _, err := ws.UpgradeHTTP(r, w)
+			if wsConn != nil {
+				defer wsConn.Close()
+			}
 			if err != nil {
 				return
 			}
-			defer conn.Close()
-		}
-
-		if conn == nil {
+			conn = wsConn
+			controls = make(chan wsutil.Message)
+			go readLogFrames(r.Context(), rw.Reader, controls)
+		} else {
 			w.Header().Set("Content-Type", "application/json")
 			render.Status(r, http.StatusOK)
 		}
@@ -407,8 +412,15 @@ func getLogs(ctx context.Context, logFactory log.ObservableFactory) func(w http.
 			select {
 			case <-ctx.Done():
 				return
+			case <-r.Context().Done():
+				return
 			case <-done:
 				return
+			case message, open := <-controls:
+				if !open || wsutil.HandleClientControlMessage(conn, message) != nil {
+					return
+				}
+				continue
 			case logEntry = <-subscription:
 			}
 			if logEntry.Level > level {
@@ -432,6 +444,39 @@ func getLogs(ctx context.Context, logFactory log.ObservableFactory) func(w http.
 			if err != nil {
 				break
 			}
+		}
+	}
+}
+
+func readLogFrames(ctx context.Context, source io.Reader, controls chan<- wsutil.Message) {
+	defer close(controls)
+	handleControl := func(header ws.Header, reader io.Reader) error {
+		payload := make([]byte, header.Length)
+		_, err := io.ReadFull(reader, payload)
+		if err != nil {
+			return err
+		}
+		select {
+		case controls <- wsutil.Message{OpCode: header.OpCode, Payload: payload}:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	reader := wsutil.NewServerSideReader(source)
+	reader.OnIntermediate = handleControl
+	for {
+		header, err := reader.NextFrame()
+		if err != nil {
+			return
+		}
+		if header.OpCode.IsControl() {
+			err = handleControl(header, reader)
+		} else {
+			err = reader.Discard()
+		}
+		if err != nil {
+			return
 		}
 	}
 }

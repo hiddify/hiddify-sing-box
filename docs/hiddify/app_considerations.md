@@ -82,6 +82,19 @@ do about it. Items marked **Required** break or misbehave until they are handled
 
 ## Build
 
+- **sing-box v1.15.0-beta.8.** Merged with v1.15.0-beta.6 as the merge base. What hiddify-core and the app must change:
+  - **Required:** there is no `adapter.EndpointManager` and no `Box.Endpoint()` any more. Endpoints are in the outbound manager:
+    `box.Outbound().Outbound(tag)` finds one and `box.Outbound().Outbounds()` has them after the outbounds. Code that went through both lists
+    has to go through one, or it counts the endpoints twice. `adapter.Endpoint` still tells one from an outbound.
+  - **Required:** `adapter.VPNAuthEndpoint` is `adapter.VPNAuthResponder`, and `TailscaleHostname` of `adapter.PlatformInterface` is `DeviceHostname`.
+    The method that the app itself implements keeps its name in hiddify-core.
+  - An endpoint with `on_demand` is connected only while the routing uses it; a dial no longer wakes it. What uses one without the routing calls
+    `adapter.HoldOnDemand(ctx, outbound)` first, as the monitoring does for its URL tests. Lazy endpoints need nothing.
+  - `wintun.dll` stays inside the program. Upstream wants the file next to it; the fork `replace/sing-tun` keeps the old way, so no package changes.
+  - New: NetBird, an endpoint and a DNS server of type `netbird`, in builds with the tag `with_netbird`. hiddify-core does not set it: it adds a login that the app
+    has no page for. Without the tag such an endpoint is an invalid proxy that says so.
+  - New: `ip_match_ptr` in DNS rules matches the address that a PTR query asks about.
+  - `allowed_ips` of WireGuard peers and the `sing-ffi` of the mobile builds need no change now.
 - **sing-box v1.15.0-beta.6.** Merged with v1.15.0-beta.4 as the merge base. What hiddify-core and the app must change:
   - **Required:** WireGuard and Tailscale are sing-box's own modules now, `sing-wireguard` and `sing-tailscale`. `replace/wireguard-go`
     and `replace/tailscale` are gone; the forks `replace/sing-wireguard` and `replace/sing-tailscale` (`github.com/hiddify/`, branch `main`)

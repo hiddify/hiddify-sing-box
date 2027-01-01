@@ -49,12 +49,6 @@ func (m *fakeOutboundManager) Outbound(tag string) (adapter.Outbound, bool) {
 }
 func (m *fakeOutboundManager) Default() adapter.Outbound { return m.list[0] }
 
-type fakeEndpointManager struct {
-	adapter.EndpointManager
-}
-
-func (m *fakeEndpointManager) Endpoints() []adapter.Endpoint { return nil }
-
 func newBalancerCtx(t *testing.T, o ...adapter.Outbound) (context.Context, *fakeOutboundManager) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -62,7 +56,6 @@ func newBalancerCtx(t *testing.T, o ...adapter.Outbound) (context.Context, *fake
 	ctx = pause.WithDefaultManager(ctx)
 	manager := &fakeOutboundManager{list: o}
 	ctx = service.ContextWith[adapter.OutboundManager](ctx, manager)
-	ctx = service.ContextWith[adapter.EndpointManager](ctx, &fakeEndpointManager{})
 	return ctx, manager
 }
 

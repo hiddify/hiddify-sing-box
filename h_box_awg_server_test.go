@@ -69,16 +69,16 @@ func TestH_AwgServerRoutesItsPeers(t *testing.T) {
 		}],
 		"outbounds": [{"type": "direct", "tag": "direct"}],
 		"route": {"rules": [{"auth_user": ["alice"], "outbound": "direct"}, {"action": "reject"}]}
-	}`).Endpoint().Get("server")
+	}`).Outbound().Outbound("server")
 	require.True(t, loaded)
-	client := func(key wgtypes.Key, address string) adapter.Endpoint {
+	client := func(key wgtypes.Key, address string) adapter.Outbound {
 		endpoint, loaded := hStartBox(t, `{
 			"log": {"disabled": true},
 			"endpoints": [{
 				"type": "awg", "tag": "client", "address": ["`+address+`/32"], "private_key": "`+key.String()+`", `+awg+`,
 				"peers": [{"address": "127.0.0.1", "port": `+strconv.Itoa(serverPort)+`, "public_key": "`+serverKey.PublicKey().String()+`", "allowed_ips": ["0.0.0.0/0"]}]
 			}]
-		}`).Endpoint().Get("client")
+		}`).Outbound().Outbound("client")
 		require.True(t, loaded)
 		return endpoint
 	}

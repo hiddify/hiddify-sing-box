@@ -61,7 +61,7 @@ func TestH_WireGuardPacketsMayFragment(t *testing.T) {
 	require.NoError(t, err)
 	defer instance.Close()
 	require.NoError(t, instance.Start())
-	client, loaded := instance.Endpoint().Get("client")
+	client, loaded := instance.Outbound().Outbound("client")
 	require.True(t, loaded)
 	dialCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

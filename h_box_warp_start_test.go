@@ -45,7 +45,7 @@ func TestH_WARPEndpointAsyncStart(t *testing.T) {
 	defer instance.Close()
 	require.NoError(t, instance.Start())
 
-	warp, loaded := instance.Endpoint().Get("warp")
+	warp, loaded := instance.Outbound().Outbound("warp")
 	require.True(t, loaded)
 	require.Eventually(t, func() bool {
 		dialCtx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)

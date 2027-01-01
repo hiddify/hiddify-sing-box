@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/sagernet/sing-box/hiddify/ipinfo"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/json/badoption"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -91,13 +93,6 @@ func (m *fakeOutboundManager) Outbound(tag string) (adapter.Outbound, bool) {
 	return nil, false
 }
 
-type fakeEndpointManager struct {
-	adapter.EndpointManager
-	list []adapter.Endpoint
-}
-
-func (m *fakeEndpointManager) Endpoints() []adapter.Endpoint { return m.list }
-
 type fakeCache struct {
 	adapter.CacheFile
 	access sync.Mutex
@@ -155,8 +150,7 @@ func newTestMonitorWithEndpoints(t *testing.T, cache adapter.CacheFile, options 
 	t.Cleanup(cancel)
 	ctx = service.ContextWithDefaultRegistry(ctx)
 	ctx = pause.WithDefaultManager(ctx)
-	ctx = service.ContextWith[adapter.OutboundManager](ctx, &fakeOutboundManager{list: outbounds})
-	ctx = service.ContextWith[adapter.EndpointManager](ctx, &fakeEndpointManager{list: endpoints})
+	ctx = service.ContextWith[adapter.OutboundManager](ctx, &fakeOutboundManager{list: append(slices.Clone(outbounds), common.Map(endpoints, func(it adapter.Endpoint) adapter.Outbound { return it })...)})
 	if cache != nil {
 		ctx = service.ContextWith[adapter.CacheFile](ctx, cache)
 	}

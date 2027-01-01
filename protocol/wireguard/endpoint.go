@@ -35,7 +35,7 @@ import (
 	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/buf"
 	"github.com/sagernet/sing/common/bufio"
-	"github.com/sagernet/sing/common/control" //H
+	"github.com/sagernet/sing/common/control"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
@@ -67,15 +67,17 @@ type Endpoint struct {
 	logger         logger.ContextLogger
 	localAddresses []netip.Prefix
 	system         bool
+	onDemand       bool
+	suspended      atomic.Bool
 	network        adapter.NetworkManager
 	outboundDialer N.Dialer
 	udpDialer      *dialer.DefaultDialer
+	watchBind      bool
 	privateKey     [32]byte
 	listenPort     uint16
 	workers        int
 	peers          []peerConfig
 	legacyRouting  bool
-	hasDomainPeer  bool
 	deviceOptions  device.Options
 	device         device.Device
 	wgDevice       *wireguard.Device[struct{}]
@@ -84,8 +86,6 @@ type Endpoint struct {
 	pauseCallback  *list.Element[pause.Callback]
 	stateAccess    sync.Mutex
 	active         bool
-	idle           atomic.Bool
-	onDemand       bool
 	bindAccess     sync.Mutex
 	started        atomic.Bool
 	hStarting      startwait.Window //H: connections wait for hStarted in it
@@ -96,7 +96,6 @@ type Endpoint struct {
 	peerUsers    *peeruser.Users           //H
 	life         devicelife.Life           //H
 	hClosed      atomic.Bool               //H
-	linkFailedAt atomic.Int64              //H: see h_link_retry.go
 	detour       *detourDialer             //H: nil without a detour, see h_detour.go
 	masks        *finalmask.Masks          //H: of the port it listens on, see h_masked_listener.go
 	mtuDiscovery bool                      //H
@@ -157,7 +156,7 @@ func newEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		Context: ctx,
 		Options: options.DialerOptions,
 		RemoteIsDomain: common.Any(options.Peers, func(it option.WireGuardPeer) bool {
-			return !M.ParseAddr(it.Address).IsValid()
+			return it.Address != "" && !M.ParseAddr(it.Address).IsValid()
 		}),
 		ResolverOnDetour: true,
 	})
@@ -179,6 +178,7 @@ func newEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		if err != nil {
 			return nil, err
 		}
+		ep.watchBind = options.NetNs != "" || ep.udpDialer.BindInterface() != ""
 	}
 	if options.PrivateKey == "" {
 		return nil, E.New("missing private key")
@@ -240,9 +240,6 @@ func newEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 				return nil, E.New("invalid reserved value for peer ", peerIndex, ", required 3 bytes, got ", len(rawPeer.Reserved))
 			}
 			peer.reserved = [3]byte(rawPeer.Reserved)
-		}
-		if peer.address.IsDomain() {
-			ep.hasDomainPeer = true
 		}
 		ep.peers = append(ep.peers, peer)
 	}
@@ -370,11 +367,12 @@ func (w *Endpoint) newLink(wgDevice *wireguard.Device[struct{}]) *udp.Link[struc
 	roamer := portroam.FromContext(w.ctx)                      //H
 	if w.udpDialer == nil || roamer != nil || w.rotation > 0 { //H: a roaming session has many sockets, as a detour's has one
 		w.detour = newDetourDialer(w.rotatePorts(roamer.Dialer(w.outboundDialer), roamer), w.pathChanged) //H
-		return udp.NewDetourLink(w.ctx, wgDevice, options, w.detour)                                      //H
+		options.UDPDetour = w.detour                                                                      //H
+		return udp.NewLink(w.ctx, wgDevice, options, w.listenPort)
 	}
-	options.Listener = w.udpDialer
+	options.UDPListener = w.udpDialer
 	if w.masks != nil { //H
-		options.Listener = &maskedListener{w.udpDialer, w.masks} //H
+		options.UDPListener = &maskedListener{w.udpDialer, w.masks} //H
 	} //H
 	powerManager := service.FromContext[*powerreport.Manager](w.ctx)
 	if powerManager != nil {
@@ -406,16 +404,10 @@ func (w *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		}
 		scope.Add(w.device.Close)
 		scope.Add(w.close)
-	case adapter.StartStateStart:
-		if w.system && !w.hasDomainPeer {
-			return w.start()
-		}
 	case adapter.StartStatePostStart:
-		if !w.system || w.hasDomainPeer {
-			err := w.start()
-			if err != nil {
-				return err
-			}
+		err := w.start(scope)
+		if err != nil {
+			return err
 		}
 		w.started.Store(true)
 		close(w.hStarted) //H
@@ -429,11 +421,42 @@ func (w *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	return nil
 }
 
-func (w *Endpoint) start() error {
+func (w *Endpoint) start(scope *adapter.Scope) error {
 	if err := w.life.BeginStart(); err != nil { //H: once, and never after close, see devicelife
 		return err //H
 	} //H
 	defer w.life.EndStart() //H
+	if w.watchBind {
+		ctx := scope.Context()
+		finder, monitor, err := w.udpDialer.InterfaceFinder(ctx)
+		if err != nil {
+			return err
+		}
+		if name := w.udpDialer.BindInterface(); name != "" {
+			bound := func(interfaces []control.Interface) control.Interface {
+				return common.Find(interfaces, func(it control.Interface) bool { return it.Name == name })
+			}
+			var previous common.TypedValue[control.Interface]
+			previous.Store(bound(finder.Interfaces()))
+			element := finder.RegisterInterfaceUpdateCallback(func(interfaces []control.Interface) {
+				current := bound(interfaces)
+				if !previous.Swap(current).Equals(current) {
+					go w.updateBind(ctx)
+				}
+			})
+			scope.Add(func() error {
+				finder.UnregisterInterfaceUpdateCallback(element)
+				return nil
+			})
+		} else {
+			element := monitor.RegisterCallback(func(*control.Interface, int) { go w.updateBind(ctx) })
+			scope.Add(func() error {
+				monitor.UnregisterCallback(element)
+				return nil
+			})
+		}
+	}
+	w.suspended.Store(w.onDemand)
 	err := w.device.Start()
 	if err != nil {
 		return err
@@ -444,7 +467,7 @@ func (w *Endpoint) start() error {
 	if w.pause != nil {
 		w.pauseCallback = w.pause.RegisterCallback(w.onPauseUpdated)
 	}
-	if w.pause == nil || !w.pause.IsNetworkPaused() {
+	if !w.suspended.Load() && (w.pause == nil || !w.pause.IsNetworkPaused()) {
 		w.startLink() //H: a failure is tried again, it does not stop the box; see h_link_retry.go
 	}
 	w.active = true
@@ -485,7 +508,7 @@ func (w *Endpoint) MultiplexEnabled() bool {
 }
 
 func (w *Endpoint) InterfaceUpdated(ctx context.Context) {
-	if !w.started.Load() {
+	if w.watchBind || !w.started.Load() {
 		return
 	}
 	go w.updateBind(ctx)
@@ -496,49 +519,25 @@ func (w *Endpoint) OnDemand() bool {
 }
 
 func (w *Endpoint) SetKeepIdleConnections(keep bool) {
-	w.setIdle(!keep)
-}
-
-func (w *Endpoint) setIdle(idle bool) {
 	w.stateAccess.Lock()
 	defer w.stateAccess.Unlock()
-	if !w.active {
+	suspended := !keep
+	if !w.active || w.suspended.Load() == suspended {
 		return
 	}
-	if idle {
-		if !w.idle.Swap(true) {
-			w.link.Suspend()
-		}
-	} else {
-		w.resumeLocked()
-	}
-}
-
-func (w *Endpoint) resume() {
-	if !w.idle.Load() && !w.linkRetryDue() { //H
-		return
-	}
-	w.stateAccess.Lock()
-	defer w.stateAccess.Unlock()
-	if !w.active {
-		return
-	}
-	w.resumeLocked()
-}
-
-func (w *Endpoint) resumeLocked() {
-	if !w.idle.Load() && !w.linkFailed() { //H
+	if suspended {
+		w.suspended.Store(true)
+		w.link.Suspend()
 		return
 	}
 	if w.pause == nil || !w.pause.IsNetworkPaused() {
 		w.startLink()
 	}
-	w.idle.Store(false)
+	w.suspended.Store(false)
 }
 
 func (w *Endpoint) startLink() {
 	err := w.link.Start()
-	w.linkResult(err) //H
 	if err != nil {
 		w.logger.Error(E.Cause(err, "start WireGuard"))
 	}
@@ -555,18 +554,12 @@ func (w *Endpoint) updateBind(ctx context.Context) {
 	if !w.active {
 		return
 	}
-	if w.idle.Load() || w.pause != nil && w.pause.IsNetworkPaused() { //H: the link starts on the new network
+	if w.suspended.Load() || w.pause != nil && w.pause.IsNetworkPaused() { //H: the link starts on the new network
 		return //H
 	} //H
-	if w.linkFailed() { //H: it is not running, a rebind opens nothing
-		w.startLink() //H
-	} else {
-		err := w.link.Rebind()
-		if err != nil {
-			w.linkResult(err) //H
-			w.link.Suspend()  //H: a later try starts it whole
-			w.logger.Error(E.Cause(err, "update WireGuard bind after network change"))
-		}
+	err := w.link.Rebind()
+	if err != nil {
+		w.logger.Error(E.Cause(err, "update WireGuard bind after network change"))
 	}
 	w.networkChanged() //H: the path may differ on the new network
 }
@@ -586,12 +579,16 @@ func (w *Endpoint) updateNetworkPause(paused bool) {
 	}
 	if paused {
 		w.link.Suspend()
-	} else if !w.idle.Load() {
+	} else if !w.suspended.Load() {
 		w.startLink()
 	}
 }
 
 func (w *Endpoint) writePacketBuffers(packetBuffers []*buf.Buffer) error {
+	if w.suspended.Load() {
+		buf.ReleaseMulti(packetBuffers)
+		return nil
+	}
 	unmatched := w.wgDevice.WriteBuffers(packetBuffers)
 	if len(unmatched) > 0 {
 		w.writeUnmatched(unmatched)
@@ -687,10 +684,9 @@ func (w *Endpoint) newDNSPacket(user string, payload []byte, source M.Socksaddr,
 }
 
 func (w *Endpoint) WritePackets(packets [][]byte) error {
-	if !w.started.Load() {
+	if !w.started.Load() || w.suspended.Load() {
 		return E.New("WireGuard is not ready yet")
 	}
-	w.resume()
 	unmatched := w.wgDevice.WritePackets(packets)
 	if len(unmatched) > 0 {
 		w.writeUnmatched(unmatched)
@@ -772,7 +768,10 @@ func (w *Endpoint) DialContext(ctx context.Context, network string, destination 
 	if !w.hWaitStarted(ctx) { //H
 		return nil, E.New("WireGuard is not ready yet")
 	}
-	w.resume()
+	if w.suspended.Load() {
+		return nil, endpoint.ErrSuspended
+	}
+	w.retryLink() //H
 	if destination.IsDomain() {
 		destinationAddresses, err := w.dnsRouter.Lookup(ctx, destination.Fqdn, adapter.DNSQueryOptions{})
 		if err != nil {
@@ -790,7 +789,10 @@ func (w *Endpoint) ListenPacketWithDestination(ctx context.Context, destination 
 	if !w.hWaitStarted(ctx) { //H
 		return nil, netip.Addr{}, E.New("WireGuard is not ready yet")
 	}
-	w.resume()
+	if w.suspended.Load() {
+		return nil, netip.Addr{}, endpoint.ErrSuspended
+	}
+	w.retryLink() //H
 	if destination.IsDomain() {
 		destinationAddresses, err := w.dnsRouter.Lookup(ctx, destination.Fqdn, adapter.DNSQueryOptions{})
 		if err != nil {

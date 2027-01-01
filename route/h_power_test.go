@@ -28,7 +28,6 @@ func hPowerTestManager(t *testing.T) (*NetworkManager, *hResetHTTPClients, pause
 		ctx:          ctx,
 		logger:       log.NewNOPFactory().Logger(),
 		router:       &Router{dns: dnsRouter, httpClientManager: httpClients},
-		endpoint:     hResetNoEndpoints{},
 		inbound:      hResetNoInbounds{},
 		outbound:     hResetNoOutbounds{},
 		pauseManager: service.FromContext[pause.Manager](ctx),

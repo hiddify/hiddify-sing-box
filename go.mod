@@ -47,7 +47,6 @@ require (
 	github.com/libdns/cloudflare v0.2.2
 	github.com/libdns/libdns v1.1.1
 	github.com/logrusorgru/aurora v2.0.3+incompatible
-	github.com/mattn/go-runewidth v0.0.27
 	github.com/mdlayher/netlink v1.11.2
 	github.com/metacubex/jls-quic-go v0.0.0-20260727080412-732f2fc9a34d
 	github.com/metacubex/jls-tls v0.0.0-20260723084315-67adc0e2f796
@@ -75,25 +74,26 @@ require (
 	github.com/sagernet/gvisor v0.0.0-20260727.0-sing-box-mod.3
 	github.com/sagernet/netlink v0.0.0-20261125120807-b006b90aa077
 	github.com/sagernet/nftables v0.3.0-mod.4.0.20261114074246-0b310c3e010b
-	github.com/sagernet/quic-go v0.66.0-sing-box-mod.1.0.20261130042949-65dfae751cb1
-	github.com/sagernet/sing v0.9.7-0.20261221092956-36ef201ba833
+	github.com/sagernet/quic-go v0.66.0-sing-box-mod.1.0.20261224143104-80da2e178c54
+	github.com/sagernet/sing v0.9.7-0.20261230095702-6616830d5bce
 	github.com/sagernet/sing-anytls v0.0.0-20261130041010-3d7db6ab4eb1
-	github.com/sagernet/sing-cloudflared v0.1.4-0.20261222102955-90d26f53df6a
-	github.com/sagernet/sing-ikev2 v0.0.0-20261222092754-9048c43ef92e
-	github.com/sagernet/sing-mux v0.3.10-0.20261223024355-29cb9368ad34
-	github.com/sagernet/sing-openconnect v0.1.1-0.20261220134724-1a09e4663452
-	github.com/sagernet/sing-openvpn v0.1.1-0.20261217042010-ab47cee6201b
-	github.com/sagernet/sing-quic v0.7.2-0.20261223024356-8f876198ea59
+	github.com/sagernet/sing-cloudflared v0.1.4-0.20261228133244-51adfce56aec
+	github.com/sagernet/sing-ikev2 v0.0.0-20261228091829-f5e460948da9
+	github.com/sagernet/sing-mux v0.3.10-0.20261230102436-9441b211b848
+	github.com/sagernet/sing-netbird v0.0.0-20261228130444-6569766d03f4
+	github.com/sagernet/sing-openconnect v0.1.1-0.20261228091728-e3b3a9a14116
+	github.com/sagernet/sing-openvpn v0.1.1-0.20261230132037-4465ea607577
+	github.com/sagernet/sing-quic v0.7.2-0.20261230081702-dcf9ddea54ea
 	github.com/sagernet/sing-shadowsocks v0.2.9-0.20261222105445-c2a6315dad87
 	github.com/sagernet/sing-shadowsocks2 v0.2.2-0.20261222105445-5a07ac6276e6
-	github.com/sagernet/sing-shadowtls v0.2.2-0.20261130041900-48a23e99c5db
+	github.com/sagernet/sing-shadowtls v0.2.2-0.20261230081606-84bf1aa59bd2
 	github.com/sagernet/sing-snell v0.0.0-20261222102955-6be4ed9421fb
-	github.com/sagernet/sing-sstp v0.0.0-20261222094048-e0309992b8c5
-	github.com/sagernet/sing-tailscale v0.0.0-20261224083223-aa4777dd2074
-	github.com/sagernet/sing-tun v0.9.7-0.20261222125858-302c4921e72c
+	github.com/sagernet/sing-sstp v0.0.0-20261228091910-f006d98ef71e
+	github.com/sagernet/sing-tailscale v0.0.0-20261231022127-4f42be399a89
+	github.com/sagernet/sing-tun v0.9.7-0.20261231030758-d68d7f3ac45d
 	github.com/sagernet/sing-usbip v0.0.0-20261221003954-546702904739
 	github.com/sagernet/sing-vmess v0.2.9-0.20261223024356-cfd88b812f47
-	github.com/sagernet/sing-wireguard v0.0.0-20261224114454-d60b035e83bc
+	github.com/sagernet/sing-wireguard v0.0.0-20261230081613-60c18057d1a0
 	github.com/sagernet/smux v1.5.50-sing-box-mod.1
 	github.com/sagernet/ws v0.0.0-20231204124109-acfe8907c854
 	github.com/songgao/water v0.0.0-20200317203138-2b4b6d7c09d8
@@ -153,7 +153,6 @@ require (
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash v1.1.0 // indirect
 	github.com/cheekybits/genny v0.0.0-20170328200008-9127e812e1e9 // indirect
-	github.com/clipperhouse/uax29/v2 v2.2.0 // indirect
 	github.com/coreos/go-oidc/v3 v3.17.0 // indirect
 	github.com/database64128/netx-go v0.1.1 // indirect
 	github.com/dchest/siphash v1.2.3 // indirect
@@ -252,7 +251,7 @@ require (
 	github.com/sagernet/cronet-go/lib/tvos_arm64_simulator v0.0.0-20261219120536-6931229edef8 // indirect
 	github.com/sagernet/cronet-go/lib/windows_amd64 v0.0.0-20261219120536-6931229edef8 // indirect
 	github.com/sagernet/cronet-go/lib/windows_arm64 v0.0.0-20261219120536-6931229edef8 // indirect
-	github.com/sagernet/sing-ffi v0.1.0-beta.6 // indirect
+	github.com/sagernet/sing-ffi v0.1.0-beta.10 // indirect
 	github.com/sergeyfrolov/bsbuffer v0.0.0-20180903213811-94e85abb8507 // indirect
 	github.com/shadowsocks/go-shadowsocks2 v0.1.5 // indirect
 	github.com/sirupsen/logrus v1.9.4 // indirect

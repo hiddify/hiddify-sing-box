@@ -12,6 +12,8 @@ _htest/
 /dist/
 /sing-box
 /sing-box.exe
+/wintun.dll
+/licenses/wintun.txt
 /build/
 /*.jar
 /*.aar

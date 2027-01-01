@@ -1,6 +1,6 @@
 package adapter
 
-import E "github.com/sagernet/sing/common/exceptions"
+import "context"
 
 // LazyOutbound is an outbound that keeps only its options until something needs it: the real
 // outbound is created at the first connection or test, and closed again once nothing uses it.
@@ -18,12 +18,13 @@ type LazyOutbound interface {
 	Unload()
 }
 
-// AcquireOutbound is LazyOutbound.Acquire for any outbound: nothing for one that is not lazy.
-func AcquireOutbound(outbound Outbound) func() {
+// AcquireOutbound is LazyOutbound.Acquire for any outbound, and HoldOnDemand for an endpoint that connects on
+// demand: nothing for the others.
+func AcquireOutbound(ctx context.Context, outbound Outbound) func() {
 	if lazy, isLazy := outbound.(LazyOutbound); isLazy {
 		return lazy.Acquire()
 	}
-	return func() {}
+	return HoldOnDemand(ctx, outbound)
 }
 
 // HeldLazy is a lazy outbound or endpoint that something can hold: Hold creates the real one now,
@@ -37,7 +38,7 @@ type HeldLazy interface {
 
 // HoldEndpoint is the real endpoint behind endpoint, held until release: endpoint itself, with a
 // release that does nothing, when it is not lazy.
-func HoldEndpoint(endpoint Endpoint) (Endpoint, func(), error) {
+func HoldEndpoint(endpoint Outbound) (Outbound, func(), error) {
 	lazy, isLazy := endpoint.(HeldLazy)
 	if !isLazy {
 		return endpoint, func() {}, nil
@@ -46,10 +47,5 @@ func HoldEndpoint(endpoint Endpoint) (Endpoint, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	real, isEndpoint := inner.(Endpoint)
-	if !isEndpoint {
-		release()
-		return nil, nil, E.New("lazy ", endpoint.Tag(), " is not an endpoint")
-	}
-	return real, release, nil
+	return inner, release, nil
 }

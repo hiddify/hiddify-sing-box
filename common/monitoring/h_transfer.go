@@ -291,7 +291,7 @@ func (m *OutboundMonitoring) transferOf(parent context.Context, tag string, plan
 	if state == nil {
 		return transferUnknown, 0, 0, nil
 	}
-	release := adapter.AcquireOutbound(state.outbound) // a lazy outbound stays over the check
+	release := adapter.AcquireOutbound(m.ctx, state.outbound) // a lazy outbound stays over the check
 	defer release()
 	timeout := m.timeoutFactor(state.outbound) * plan.timeout
 	result = transferUnknown

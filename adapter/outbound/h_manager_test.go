@@ -45,7 +45,7 @@ func newTestManager(t *testing.T, events *[]string) (*outbound.Manager, *adapter
 	outbound.Register[managerTestOptions](registry, "test", func(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options managerTestOptions) (adapter.Outbound, error) {
 		return &managerTestOutbound{Adapter: outbound.NewAdapter("test", tag, []string{N.NetworkTCP}, options.Dependencies), events: events}, nil
 	})
-	manager := outbound.NewManager(registry, endpoint.NewManager(endpoint.NewRegistry()), option.OutboundReference{})
+	manager := outbound.NewManager(registry, endpoint.NewRegistry(), option.OutboundReference{})
 	scope := adapter.NewScope(context.Background(), log.NewNOPFactory().Logger())
 	t.Cleanup(func() { _ = scope.Close() })
 	return manager, scope

@@ -13,7 +13,7 @@ import (
 )
 
 type lazyAuthOutbound struct {
-	adapter.VPNAuthEndpoint
+	adapter.VPNAuthResponder
 	challenge *adapter.VPNAuthChallenge
 	status    adapter.VPNStatus // once it was answered
 	completed error

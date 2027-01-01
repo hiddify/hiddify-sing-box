@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/adapter/endpoint"
 	"github.com/sagernet/sing-box/service/oomkiller"
 	"github.com/sagernet/sing-box/transport/device"
 	"github.com/sagernet/sing-tun"
@@ -52,7 +53,7 @@ type peerStack struct {
 	user     string //H
 	peer     *wireguard.Peer[struct{}]
 	access   sync.Mutex
-	device   device.Device
+	device   *device.PeerStack
 	closed   bool
 }
 
@@ -60,11 +61,14 @@ func (s *peerStack) prepare(context.Context) (N.Dialer, error) {
 	if !s.endpoint.started.Load() {
 		return nil, E.New("WireGuard is not ready yet")
 	}
-	s.endpoint.resume()
+	if s.endpoint.suspended.Load() {
+		return nil, endpoint.ErrSuspended
+	}
+	s.endpoint.retryLink() //H
 	return s.load()
 }
 
-func (s *peerStack) load() (device.Device, error) {
+func (s *peerStack) load() (*device.PeerStack, error) {
 	s.access.Lock()
 	defer s.access.Unlock()
 	if s.closed {
@@ -75,22 +79,14 @@ func (s *peerStack) load() (device.Device, error) {
 	}
 	w := s.endpoint
 	options := w.deviceOptions
-	options.System = false
 	options.Handler = peerHandler{w, s.user} //H
 	options.MemoryPressure = oomkiller.MemoryPressure(w.ctx)
 	options.PacketFrontHeadroom = w.wgDevice.FrontHeadroom()
 	options.PacketRearHeadroom = w.wgDevice.RearHeadroom()
-	stack, err := device.New(options)
-	if err != nil {
-		return nil, err
-	}
-	stack.SetPacketWriter(func(packets []*buf.Buffer) error {
+	stack, err := device.NewPeerStack(nil, options, func(packets []*buf.Buffer) {
 		buf.ReleaseMulti(s.peer.WriteBuffers(packets))
-		return nil
 	})
-	err = stack.Start()
 	if err != nil {
-		stack.Close()
 		return nil, err
 	}
 	s.device = stack

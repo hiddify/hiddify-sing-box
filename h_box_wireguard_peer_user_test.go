@@ -93,7 +93,7 @@ func hWireGuardUserSetup(t *testing.T, serverExtra string, routeRules string) hW
 		"route": {"rules": `+routeRules+`}`+serverExtra+`
 	}`)
 
-	clients := map[string]adapter.Endpoint{}
+	clients := map[string]adapter.Outbound{}
 	for name, client := range map[string]struct {
 		key     wgtypes.Key
 		address string
@@ -108,7 +108,7 @@ func hWireGuardUserSetup(t *testing.T, serverExtra string, routeRules string) hW
 				"peers": [{"address": "127.0.0.1", "port": `+strconv.Itoa(serverPort)+`, "public_key": "`+serverKey.PublicKey().String()+`", "allowed_ips": ["0.0.0.0/0"]}]
 			}]
 		}`)
-		endpoint, loaded := instance.Endpoint().Get("wg")
+		endpoint, loaded := instance.Outbound().Outbound("wg")
 		require.True(t, loaded, name)
 		clients[name] = endpoint
 	}

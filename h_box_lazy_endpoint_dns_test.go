@@ -55,13 +55,13 @@ func TestH_LazyEndpointHeldByDNSServer(t *testing.T) {
 	t.Cleanup(func() { instance.Close() })
 	require.NoError(t, instance.Start())
 
-	vpn, _ := instance.Endpoint().Get("vpn")
+	vpn, _ := instance.Outbound().Outbound("vpn")
 	held, isLazy := vpn.(adapter.HeldLazy)
 	require.True(t, isLazy, "lazy, as asked")
 	require.True(t, held.Held(), "held by its DNS server")
 	require.True(t, held.Loaded(), "its real one runs")
 	held.Unload()
 	require.True(t, held.Loaded(), "never unloaded while held")
-	other, _ := instance.Endpoint().Get("other")
+	other, _ := instance.Outbound().Outbound("other")
 	require.False(t, other.(adapter.HeldLazy).Held())
 }

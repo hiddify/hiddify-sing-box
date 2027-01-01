@@ -301,7 +301,7 @@ func (m *OutboundMonitoring) checkSites(out adapter.Outbound, history adapter.UR
 // alert or a certificate that does not verify is an answer too: what is asked is whether the
 // outbound carries the site, not whether the site is what it says.
 func siteAnswers(ctx context.Context, out adapter.Outbound, host string) error {
-	defer adapter.AcquireOutbound(out)() // a lazy outbound stays over the connection
+	defer adapter.AcquireOutbound(ctx, out)() // a lazy outbound stays over the connection
 	conn, err := out.DialContext(ctx, N.NetworkTCP, M.ParseSocksaddrHostPort(host, 443))
 	if err != nil {
 		return err

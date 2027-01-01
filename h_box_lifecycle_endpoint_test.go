@@ -48,8 +48,8 @@ func TestH_HotReloadEndpoints(t *testing.T) {
 		`{"type": "direct", "tag": "hop"}, {"type": "selector", "tag": "select", "outbounds": ["wg", "server"]}`))
 	require.NoError(t, err)
 	require.NoError(t, instance.Start())
-	get := func(tag string) adapter.Endpoint {
-		found, loaded := instance.Endpoint().Get(tag)
+	get := func(tag string) adapter.Outbound {
+		found, loaded := instance.Outbound().Outbound(tag)
 		require.True(t, loaded, tag)
 		return found
 	}

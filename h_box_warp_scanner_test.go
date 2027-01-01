@@ -117,7 +117,7 @@ func TestH_WARPEndpointScanner(t *testing.T) {
 		require.NoError(t, err)
 		defer instance.Close()
 		require.NoError(t, instance.Start())
-		endpoint, _ := instance.Endpoint().Get("warp")
+		endpoint, _ := instance.Outbound().Outbound("warp")
 		var conn net.Conn
 		require.Eventually(t, func() bool {
 			dialCtx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -139,7 +139,7 @@ func TestH_WARPEndpointScanner(t *testing.T) {
 	run("192.0.2.1/32")
 }
 
-func hWARPDialEcho(t *testing.T, endpoint adapter.Endpoint, timeout time.Duration) {
+func hWARPDialEcho(t *testing.T, endpoint adapter.Outbound, timeout time.Duration) {
 	t.Helper()
 	var conn net.Conn
 	require.Eventually(t, func() bool {
@@ -192,7 +192,7 @@ func TestH_WARPEndpointFailover(t *testing.T) {
 	require.NoError(t, err)
 	defer instance.Close()
 	require.NoError(t, instance.Start())
-	endpoint, _ := instance.Endpoint().Get("warp")
+	endpoint, _ := instance.Outbound().Outbound("warp")
 	hWARPDialEcho(t, endpoint, 10*time.Second)
 
 	stopFirst()

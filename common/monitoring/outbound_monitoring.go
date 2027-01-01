@@ -67,7 +67,6 @@ func Get(ctx context.Context) *OutboundMonitoring {
 
 // OutboundMonitoring orchestrates URL testing and traffic sampling for outbounds.
 type OutboundMonitoring struct {
-	endpointManager  adapter.EndpointManager
 	outboundManager  adapter.OutboundManager
 	logger           log.ContextLogger
 	cache            adapter.CacheFile
@@ -362,7 +361,6 @@ func NewOutboundMonitoring(ctx context.Context, logger log.ContextLogger, option
 		started:         false,
 		logger:          logger,
 		outboundManager: service.FromContext[adapter.OutboundManager](ctx),
-		endpointManager: service.FromContext[adapter.EndpointManager](ctx),
 
 		history: history,
 
@@ -795,11 +793,11 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string, interim 
 		return adapter.URLTestHistory{Delay: 0}, errors.New("outbound not registered")
 	}
 
-	release := adapter.AcquireOutbound(out.outbound) //H: a lazy outbound stays over the test's connections
-	defer func() { release() }()                     //H: unless handed to the IP lookup, see learnIpInfo
-	testURL := m.currentURL()                        //H: the URLs can be replaced while a test runs
-	factor := m.timeoutFactor(out.outbound)          //H
-	if m.testsByConnection(out) {                    //H: only a detour, to a fixed target; see testsByConnection
+	release := adapter.AcquireOutbound(m.ctx, out.outbound) //H: a lazy outbound stays over the test's connections
+	defer func() { release() }()                            //H: unless handed to the IP lookup, see learnIpInfo
+	testURL := m.currentURL()                               //H: the URLs can be replaced while a test runs
+	factor := m.timeoutFactor(out.outbound)                 //H
+	if m.testsByConnection(out) {                           //H: only a detour, to a fixed target; see testsByConnection
 		return m.connectionTest(parent, tag, out.outbound, testURL, factor*m.urlTestTimeout) //H
 	} //H
 

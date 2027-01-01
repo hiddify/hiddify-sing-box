@@ -46,17 +46,17 @@ func resolveTailscaleProvider(instance *Instance, tag string) (adapter.Tailscale
 		}
 		return provider, endpoint.Tag(), nil
 	}
-	endpointManager := service.FromContext[adapter.EndpointManager](instance.ctx)
-	if endpointManager == nil {
-		return nil, "", status.Error(codes.FailedPrecondition, "endpoint manager not available")
+	outboundManager := service.FromContext[adapter.OutboundManager](instance.ctx)
+	if outboundManager == nil {
+		return nil, "", status.Error(codes.FailedPrecondition, "outbound manager not available")
 	}
-	for _, endpoint := range endpointManager.Endpoints() {
-		if endpoint.Type() != C.TypeTailscale {
+	for _, outbound := range outboundManager.Outbounds() {
+		if outbound.Type() != C.TypeTailscale {
 			continue
 		}
-		provider, loaded := endpoint.(adapter.TailscaleEndpoint)
+		provider, loaded := outbound.(adapter.TailscaleEndpoint)
 		if loaded {
-			return provider, endpoint.Tag(), nil
+			return provider, outbound.Tag(), nil
 		}
 	}
 	return nil, "", status.Error(codes.NotFound, "no Tailscale endpoint found")
@@ -216,6 +216,9 @@ func (s *StartedService) SendTaildropFiles(
 	}
 	for index, file := range start.Files {
 		fileIndex := int32(index)
+		if err = streamCtx.Err(); err != nil {
+			return err
+		}
 		chunkSource.beginFile()
 		var lastProgress time.Time
 		err = provider.SendTaildropFile(streamCtx, start.PeerStableID, file.Name, file.Size, chunkSource, func(sentBytes int64) {
@@ -321,7 +324,8 @@ func (s *StartedService) DownloadTaildropFile(
 	request *DownloadTaildropFileRequest,
 	server grpc.ServerStreamingServer[DownloadTaildropFileChunk],
 ) error {
-	err := s.waitForStarted(server.Context())
+	ctx := server.Context()
+	err := s.waitForStarted(ctx)
 	if err != nil {
 		return err
 	}
@@ -344,6 +348,9 @@ func (s *StartedService) DownloadTaildropFile(
 	}
 	buffer := make([]byte, TaildropChunkSize)
 	for {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
 		n, readErr := file.Read(buffer)
 		if n > 0 {
 			err = server.Send(&DownloadTaildropFileChunk{Data: buffer[:n]})

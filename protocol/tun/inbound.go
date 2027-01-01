@@ -350,19 +350,8 @@ func (t *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		if !t.usePlatformInterface &&
 			((C.IsLinux && !t.tunOptions.GSO) || (C.IsDarwin && !t.tunOptions.EXP_MultiPendingPackets)) {
 			outboundManager := service.FromContext[adapter.OutboundManager](t.ctx)
-			endpointManager := service.FromContext[adapter.EndpointManager](t.ctx)
 			for _, outbound := range outboundManager.Outbounds() {
 				if flowOutbound, isFlowOutbound := outbound.(adapter.FlowOutbound); isFlowOutbound && flowOutbound.PreMatchFlow(N.NetworkTCP, netip.Addr{}) == adapter.PreMatchFlow {
-					if C.IsLinux {
-						t.tunOptions.GSO = true
-					} else {
-						t.tunOptions.EXP_MultiPendingPackets = true
-					}
-					break
-				}
-			}
-			for _, endpoint := range endpointManager.Endpoints() {
-				if flowOutbound, isFlowOutbound := endpoint.(adapter.FlowOutbound); isFlowOutbound && flowOutbound.PreMatchFlow(N.NetworkTCP, netip.Addr{}) == adapter.PreMatchFlow {
 					if C.IsLinux {
 						t.tunOptions.GSO = true
 					} else {
@@ -382,7 +371,12 @@ func (t *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		if t.tunOptions.NetNs != "" {
 			manager := service.FromContext[adapter.NetworkNamespaceManager](t.ctx)
 			if manager != nil {
+				_, monitor, err := manager.InterfaceFinder(t.tunOptions.NetNs)
+				if err != nil {
+					return E.Cause(err, "monitor network namespace")
+				}
 				t.tunOptions.NetNs = manager.ResolvePath(t.tunOptions.NetNs)
+				t.tunOptions.InterfaceMonitor = monitor
 			}
 		}
 		var err error
@@ -503,6 +497,9 @@ func (t *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 			if err != nil {
 				return E.Cause(err, "query tun interface name")
 			}
+		}
+		if t.tunOptions.NetNs != "" && t.tunOptions.InterfaceMonitor != nil {
+			t.tunOptions.InterfaceMonitor.RegisterMyInterface(t.tunOptions.Name)
 		}
 		t.logger.Trace("creating stack")
 		t.tunIf = tunInterface

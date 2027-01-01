@@ -571,7 +571,7 @@ func (s *hLiveServer) openConnections() int {
 	var server any
 	var loaded bool
 	if s.protocol.tunnel.IsValid() {
-		server, loaded = s.box.Endpoint().Get("in")
+		server, loaded = s.box.Outbound().Outbound("in")
 	} else {
 		server, loaded = s.box.Inbound().Get("in")
 	}

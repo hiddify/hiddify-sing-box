@@ -54,8 +54,7 @@ func TestH_WARPRegistrationErrorDoesNotNestOtherWARPs(t *testing.T) {
 		ep.(*WARPEndpoint).registering.Store(true)
 	}
 	group := &hGroupWay{tag: "lowest", members: []adapter.Endpoint{endpoints[0], endpoints[1], endpoints[2]}}
-	ctx = service.ContextWith[adapter.OutboundManager](ctx, &hWayOutbounds{outbounds: []adapter.Outbound{group}})
-	ctx = service.ContextWith[adapter.EndpointManager](ctx, &hWayEndpoints{endpoints: []adapter.Endpoint{endpoints[0], endpoints[1], endpoints[2]}})
+	ctx = service.ContextWith[adapter.OutboundManager](ctx, &hWayOutbounds{outbounds: []adapter.Outbound{group, endpoints[0], endpoints[1], endpoints[2]}})
 
 	profile := &option.WARPProfile{PrivateKey: key.String()}
 	var sizes []int
@@ -114,7 +113,6 @@ func TestH_WARPRegistrationErrorDoesNotNestThroughFormattedErrors(t *testing.T) 
 		ways = append(ways, &hFormattingWay{tag: "via_" + tag, member: ep.(*WARPEndpoint)})
 	}
 	ctx = service.ContextWith[adapter.OutboundManager](ctx, &hWayOutbounds{outbounds: ways})
-	ctx = service.ContextWith[adapter.EndpointManager](ctx, &hWayEndpoints{})
 
 	profile := &option.WARPProfile{PrivateKey: key.String()}
 	var sizes []int

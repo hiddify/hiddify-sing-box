@@ -65,7 +65,6 @@ type Endpoint struct {
 	deviceStarted      bool
 	statusAccess       sync.Mutex
 	statusUpdated      chan struct{}
-	terminalError      string
 	hotpCounter        atomic.Uint64
 	tracker            adapter.StatusTracker //H
 	answered           atomic.Bool           //H: the user gave a code in this login, see challengeError
@@ -125,8 +124,8 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		dnsRouter:       service.FromContext[adapter.DNSRouter](ctx),
 		outboundManager: service.FromContext[adapter.OutboundManager](ctx),
 		detour:          options.Detour.Tag,
-		statusUpdated:   make(chan struct{}),
 		onDemand:        options.OnDemand,
+		statusUpdated:   make(chan struct{}),
 	}
 	openConnectEndpoint.state.Store(new(clientState))
 	success := false
@@ -385,6 +384,12 @@ func (e *Endpoint) handleTunnelConfiguration(event openconnect.TunnelConfigurati
 		e.deviceStarted = true
 	}
 	preferredDomains := buildPreferredDomains(configuration)
+	e.dnsTransportAccess.Lock()
+	dnsTransport := e.dnsTransport
+	e.dnsTransportAccess.Unlock()
+	if dnsTransport != nil {
+		dnsTransport.updateConfiguration(configuration)
+	}
 	e.updateState(func(state *clientState) {
 		connectedSince := state.tunnelInfo.ConnectedSince
 		if event.Reason == openconnect.TunnelConfigurationEventInitial ||
@@ -407,12 +412,6 @@ func (e *Endpoint) handleTunnelConfiguration(event openconnect.TunnelConfigurati
 		}
 		state.tunnelInfo.SetAddresses(configuration.Addresses)
 	})
-	e.dnsTransportAccess.Lock()
-	dnsTransport := e.dnsTransport
-	e.dnsTransportAccess.Unlock()
-	if dnsTransport != nil {
-		dnsTransport.updateConfiguration(configuration)
-	}
 	e.tunnelReady(event.Reason) //H
 	return nil
 }
@@ -464,6 +463,9 @@ func (e *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 			loopGroup.Wait()
 			return nil
 		})
+		if e.onDemand {
+			e.SetKeepIdleConnections(false)
+		}
 		err := e.client.Start()
 		if err != nil {
 			return err
@@ -486,7 +488,7 @@ func (e *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 			e.readLoop(scope.Context())
 		})
 		loopGroup.Go(func() {
-			e.watchAuthForms(scope.Context())
+			e.watchClient(scope.Context())
 		})
 		loopGroup.Go(func() {
 			e.watchActiveTransport(scope.Context())
@@ -503,7 +505,6 @@ func (e *Endpoint) readLoop(ctx context.Context) {
 				return
 			}
 			e.logger.Error(E.Cause(err, "client terminated"))
-			e.setTerminalError(err)
 			return
 		}
 		err = e.device.WriteInboundBuffers(packetBuffers)
@@ -533,36 +534,25 @@ func (e *Endpoint) SetKeepIdleConnections(keep bool) {
 }
 
 func (e *Endpoint) waitReady(ctx context.Context) error {
-	if !e.onDemand {
-		if !e.ready() || !e.client.Ready() {
-			return E.New("endpoint is not ready yet")
-		}
+	status := e.client.Status()
+	if status.Suspended {
+		return endpoint.ErrSuspended
+	}
+	if status.Ready && e.ready() {
 		return nil
 	}
-	e.client.Resume()
+	if status.TerminalError != nil {
+		return status.TerminalError
+	}
+	if e.client.PendingAuthChallenge() != nil {
+		return endpoint.ErrLoginRequired
+	}
+	if !e.onDemand {
+		return endpoint.ErrNotReady
+	}
 	waitCtx, cancel := context.WithTimeout(ctx, C.TCPTimeout)
 	defer cancel()
-	err := e.client.WaitReady(waitCtx)
-	if err != nil {
-		return err
-	}
-	for {
-		e.statusAccess.Lock()
-		statusUpdated := e.statusUpdated
-		terminalError := e.terminalError
-		e.statusAccess.Unlock()
-		if terminalError != "" {
-			return E.New(terminalError)
-		}
-		if e.ready() {
-			return nil
-		}
-		select {
-		case <-waitCtx.Done():
-			return waitCtx.Err()
-		case <-statusUpdated:
-		}
-	}
+	return e.client.WaitReady(waitCtx)
 }
 
 func (e *Endpoint) PreMatchFlow(network string, destination netip.Addr) adapter.PreMatchAction {
@@ -603,23 +593,17 @@ func (e *Endpoint) ready() bool {
 }
 
 func (e *Endpoint) WritePackets(packets [][]byte) error {
-	if e.onDemand {
-		e.client.Resume()
-	}
 	if !e.ready() {
-		return E.New("endpoint is not ready yet")
+		return endpoint.ErrNotReady
 	}
 	err := e.client.WriteDataPackets(packets)
 	if E.IsMulti(err, openconnect.ErrDataChannelNotReady) {
-		return E.New("endpoint is not ready yet")
+		return endpoint.ErrNotReady
 	}
 	return err
 }
 
 func (e *Endpoint) writePacketBuffers(packetBuffers []*buf.Buffer) error {
-	if e.onDemand {
-		e.client.Resume()
-	}
 	if !e.ready() {
 		buf.ReleaseMulti(packetBuffers)
 		return nil

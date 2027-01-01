@@ -69,9 +69,6 @@ func (m *OutboundMonitoring) buildRegistry(previous *monitoringRegistry) (*monit
 	for _, outbound := range m.outboundManager.Outbounds() {
 		add(outbound)
 	}
-	for _, endpoint := range m.endpointManager.Endpoints() {
-		add(endpoint)
-	}
 	for tag, state := range registry.outbounds {
 		for _, dependency := range state.dependencies {
 			if dependencyState, ok := registry.outbounds[dependency]; ok {

@@ -37,7 +37,6 @@ func TestH_CycleEndsWhenAQueuedOutboundIsRemoved(t *testing.T) {
 	ctx = service.ContextWithDefaultRegistry(ctx)
 	ctx = pause.WithDefaultManager(ctx)
 	ctx = service.ContextWith[adapter.OutboundManager](ctx, manager)
-	ctx = service.ContextWith[adapter.EndpointManager](ctx, &fakeEndpointManager{})
 	m, err := NewOutboundMonitoring(ctx, log.NewNOPFactory().NewLogger("monitoring"), option.MonitoringOptions{
 		Interval:       badoption.Duration(time.Hour),
 		Workers:        1,

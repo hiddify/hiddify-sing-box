@@ -172,7 +172,7 @@ func (s *URLTest) PerformUpdateCheck() {
 
 func (s *URLTest) InterfaceUpdated(ctx context.Context) {
 	group := s.group
-	if group == nil {
+	if group == nil || !group.started.Load() {
 		return
 	}
 	if group.pause.IsDevicePaused() || group.pause.IsNetworkPaused() {
@@ -442,6 +442,11 @@ func (g *URLTestGroup) urlTest(ctx context.Context, force bool) (map[string]uint
 	} //H
 	g.performUpdateCheck()
 	g.history.NotifyUpdated()
+	g.access.Lock()
+	if g.ticker != nil && !g.pause.IsPaused() {
+		g.ticker.Reset(g.interval)
+	}
+	g.access.Unlock()
 	return result, nil
 }
 

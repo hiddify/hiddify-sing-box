@@ -25,6 +25,7 @@ func TestH_DisableSNIWithIPServerName(t *testing.T) {
 	require.Equal(t, "203.0.113.7", std.ServerName)
 	require.False(t, std.InsecureSkipVerify)
 	require.Nil(t, std.VerifyConnection)
+	require.Nil(t, std.VerifyPeerCertificate)
 
 	// with a domain, disable_sni still hides it and verifies the name itself
 	config, err = NewSTDClient(context.Background(), logger, "", option.OutboundTLSOptions{
@@ -36,5 +37,5 @@ func TestH_DisableSNIWithIPServerName(t *testing.T) {
 	std, err = config.STDConfig()
 	require.NoError(t, err)
 	require.Empty(t, std.ServerName)
-	require.NotNil(t, std.VerifyConnection)
+	require.NotNil(t, std.VerifyPeerCertificate)
 }

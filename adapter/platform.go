@@ -57,7 +57,7 @@ type PlatformInterface interface {
 	LookupUser(username string) (*PlatformUser, error)
 	LookupSFTPServer() (string, error)
 	ReadSystemSSHHostKey() ([]byte, error)
-	TailscaleHostname() string
+	DeviceHostname() string
 
 	UsePlatformBridge() bool
 	CreateBridge(options BridgeOptions) (BridgeSession, error)

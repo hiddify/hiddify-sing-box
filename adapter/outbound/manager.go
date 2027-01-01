@@ -19,7 +19,7 @@ var _ adapter.OutboundManager = (*Manager)(nil)
 
 type Manager struct {
 	registry         adapter.OutboundRegistry
-	endpoint         adapter.EndpointManager
+	endpointRegistry adapter.EndpointRegistry
 	defaultReference option.OutboundReference
 	references       map[referenceKey]*referenceBinding
 	pending          []*referenceBinding
@@ -27,6 +27,7 @@ type Manager struct {
 	access           sync.RWMutex
 	outbounds        []adapter.Outbound
 	outboundByTag    map[string]adapter.Outbound
+	firstOutbound    adapter.Outbound
 	defaultOutbound  adapter.Outbound
 	sortedOutbounds  []adapter.Outbound
 	sortedStale      bool              // H: an outbound was added or removed after Initialize, before the start
@@ -39,10 +40,10 @@ type Manager struct {
 	servers  map[string]string          // H: the server each outbound connects to (option.ServerAddress)
 }
 
-func NewManager(registry adapter.OutboundRegistry, endpoint adapter.EndpointManager, defaultReference option.OutboundReference) *Manager {
+func NewManager(registry adapter.OutboundRegistry, endpointRegistry adapter.EndpointRegistry, defaultReference option.OutboundReference) *Manager {
 	return &Manager{
 		registry:         registry,
-		endpoint:         endpoint,
+		endpointRegistry: endpointRegistry,
 		defaultReference: defaultReference,
 		references:       make(map[referenceKey]*referenceBinding),
 		outboundByTag:    make(map[string]adapter.Outbound),
@@ -59,14 +60,21 @@ func (m *Manager) Initialize(defaultOutboundFallback func() (adapter.Outbound, e
 	if len(m.defaultReference.Parameters) > 0 {
 		m.registerReference(m.defaultReference, &defaultTag)
 	}
-	if defaultTag == "" && m.defaultOutbound == nil {
-		directOutbound, err := defaultOutboundFallback()
-		if err != nil {
-			return E.Cause(err, "create direct outbound for fallback")
+	if defaultTag == "" {
+		if m.firstOutbound != nil {
+			m.defaultOutbound = m.firstOutbound
+		} else {
+			directOutbound, err := defaultOutboundFallback()
+			if err != nil {
+				return E.Cause(err, "create direct outbound for fallback")
+			}
+			if _, loaded := m.outboundByTag[directOutbound.Tag()]; loaded {
+				return E.New("duplicate outbound tag: ", directOutbound.Tag())
+			}
+			m.outbounds = append(m.outbounds, directOutbound)
+			m.outboundByTag[directOutbound.Tag()] = directOutbound
+			m.defaultOutbound = directOutbound
 		}
-		m.outbounds = append(m.outbounds, directOutbound)
-		m.outboundByTag[directOutbound.Tag()] = directOutbound
-		m.defaultOutbound = directOutbound
 	}
 	if len(m.pending) > 0 {
 		m.access.Unlock()         //H: see resolvePending
@@ -76,8 +84,8 @@ func (m *Manager) Initialize(defaultOutboundFallback func() (adapter.Outbound, e
 			return err
 		}
 	}
-	if defaultTag != "" && m.defaultOutbound == nil {
-		defaultOutbound, loaded := m.lookup(defaultTag)
+	if defaultTag != "" {
+		defaultOutbound, loaded := m.outboundByTag[defaultTag]
 		if !loaded {
 			return E.New("default outbound not found: ", defaultTag)
 		}
@@ -89,7 +97,7 @@ func (m *Manager) Initialize(defaultOutboundFallback func() (adapter.Outbound, e
 
 // sortLocked orders the outbounds and endpoints by their dependencies; call with access held. //H
 func (m *Manager) sortLocked() error {
-	sortedOutbounds, err := sortOutbounds(slices.Concat(m.outbounds, common.Map(m.endpoint.Endpoints(), func(it adapter.Endpoint) adapter.Outbound { return it })))
+	sortedOutbounds, err := sortOutbounds(m.outbounds)
 	if err != nil {
 		return err
 	}
@@ -111,21 +119,12 @@ func (m *Manager) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	sortedOutbounds := m.sortedOutbounds
 	m.access.Unlock() //H
 	for _, outbound := range sortedOutbounds {
-		if endpoint, isEndpoint := outbound.(adapter.Endpoint); isEndpoint {
-			if stage == adapter.StartStateStart {
-				err := m.endpoint.StartEndpoint(endpoint)
-				if err != nil {
-					return err
-				}
-			}
-			continue
-		}
 		lifecycle, isLifecycle := adapter.AsLifecycle(outbound) // H: also closes outbounds that only have Close
 		if !isLifecycle {
 			continue
 		}
 		m.unstarted.Remove(outbound) //H: from here on the scope closes it
-		name := "outbound/" + outbound.Type() + "[" + outbound.Tag() + "]"
+		name := hName(outbound)      //H
 		err := scope.Start(name, lifecycle, stage)
 		if err != nil {
 			return err
@@ -201,14 +200,8 @@ func (m *Manager) Outbounds() []adapter.Outbound {
 func (m *Manager) Outbound(tag string) (adapter.Outbound, bool) {
 	m.access.RLock()
 	defer m.access.RUnlock()
-	return m.lookup(tag)
-}
-
-func (m *Manager) lookup(tag string) (adapter.Outbound, bool) {
-	if outbound, found := m.outboundByTag[tag]; found {
-		return outbound, true
-	}
-	return m.endpoint.Get(tag)
+	outbound, found := m.outboundByTag[tag]
+	return outbound, found
 }
 
 func (m *Manager) Default() adapter.Outbound {
@@ -221,8 +214,8 @@ func (m *Manager) Remove(tag string) error {
 	return m.remove(tag, false)
 }
 
-// RemoveForReload removes an outbound even while others still depend on it; used by hot reload,
-// which recreates those dependents in the same reload. //H
+// RemoveForReload removes an outbound or an endpoint even while others still depend on it; used by hot
+// reload, which recreates those dependents in the same reload. //H
 func (m *Manager) RemoveForReload(tag string) error {
 	return m.remove(tag, true)
 }
@@ -250,12 +243,11 @@ func (m *Manager) remove(tag string, ignoreDependents bool) error {
 		panic("invalid outbound index")
 	}
 	m.outbounds = slices.Delete(slices.Clone(m.outbounds), index, index+1) // H: never change a slice already handed out
+	if m.firstOutbound == outbound {
+		m.firstOutbound = common.Find(m.outbounds, func(it adapter.Outbound) bool { return !isEndpoint(it) })
+	}
 	if m.defaultOutbound == outbound {
-		if len(m.outbounds) > 0 {
-			m.defaultOutbound = m.outbounds[0]
-		} else {
-			m.defaultOutbound = nil
-		}
+		m.defaultOutbound = m.firstOutbound
 	}
 	started := m.started
 	m.sortedStale = m.sortedStale || !started //H
@@ -274,25 +266,35 @@ func (m *Manager) dependents(tag string) []string {
 			dependBy = append(dependBy, outbound.Tag())
 		}
 	}
-	for _, endpoint := range m.endpoint.Endpoints() {
-		if common.Contains(endpoint.Dependencies(), tag) {
-			dependBy = append(dependBy, endpoint.Tag())
-		}
-	}
 	return dependBy
 }
 
-func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, inboundType string, options any) error {
+func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, outboundType string, options any) error {
 	if tag == "" {
 		return os.ErrInvalid
 	}
 	option.MigrateTLSFragment(options)                  //H: a tls_fragment in the tls block applies like the dialer's
 	sunsetSubject := sunset.NewSubject()                //H
 	ctx = sunset.ContextWithSubject(ctx, sunsetSubject) //H
-	outbound, err := m.registry.CreateOutbound(ctx, router, logger, tag, inboundType, options)
+	outbound, err := m.registry.CreateOutbound(ctx, router, logger, tag, outboundType, options)
 	if err != nil {
 		return err
 	}
+	return m.add(tag, outbound, options, sunsetSubject) //H
+}
+
+func (m *Manager) CreateEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, endpointType string, options any) error {
+	if tag == "" {
+		return os.ErrInvalid
+	}
+	endpoint, err := m.endpointRegistry.Create(ctx, router, logger, tag, endpointType, options)
+	if err != nil {
+		return err
+	}
+	return m.add(tag, endpoint, options, nil) //H
+}
+
+func (m *Manager) add(tag string, outbound adapter.Outbound, options any, sunsetSubject *sunset.Subject) error { //H
 	m.access.Lock()
 	started := m.started
 	m.access.Unlock()
@@ -300,7 +302,7 @@ func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.
 		m.unstarted.Add(outbound) //H
 	} //H
 	if started { // H: hot reload; started outside the lock, as starting may look up other outbounds
-		err = adapter.StartLate(m.scope, "outbound/"+outbound.Type()+"["+outbound.Tag()+"]", outbound)
+		err := adapter.StartLate(m.scope, hName(outbound), outbound)
 		if err != nil {
 			return err
 		}
@@ -309,6 +311,9 @@ func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.
 	existsOutbound, replaced := m.outboundByTag[tag]
 	if replaced && !started {
 		m.access.Unlock()
+		if isEndpoint(outbound) {
+			return E.New("duplicate endpoint tag: ", tag)
+		}
 		return E.New("duplicate outbound tag: ", tag)
 	}
 	if replaced {
@@ -328,14 +333,18 @@ func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.
 	m.sunsets[tag] = sunsetSubject                   //H
 	m.servers[tag] = option.ServerAddress(options)   //H
 	m.sortedStale = m.sortedStale || !started        //H
-	if len(m.defaultReference.Parameters) == 0 && (tag == m.defaultReference.Tag || m.defaultReference.Tag == "" && m.defaultOutbound == nil) || m.defaultOutbound == existsOutbound && replaced {
+	if !isEndpoint(outbound) && m.firstOutbound == nil || replaced && m.firstOutbound == existsOutbound {
+		m.firstOutbound = outbound
+	}
+	if replaced && m.defaultOutbound == existsOutbound || len(m.defaultReference.Parameters) == 0 &&
+		(m.defaultReference.Tag != "" && tag == m.defaultReference.Tag || m.defaultReference.Tag == "" && m.defaultOutbound == nil && !isEndpoint(outbound)) { //H
 		m.defaultOutbound = outbound
 	}
 	m.access.Unlock()
 	if replaced {
-		err = adapter.CloseLate(m.scope, existsOutbound)
+		err := adapter.CloseLate(m.scope, existsOutbound)
 		if err != nil {
-			return E.Cause(err, "close outbound/", existsOutbound.Type(), "[", existsOutbound.Tag(), "]")
+			return E.Cause(err, "close ", hName(existsOutbound))
 		}
 	}
 	return nil
@@ -344,22 +353,30 @@ func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.
 // SetDefaultTag changes the default outbound (route.final); used by hot reload. //H
 func (m *Manager) SetDefaultTag(tag string) error {
 	m.access.Lock()
+	defer m.access.Unlock()
 	m.defaultReference = option.OutboundReference{Tag: tag}
 	if tag == "" {
-		m.access.Unlock()
 		return nil
 	}
 	outbound, loaded := m.outboundByTag[tag]
-	m.access.Unlock()
 	if !loaded {
-		endpoint, endpointLoaded := m.endpoint.Get(tag)
-		if !endpointLoaded {
-			return E.New("default outbound not found: ", tag)
-		}
-		outbound = endpoint
+		return E.New("default outbound not found: ", tag)
 	}
-	m.access.Lock()
 	m.defaultOutbound = outbound
-	m.access.Unlock()
 	return nil
+}
+
+// isEndpoint reports whether outbound is an endpoint: the manager has both. //H
+func isEndpoint(outbound adapter.Outbound) bool {
+	_, is := outbound.(adapter.Endpoint)
+	return is
+}
+
+// hName names outbound in the log.
+func hName(outbound adapter.Outbound) string {
+	kind := "outbound/"
+	if isEndpoint(outbound) {
+		kind = "endpoint/"
+	}
+	return kind + outbound.Type() + "[" + outbound.Tag() + "]"
 }

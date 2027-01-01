@@ -62,7 +62,7 @@ func TestH_WireGuardEndpointFinalMask(t *testing.T) {
 	defer instance.Close()
 	require.NoError(t, instance.Start())
 
-	endpoint, loaded := instance.Endpoint().Get("wg")
+	endpoint, loaded := instance.Outbound().Outbound("wg")
 	require.True(t, loaded)
 	go func() {
 		dialCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -120,7 +120,7 @@ func TestH_WireGuardFinalMaskServer(t *testing.T) {
 	require.NoError(t, err)
 	defer client.Close()
 	require.NoError(t, client.Start())
-	endpoint, _ := client.Endpoint().Get("wg")
+	endpoint, _ := client.Outbound().Outbound("wg")
 	dialCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	conn, err := endpoint.DialContext(dialCtx, N.NetworkTCP, M.ParseSocksaddrHostPort("10.99.99.1", echo.Port))

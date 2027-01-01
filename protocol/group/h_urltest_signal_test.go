@@ -24,10 +24,6 @@ type hListedOutboundManager struct {
 
 func (m *hListedOutboundManager) Outbounds() []adapter.Outbound { return m.list }
 
-type hNoEndpoints struct{ adapter.EndpointManager }
-
-func (hNoEndpoints) Endpoints() []adapter.Endpoint { return nil }
-
 // A URL test that moves to another member tells monitoring at once, as a selector does: what
 // follows the group (a tunnel through it) must not wait for the next monitoring test.
 func TestH_URLTestSignalsItsMove(t *testing.T) {
@@ -38,7 +34,6 @@ func TestH_URLTestSignalsItsMove(t *testing.T) {
 	ctx = pause.WithDefaultManager(ctx)
 	ctx = service.ContextWithPtr(ctx, urltest.NewHistoryStorage())
 	ctx = service.ContextWith[adapter.OutboundManager](ctx, manager)
-	ctx = service.ContextWith[adapter.EndpointManager](ctx, hNoEndpoints{})
 	logger := log.NewNOPFactory().NewLogger("test")
 	monitor, err := monitoring.NewOutboundMonitoring(ctx, logger, option.MonitoringOptions{})
 	require.NoError(t, err)

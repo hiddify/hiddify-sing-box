@@ -58,9 +58,22 @@ type VPNAuthChallenge struct {
 	Deadline   int64
 	HasForm    bool
 	Form       VPNAuthForm
-	OpenURL    string
 	HasBrowser bool
 	Browser    VPNBrowserRequest
+	HasLinks   bool
+	Links      VPNAuthLinks
+}
+
+type VPNAuthLinks struct {
+	URLs                 []VPNAuthURL
+	CanRequestDeviceCode bool
+}
+
+type VPNAuthURL struct {
+	URL      string
+	Local    bool
+	Code     string
+	Deadline int64
 }
 
 type VPNAuthForm struct {
@@ -193,15 +206,15 @@ func (c *CommandClient) SubmitVPNBrowserResponse(target VPNAuthTarget, result VP
 	return nil
 }
 
-func (c *CommandClient) CancelVPNAuthChallenge(target VPNAuthTarget) error {
+func (c *CommandClient) RequestVPNDeviceCode(target VPNAuthTarget) error {
 	err := c.callVPN(func(ctx context.Context, client vpnclient.Client) error {
-		return client.Cancel(ctx, target.EndpointType, &daemon.VPNAuthChallengeCancel{
+		return client.RequestDeviceCode(ctx, &daemon.VPNAuthTarget{
 			EndpointTag: target.EndpointTag,
 			ChallengeID: target.ChallengeID,
 		})
 	})
 	if err != nil {
-		return E.Cause(err, "cancel vpn authentication challenge")
+		return E.Cause(err, "request vpn device code")
 	}
 	return nil
 }
@@ -254,7 +267,6 @@ func vpnAuthChallengeFromGRPC(status *daemon.VPNEndpointStatus) VPNAuthChallenge
 		Message:  challenge.Message,
 		Error:    challenge.Error,
 		Deadline: challenge.Deadline,
-		OpenURL:  challenge.GetOpenURL(),
 	}
 	if form := challenge.GetForm(); form != nil {
 		result.HasForm = true
@@ -291,6 +303,15 @@ func vpnAuthChallengeFromGRPC(status *daemon.VPNEndpointStatus) VPNAuthChallenge
 				Required:     mode.Headers.Required,
 				Alternatives: mode.Headers.Alternatives,
 			}
+		}
+	}
+	if links := challenge.GetLinks(); links != nil {
+		result.HasLinks = true
+		result.Links = VPNAuthLinks{
+			URLs: common.Map(links.Urls, func(link *daemon.VPNAuthURL) VPNAuthURL {
+				return VPNAuthURL{URL: link.Url, Local: link.Local, Code: link.Code, Deadline: link.Deadline}
+			}),
+			CanRequestDeviceCode: links.CanRequestDeviceCode,
 		}
 	}
 	return result

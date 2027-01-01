@@ -130,7 +130,7 @@ func hTry(t *testing.T, router *Router, attempt hAttempt) error {
 	}
 	passed := &hPassedConnections{}
 	router.connection = passed
-	err := router.routePacketConnection(context.Background(), conn, metadata, nil)
+	_, err := router.routePacketConnection(context.Background(), conn, metadata, nil)
 	if R.IsRejected(err) {
 		require.False(t, passed.passed)
 		return err

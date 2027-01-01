@@ -6,6 +6,7 @@ import (
 	"net/netip"
 
 	"github.com/sagernet/sing-box/adapter"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/experimental/locale"
 	"github.com/sagernet/sing/common"
 
@@ -16,7 +17,9 @@ import (
 )
 
 func (s *StartedService) SubscribeVPNStatus(_ *emptypb.Empty, server grpc.ServerStreamingServer[VPNStatusUpdate]) error {
-	return subscribeVPNStatus(s, server.Context(), "", vpnEndpointStatusToProto, func(endpoints []*VPNEndpointStatus) error {
+	return subscribeVPNStatus(s, server.Context(), "", func(endpoint adapter.VPNEndpoint, selectedLocale *locale.Locale) *VPNEndpointStatus {
+		return vpnEndpointStatusToProto(endpoint.Tag(), endpoint.Type(), endpoint.VPNStatus(), selectedLocale)
+	}, func(endpoints []*VPNEndpointStatus) error {
 		return server.Send(&VPNStatusUpdate{Endpoints: endpoints})
 	})
 }
@@ -30,13 +33,13 @@ func subscribeVPNStatus[T any](s *StartedService, ctx context.Context, endpointT
 	return s.followInstance(ctx, func(ctx context.Context, instance *Instance) error {
 		var sources []taggedStatusSource[*T]
 		if instance != nil {
-			for _, endpoint := range instance.endpointManager.Endpoints() {
-				provider, loaded := endpoint.(adapter.VPNEndpoint)
-				if !loaded || endpointType != "" && endpoint.Type() != endpointType {
+			for _, outbound := range instance.outboundManager.Outbounds() {
+				provider, loaded := outbound.(adapter.VPNEndpoint)
+				if !loaded || endpointType != "" && outbound.Type() != endpointType {
 					continue
 				}
 				sources = append(sources, taggedStatusSource[*T]{
-					tag: endpoint.Tag(),
+					tag: outbound.Tag(),
 					subscribe: func(ctx context.Context, listener func(*T)) {
 						for {
 							updated := provider.StatusUpdated()
@@ -59,12 +62,11 @@ func subscribeVPNStatus[T any](s *StartedService, ctx context.Context, endpointT
 	})
 }
 
-func vpnEndpointStatusToProto(endpoint adapter.VPNEndpoint, selectedLocale *locale.Locale) *VPNEndpointStatus {
-	current := endpoint.VPNStatus()
+func vpnEndpointStatusToProto(endpointTag string, endpointType string, current adapter.VPNStatus, selectedLocale *locale.Locale) *VPNEndpointStatus {
 	state := current.State()
 	result := &VPNEndpointStatus{
-		EndpointTag:  endpoint.Tag(),
-		EndpointType: endpoint.Type(),
+		EndpointTag:  endpointTag,
+		EndpointType: endpointType,
 		ProtocolName: current.ProtocolName,
 		State:        state,
 		StateText:    selectedLocale.VPNStateText(state),
@@ -96,7 +98,8 @@ func vpnEndpointStatusToProto(endpoint adapter.VPNEndpoint, selectedLocale *loca
 		}
 		result.TunnelInfo = tunnel
 	}
-	if pending := current.AuthChallenge; pending != nil {
+	if state == adapter.VPNStateAuthPending {
+		pending := current.AuthChallenge
 		challenge := &VPNAuthChallenge{
 			Id: pending.ID, Banner: pending.Banner, Message: pending.Message, Error: pending.Error, Username: pending.Username,
 		}
@@ -106,11 +109,9 @@ func vpnEndpointStatusToProto(endpoint adapter.VPNEndpoint, selectedLocale *loca
 		switch {
 		case pending.Form != nil:
 			challenge.Challenge = &VPNAuthChallenge_Form{Form: vpnAuthFormToProto(pending.Form, selectedLocale)}
-		case pending.OpenURL != "":
-			challenge.Challenge = &VPNAuthChallenge_OpenURL{OpenURL: pending.OpenURL}
 		case pending.Browser != nil:
 			browser := pending.Browser
-			request := &VPNBrowserRequest{Url: browser.URL, StorageID: VPNBrowserStorageID(browser.CacheID, endpoint.Tag())}
+			request := &VPNBrowserRequest{Url: browser.URL, StorageID: VPNBrowserStorageID(browser.CacheID, endpointTag)}
 			switch {
 			case browser.Callback != nil:
 				request.Mode = &VPNBrowserRequest_Callback{Callback: &VPNBrowserCallback{Prefixes: browser.Callback.Prefixes}}
@@ -124,6 +125,21 @@ func vpnEndpointStatusToProto(endpoint adapter.VPNEndpoint, selectedLocale *loca
 				}}
 			}
 			challenge.Challenge = &VPNAuthChallenge_Browser{Browser: request}
+		case pending.Links != nil:
+			links := &VPNAuthLinks{
+				Urls: common.Map(pending.Links.URLs, func(link adapter.VPNAuthURL) *VPNAuthURL {
+					url := &VPNAuthURL{Url: link.URL, Local: link.Local, Code: link.Code}
+					if !link.Deadline.IsZero() {
+						url.Deadline = link.Deadline.Unix()
+					}
+					return url
+				}),
+				CanRequestDeviceCode: pending.Links.CanRequestDeviceCode,
+			}
+			challenge.Challenge = &VPNAuthChallenge_Links{Links: links}
+			if endpointType == C.TypeOpenVPNClient && len(links.Urls) == 1 {
+				challenge.OpenURL = links.Urls[0].Url
+			}
 		}
 		result.AuthChallenge = challenge
 	}
@@ -157,24 +173,29 @@ func vpnAuthFormToProto(form *adapter.VPNAuthForm, selectedLocale *locale.Locale
 	}
 }
 
-func (s *StartedService) vpnAuthEndpoint(ctx context.Context, tag string) (adapter.VPNAuthEndpoint, error) {
+func vpnAuthEndpoint[T adapter.VPNEndpoint](ctx context.Context, s *StartedService, tag string) (T, error) {
+	var zero T
 	instance, err := s.WaitStartedInstance(ctx)
 	if err != nil {
-		return nil, err
+		return zero, err
 	}
-	endpoint, loaded := instance.endpointManager.Get(tag)
+	outbound, loaded := instance.outboundManager.Outbound(tag)
 	if !loaded {
-		return nil, status.Error(codes.NotFound, "endpoint not found: "+tag)
+		return zero, status.Error(codes.NotFound, "endpoint not found: "+tag)
 	}
-	auth, loaded := endpoint.(adapter.VPNAuthEndpoint)
+	endpoint, isEndpoint := outbound.(adapter.Endpoint)
+	if !isEndpoint {
+		return zero, status.Error(codes.NotFound, "endpoint not found: "+tag)
+	}
+	auth, loaded := endpoint.(T)
 	if !loaded {
-		return nil, status.Error(codes.InvalidArgument, "endpoint does not support the requested VPN authentication: "+tag)
+		return zero, status.Error(codes.InvalidArgument, "endpoint does not support the requested VPN authentication: "+tag)
 	}
 	return auth, nil
 }
 
 func (s *StartedService) SubmitVPNAuthResponse(ctx context.Context, request *VPNAuthResponseSubmission) (*emptypb.Empty, error) {
-	endpoint, err := s.vpnAuthEndpoint(ctx, request.EndpointTag)
+	endpoint, err := vpnAuthEndpoint[adapter.VPNAuthResponder](ctx, s, request.EndpointTag)
 	if err != nil {
 		return nil, err
 	}
@@ -193,17 +214,15 @@ func (s *StartedService) SubmitVPNAuthResponse(ctx context.Context, request *VPN
 			}),
 		}
 	}
-	err = endpoint.CompleteAuthChallenge(request.ChallengeID, response)
-	return vpnAuthResult(err)
+	return vpnAuthResult(endpoint.CompleteAuthChallenge(request.ChallengeID, response))
 }
 
-func (s *StartedService) CancelVPNAuthChallenge(ctx context.Context, request *VPNAuthChallengeCancel) (*emptypb.Empty, error) {
-	endpoint, err := s.vpnAuthEndpoint(ctx, request.EndpointTag)
+func (s *StartedService) RequestVPNDeviceCode(ctx context.Context, request *VPNAuthTarget) (*emptypb.Empty, error) {
+	endpoint, err := vpnAuthEndpoint[adapter.VPNDeviceCodeRequester](ctx, s, request.EndpointTag)
 	if err != nil {
 		return nil, err
 	}
-	err = endpoint.CancelAuthChallenge(request.ChallengeID)
-	return vpnAuthResult(err)
+	return vpnAuthResult(endpoint.RequestDeviceCode(ctx, request.ChallengeID))
 }
 
 func vpnAuthResult(err error) (*emptypb.Empty, error) {

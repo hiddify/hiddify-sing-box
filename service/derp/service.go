@@ -205,17 +205,17 @@ func (d *Service) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 			}
 		}
 		if len(d.verifyClientEndpoint) > 0 {
-			endpointManager := service.FromContext[adapter.EndpointManager](d.ctx)
+			outboundManager := service.FromContext[adapter.OutboundManager](d.ctx)
 			for _, endpointTag := range d.verifyClientEndpoint {
-				endpoint, loaded := endpointManager.Get(endpointTag)
+				outbound, loaded := outboundManager.Outbound(endpointTag)
 				if !loaded {
 					return E.New("verify_client_endpoint: endpoint not found: ", endpointTag)
 				}
-				nodeKeys, isTailscale := endpoint.(derp.NodeKeySource)
+				nodeKeys, isTailscale := outbound.(derp.NodeKeySource)
 				if !isTailscale {
 					return E.New("verify_client_endpoint: endpoint is not Tailscale: ", endpointTag)
 				}
-				if err := adapter.StatusError(endpoint); err != nil { //H: say why, rather than refuse every client
+				if err := adapter.StatusError(outbound); err != nil { //H: say why, rather than refuse every client
 					return E.Cause(err, "verify_client_endpoint: endpoint/tailscale[", endpointTag, "] failed to start") //H
 				} //H
 				admission.Sources = append(admission.Sources, nodeKeys)

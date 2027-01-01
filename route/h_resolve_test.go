@@ -68,7 +68,7 @@ func hResolveRouter(t *testing.T, dns hDNS) *Router {
 func TestH_ResolveFeedsIPRules(t *testing.T) {
 	t.Parallel()
 	router := hResolveRouter(t, hDNS{addrs: []netip.Addr{netip.MustParseAddr("10.1.2.3")}})
-	selected, index, _, _, err := router.matchRule(context.Background(), hTunnelMetadata(), nil, nil)
+	selected, index, _, _, _, err := router.matchRule(context.Background(), hTunnelMetadata(), nil, nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, index)
 	require.Equal(t, "direct", selected.Action().(*R.RuleActionRoute).Outbound)
@@ -79,7 +79,7 @@ func TestH_ResolveFailureGoesOn(t *testing.T) {
 	t.Parallel()
 	router := hResolveRouter(t, hDNS{})
 	metadata := hTunnelMetadata()
-	selected, index, _, _, err := router.matchRule(context.Background(), metadata, nil, nil)
+	selected, index, _, _, _, err := router.matchRule(context.Background(), metadata, nil, nil)
 	require.NoError(t, err)
 	require.Equal(t, 2, index)
 	require.Equal(t, "proxy", selected.Action().(*R.RuleActionRoute).Outbound)

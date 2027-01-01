@@ -126,13 +126,6 @@ func (m *hWayOutbounds) Outbound(tag string) (adapter.Outbound, bool) {
 	return nil, false
 }
 
-type hWayEndpoints struct {
-	adapter.EndpointManager
-	endpoints []adapter.Endpoint
-}
-
-func (m *hWayEndpoints) Endpoints() []adapter.Endpoint { return m.endpoints }
-
 // A device registers through the endpoints too (a WireGuard endpoint, or another WARP, may be the
 // only way out), never through the WARP that registers, and the profile's detour once. When no
 // way gets through, the error names each with why it failed: it said why the first one did, and
@@ -144,8 +137,7 @@ func TestH_WARPRegistersThroughEveryWay(t *testing.T) {
 	fragment, proxy, direct := way("direct-fragment", timeout), way("proxy", errors.New("i/o timeout")), way("direct", timeout)
 	self, other := way("warp-tag", errors.New("not expected")), way("wireguard", timeout)
 	hDirectDialer(t, way("box-direct", timeout))
-	ctx := service.ContextWith[adapter.OutboundManager](context.Background(), &hWayOutbounds{outbounds: []adapter.Outbound{proxy, fragment, direct}})
-	ctx = service.ContextWith[adapter.EndpointManager](ctx, &hWayEndpoints{endpoints: []adapter.Endpoint{self, other}})
+	ctx := service.ContextWith[adapter.OutboundManager](context.Background(), &hWayOutbounds{outbounds: []adapter.Outbound{proxy, fragment, direct, self, other}})
 
 	register := func(dialer N.Dialer) error {
 		_, err := dialer.DialContext(context.Background(), N.NetworkTCP, M.ParseSocksaddr("api.cloudflareclient.com:443"))

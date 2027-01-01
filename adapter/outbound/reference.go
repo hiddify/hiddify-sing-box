@@ -70,7 +70,7 @@ func (m *Manager) resolveReferences(pending []*referenceBinding, made []derivedO
 		outbound, base := made[i].outbound, made[i].base //H
 		tag := outbound.Tag()
 		if outbound != base && tag != base.Tag() { //H: a lazy base gives itself, not its wrapper
-			if _, exists := m.lookup(tag); exists || names[tag] {
+			if _, exists := m.outboundByTag[tag]; exists || names[tag] {
 				return E.New("duplicate derived outbound tag: ", tag)
 			}
 			derived = append(derived, outbound)

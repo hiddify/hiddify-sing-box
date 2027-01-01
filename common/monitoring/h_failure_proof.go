@@ -111,7 +111,7 @@ func (m *OutboundMonitoring) othersAnswer(state *outboundState) bool {
 	link := m.currentURL()
 	for _, other := range others {
 		go func() {
-			defer adapter.AcquireOutbound(other)()
+			defer adapter.AcquireOutbound(m.ctx, other)()
 			_, err := urltest.URLTest(ctx, link, other)
 			answers <- err == nil
 		}()

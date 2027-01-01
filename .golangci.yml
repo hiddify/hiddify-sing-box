@@ -9,8 +9,10 @@ run:
     - with_acme
     - with_clash_api
     - with_tailscale
+    - with_netbird
     - badlinkname
     - tfogo_checklinkname0
+    - grpcnotrace
 linters:
   default: none
   enable:

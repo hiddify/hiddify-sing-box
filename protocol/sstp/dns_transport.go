@@ -65,7 +65,7 @@ func (t *DNSTransport) Start(stage adapter.StartStage, scope *adapter.Scope) err
 	if stage != adapter.StartStateInitialize {
 		return nil
 	}
-	rawEndpoint, found := service.FromContext[adapter.EndpointManager](t.ctx).Get(t.endpointTag)
+	rawEndpoint, found := service.FromContext[adapter.OutboundManager](t.ctx).Outbound(t.endpointTag)
 	if !found {
 		return E.New("endpoint not found: ", t.endpointTag)
 	}
@@ -163,7 +163,7 @@ func (t *DNSTransport) Exchange(ctx context.Context, message *mDNS.Msg) (*mDNS.M
 }
 
 func (t *DNSTransport) ExchangeAsync(ctx context.Context, message *mDNS.Msg, callback func(response *mDNS.Msg, err error)) {
-	if t.endpoint.client.Ready() && !t.pending(message) {
+	if !t.endpoint.suspended.Load() && t.endpoint.client.Ready() && !t.pending(message) {
 		t.exchange(ctx, message, callback)
 		return
 	}
@@ -199,7 +199,7 @@ func (t *DNSTransport) waitConfiguration(ctx context.Context, message *mDNS.Msg)
 	}
 	for {
 		updated := t.endpoint.client.StatusUpdated()
-		if !t.endpoint.client.Ready() {
+		if t.endpoint.suspended.Load() || !t.endpoint.client.Ready() {
 			return sstp.ErrClientNotReady
 		}
 		if !t.pending(message) {
