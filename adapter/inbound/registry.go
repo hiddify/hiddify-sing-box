@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/proxyproto" //H
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing/common"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -69,7 +70,7 @@ func (m *Registry) Create(ctx context.Context, router adapter.Router, logger log
 	if !loaded {
 		return nil, E.New("outbound type not found: " + outboundType)
 	}
-	return constructor(ctx, router, logger, tag, options)
+	return constructor(proxyproto.ContextWithInbound(ctx, tag), router, logger, tag, options) //H: for a relay that names its clients
 }
 
 func (m *Registry) register(outboundType string, optionsConstructor optionsConstructorFunc, constructor constructorFunc) {

@@ -72,7 +72,7 @@ func (r *Router) RouteConnectionEx(ctx context.Context, conn net.Conn, metadata 
 }
 
 func (r *Router) routeConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) error {
-	metadata.Source = proxyproto.Source(metadata.Source) //H: the client behind a relay of a UDP inbound
+	metadata.Source = proxyproto.Source(metadata.Inbound, metadata.Source) //H: the client behind a relay of a UDP inbound
 	//nolint:staticcheck
 	if metadata.InboundDetour != "" {
 		if metadata.LastInbound == metadata.InboundDetour {
@@ -261,7 +261,7 @@ func (r *Router) RoutePacketConnectionEx(ctx context.Context, conn N.PacketConn,
 }
 
 func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) (N.PacketConn, error) {
-	metadata.Source = proxyproto.Source(metadata.Source) //H
+	metadata.Source = proxyproto.Source(metadata.Inbound, metadata.Source) //H
 	//nolint:staticcheck
 	if metadata.InboundDetour != "" {
 		if metadata.LastInbound == metadata.InboundDetour {

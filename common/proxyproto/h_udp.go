@@ -3,6 +3,7 @@ package proxyproto
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"net"
 	"net/netip"
 	"sync"
@@ -26,35 +27,62 @@ import (
 const (
 	// udpClientsMax bounds the memory: 65536 ports of one relay, about 100 bytes each.
 	udpClientsMax = 65536
-	// udpClientTimeout is longer than any idle timeout of the protocols over UDP.
+	// udpClientTimeout after its last connection a client is forgotten: longer than any idle timeout of the protocols over UDP.
 	udpClientTimeout = time.Hour
+	// udpClientsSweep is how often the forgotten ones are looked for, while new ones come.
+	udpClientsSweep = time.Minute
 )
 
 var (
-	udpSignature  = []byte("\r\n\r\n\x00\r\nQUIT\n")
-	udpClients    sync.Map // netip.AddrPort of the relay -> udpClient
-	udpClientsNow atomic.Int64
+	udpSignature    = []byte("\r\n\r\n\x00\r\nQUIT\n")
+	udpClients      sync.Map // udpClientKey -> *udpClient
+	udpClientsNow   atomic.Int64
+	udpClientsSwept atomic.Int64 // when, in unix nanoseconds
 )
+
+// udpClientKey has the inbound that was told: the same port of this device, towards another inbound or as a TCP port, is
+// somebody else.
+type udpClientKey struct {
+	inbound string
+	relay   netip.AddrPort
+}
 
 type udpClient struct {
 	source netip.AddrPort
-	since  time.Time
+	used   atomic.Int64 // unix nanoseconds
 }
 
-// Source returns the client behind a relay that has announced it, or the address itself.
-func Source(source M.Socksaddr) M.Socksaddr {
+type inboundKey struct{}
+
+// ContextWithInbound has the listeners made with the context know which inbound they belong to.
+func ContextWithInbound(ctx context.Context, tag string) context.Context {
+	return context.WithValue(ctx, inboundKey{}, tag)
+}
+
+// InboundFrom is the tag ContextWithInbound gave.
+func InboundFrom(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	tag, _ := ctx.Value(inboundKey{}).(string)
+	return tag
+}
+
+// Source returns the client behind a relay that has announced it to inbound, or the address itself.
+func Source(inbound string, source M.Socksaddr) M.Socksaddr {
 	if udpClientsNow.Load() == 0 || !source.IsIP() {
 		return source
 	}
-	relay := source.Unwrap().AddrPort()
-	if client, loaded := udpClients.Load(relay); loaded {
-		return M.SocksaddrFromNetIP(client.(udpClient).source)
+	if value, loaded := udpClients.Load(udpClientKey{inbound, source.Unwrap().AddrPort()}); loaded {
+		client := value.(*udpClient)
+		client.used.Store(time.Now().UnixNano())
+		return M.SocksaddrFromNetIP(client.source)
 	}
 	return source
 }
 
 // announced remembers the client if the datagram is an announcement.
-func announced(packet []byte, relay net.Addr) bool {
+func announced(inbound string, packet []byte, relay net.Addr) bool {
 	if len(packet) < 16 || packet[0] != udpSignature[0] || !bytes.HasPrefix(packet, udpSignature) {
 		return false
 	}
@@ -71,13 +99,17 @@ func announced(packet []byte, relay net.Addr) bool {
 	if header.Command != proxyproto.PROXY || !client.IsIP() || !from.IsIP() {
 		return true
 	}
-	if udpClientsNow.Load() >= udpClientsMax {
-		forgetUDPClients(time.Now().Add(-udpClientTimeout))
-		if udpClientsNow.Load() >= udpClientsMax {
-			return true
-		}
+	now := time.Now()
+	if swept := udpClientsSwept.Load(); now.UnixNano()-swept >= int64(udpClientsSweep) && udpClientsSwept.CompareAndSwap(swept, now.UnixNano()) {
+		forgetUDPClients(now.Add(-udpClientTimeout))
 	}
-	if _, loaded := udpClients.Swap(from.AddrPort(), udpClient{client.AddrPort(), time.Now()}); !loaded {
+	key := udpClientKey{inbound, from.AddrPort()}
+	if _, known := udpClients.Load(key); !known && udpClientsNow.Load() >= udpClientsMax {
+		return true
+	}
+	announcedClient := &udpClient{source: client.AddrPort()}
+	announcedClient.used.Store(now.UnixNano())
+	if _, loaded := udpClients.Swap(key, announcedClient); !loaded {
 		udpClientsNow.Add(1)
 	}
 	return true
@@ -85,7 +117,7 @@ func announced(packet []byte, relay net.Addr) bool {
 
 func forgetUDPClients(before time.Time) {
 	udpClients.Range(func(key, value any) bool {
-		if value.(udpClient).since.Before(before) {
+		if value.(*udpClient).used.Load() < before.UnixNano() {
 			if _, loaded := udpClients.LoadAndDelete(key); loaded {
 				udpClientsNow.Add(-1)
 			}
@@ -98,17 +130,18 @@ func forgetUDPClients(before time.Time) {
 // unchanged, so what looks for a *net.UDPConn by its methods still finds them.
 type PacketConn struct {
 	*net.UDPConn
-	batch *ipv4.PacketConn
+	batch   *ipv4.PacketConn
+	inbound string
 }
 
-func NewPacketConn(conn *net.UDPConn) *PacketConn {
-	return &PacketConn{UDPConn: conn, batch: ipv4.NewPacketConn(conn)}
+func NewPacketConn(inbound string, conn *net.UDPConn) *PacketConn {
+	return &PacketConn{UDPConn: conn, batch: ipv4.NewPacketConn(conn), inbound: inbound}
 }
 
 func (c *PacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
 	for {
 		n, addr, err := c.UDPConn.ReadFrom(p)
-		if err != nil || !announced(p[:n], addr) {
+		if err != nil || !announced(c.inbound, p[:n], addr) {
 			return n, addr, err
 		}
 	}
@@ -117,7 +150,7 @@ func (c *PacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
 func (c *PacketConn) ReadFromUDP(p []byte) (int, *net.UDPAddr, error) {
 	for {
 		n, addr, err := c.UDPConn.ReadFromUDP(p)
-		if err != nil || !announced(p[:n], addr) {
+		if err != nil || !announced(c.inbound, p[:n], addr) {
 			return n, addr, err
 		}
 	}
@@ -126,7 +159,7 @@ func (c *PacketConn) ReadFromUDP(p []byte) (int, *net.UDPAddr, error) {
 func (c *PacketConn) ReadFromUDPAddrPort(p []byte) (int, netip.AddrPort, error) {
 	for {
 		n, addr, err := c.UDPConn.ReadFromUDPAddrPort(p)
-		if err != nil || n < 16 || p[0] != udpSignature[0] || !announced(p[:n], net.UDPAddrFromAddrPort(addr)) {
+		if err != nil || n < 16 || p[0] != udpSignature[0] || !announced(c.inbound, p[:n], net.UDPAddrFromAddrPort(addr)) {
 			return n, addr, err
 		}
 	}
@@ -135,7 +168,7 @@ func (c *PacketConn) ReadFromUDPAddrPort(p []byte) (int, netip.AddrPort, error) 
 func (c *PacketConn) ReadMsgUDP(p, oob []byte) (n, oobn, flags int, addr *net.UDPAddr, err error) {
 	for {
 		n, oobn, flags, addr, err = c.UDPConn.ReadMsgUDP(p, oob)
-		if err != nil || !announced(p[:n], addr) {
+		if err != nil || !announced(c.inbound, p[:n], addr) {
 			return
 		}
 	}
@@ -144,7 +177,7 @@ func (c *PacketConn) ReadMsgUDP(p, oob []byte) (n, oobn, flags int, addr *net.UD
 func (c *PacketConn) ReadMsgUDPAddrPort(p, oob []byte) (n, oobn, flags int, addr netip.AddrPort, err error) {
 	for {
 		n, oobn, flags, addr, err = c.UDPConn.ReadMsgUDPAddrPort(p, oob)
-		if err != nil || n < 16 || p[0] != udpSignature[0] || !announced(p[:n], net.UDPAddrFromAddrPort(addr)) {
+		if err != nil || n < 16 || p[0] != udpSignature[0] || !announced(c.inbound, p[:n], net.UDPAddrFromAddrPort(addr)) {
 			return
 		}
 	}
@@ -159,7 +192,7 @@ func (c *PacketConn) ReadBatch(messages []ipv4.Message, flags int) (int, error) 
 	n, err := c.batch.ReadBatch(messages, flags)
 	for i := range max(n, 0) {
 		message := &messages[i]
-		if len(message.Buffers) > 0 && message.N >= 16 && announced(message.Buffers[0][:message.N], message.Addr) {
+		if len(message.Buffers) > 0 && message.N >= 16 && announced(c.inbound, message.Buffers[0][:message.N], message.Addr) {
 			message.N = 0
 		}
 	}

@@ -105,7 +105,7 @@ func TestH_SourceFilterOfNamedClients(t *testing.T) {
 	socket, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	require.NoError(t, err)
 	defer socket.Close()
-	l := &Listener{listenOptions: option.ListenOptions{ProxyProtocol: true, AllowedSourceIPs: &badoption.Listable[netip.Prefix]{netip.MustParsePrefix("198.51.100.0/24")}}}
+	l := &Listener{ctx: t.Context(), listenOptions: option.ListenOptions{ProxyProtocol: true, AllowedSourceIPs: &badoption.Listable[netip.Prefix]{netip.MustParsePrefix("198.51.100.0/24")}}}
 	conn, err := l.hFilterSource(l.hAnnounced(socket), nil)
 	require.NoError(t, err)
 	for _, client := range []string{"203.0.113.1:5", "198.51.100.1:5"} {

@@ -14,5 +14,5 @@ func (l *Listener) hAnnounced(conn net.PacketConn) net.PacketConn {
 	if !isUDP || !l.listenOptions.ProxyProtocol && !l.listenOptions.ProxyProtocolAcceptNoHeader {
 		return conn
 	}
-	return proxyproto.NewPacketConn(udpConn)
+	return proxyproto.NewPacketConn(proxyproto.InboundFrom(l.ctx), udpConn)
 }

@@ -37,9 +37,10 @@ func (l *Listener) hFilterSource(conn net.PacketConn, err error) (net.PacketConn
 	if err != nil || !l.listenOptions.PrivateSourceOnly && l.listenOptions.AllowedSourceIPs == nil {
 		return conn, err
 	}
-	source := hSourceConn{conn, func(addr net.Addr) bool { return l.hRefuses(proxyproto.Source(M.SocksaddrFromNet(addr)).Addr) }}
+	inbound := proxyproto.InboundFrom(l.ctx)
+	source := hSourceConn{conn, func(addr net.Addr) bool { return l.hRefuses(proxyproto.Source(inbound, M.SocksaddrFromNet(addr)).Addr) }}
 	if messages, ok := conn.(hMessageConn); ok {
-		return &hSourceMessageConn{source, messages, l}, nil
+		return &hSourceMessageConn{source, messages, l, inbound}, nil
 	}
 	return &source, nil
 }
@@ -55,12 +56,13 @@ type hSourceMessageConn struct {
 	hSourceConn
 	messages hMessageConn
 	listener *Listener
+	inbound  string
 }
 
 func (c *hSourceMessageConn) ReadMsgUDPAddrPort(b, oob []byte) (n, oobn, flags int, addr netip.AddrPort, err error) {
 	for {
 		n, oobn, flags, addr, err = c.messages.ReadMsgUDPAddrPort(b, oob)
-		if err != nil || !c.listener.hRefuses(proxyproto.Source(M.SocksaddrFromNetIP(addr)).Addr) {
+		if err != nil || !c.listener.hRefuses(proxyproto.Source(c.inbound, M.SocksaddrFromNetIP(addr)).Addr) {
 			return
 		}
 	}
