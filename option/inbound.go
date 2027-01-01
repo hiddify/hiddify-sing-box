@@ -95,7 +95,7 @@ type ListenOptions struct {
 	UDPTimeout           UDPTimeoutCompat   `json:"udp_timeout,omitempty"`
 	Detour               string             `json:"detour,omitempty" reference:"inbound"`
 
-	// H: restored; read the PROXY protocol header of TCP connections (from a load balancer)
+	// H: restored; read the PROXY protocol header of TCP connections (from a load balancer), and of a UDP relay that names its clients
 	ProxyProtocol bool `json:"proxy_protocol,omitempty"`
 	// H: restored; like proxy_protocol, also accepting connections without the header
 	ProxyProtocolAcceptNoHeader bool `json:"proxy_protocol_accept_no_header,omitempty"`

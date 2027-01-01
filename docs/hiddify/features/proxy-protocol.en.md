@@ -33,7 +33,14 @@ It does not. It only passes the client's address between servers you run.
   connection that does not start with a header is used as it is, with its real addresses. A
   client that sends nothing until the server speaks is still closed after 10 seconds.
 - A header with the LOCAL command (sent by health checks) keeps the connection's own addresses.
-- It works for every inbound that listens on TCP. UDP is not affected.
+- It works for every inbound that listens on TCP.
+- On UDP (Hysteria, Hysteria2, TUIC and other protocols over QUIC) the relay gives each client a
+  local port of its own and sends one datagram that holds only a version 2 header for UDP. It
+  repeats that until the first answer. The inbound hides these datagrams from the protocol, and
+  routing rules, `allowed_source_ips` and
+  statistics see the client. All other packets stay as they are, so nothing gets
+  slower or larger. A client that was not announced keeps the address of its packets. The line
+  "inbound connection from" in the log still shows the relay. Hiddify Gate sends such headers.
 
 ### Direct outbound
 

@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"slices"
 
+	"github.com/sagernet/sing-box/common/proxyproto"
 	"github.com/sagernet/sing/common/buf"
 	M "github.com/sagernet/sing/common/metadata"
 )
@@ -31,12 +32,12 @@ func (l *Listener) hRefuses(address netip.Addr) bool {
 }
 
 // hFilterSource drops what comes from a source that is refused, for who reads the socket itself. So a
-// server gives it no answer at all.
+// server gives it no answer at all. Behind a relay that says who its clients are, they count.
 func (l *Listener) hFilterSource(conn net.PacketConn, err error) (net.PacketConn, error) {
 	if err != nil || !l.listenOptions.PrivateSourceOnly && l.listenOptions.AllowedSourceIPs == nil {
 		return conn, err
 	}
-	source := hSourceConn{conn, func(addr net.Addr) bool { return l.hRefuses(M.SocksaddrFromNet(addr).Addr) }}
+	source := hSourceConn{conn, func(addr net.Addr) bool { return l.hRefuses(proxyproto.Source(M.SocksaddrFromNet(addr)).Addr) }}
 	if messages, ok := conn.(hMessageConn); ok {
 		return &hSourceMessageConn{source, messages, l}, nil
 	}
@@ -59,7 +60,7 @@ type hSourceMessageConn struct {
 func (c *hSourceMessageConn) ReadMsgUDPAddrPort(b, oob []byte) (n, oobn, flags int, addr netip.AddrPort, err error) {
 	for {
 		n, oobn, flags, addr, err = c.messages.ReadMsgUDPAddrPort(b, oob)
-		if err != nil || !c.listener.hRefuses(addr.Addr()) {
+		if err != nil || !c.listener.hRefuses(proxyproto.Source(M.SocksaddrFromNetIP(addr)).Addr) {
 			return
 		}
 	}
@@ -77,8 +78,14 @@ func HWrapUDP(conn net.PacketConn, wrap func(conn *net.UDPConn) net.PacketConn) 
 	switch conn := conn.(type) {
 	case *net.UDPConn:
 		return wrap(conn)
+	case *proxyproto.PacketConn: // who needs the socket itself does not hear a relay name its clients
+		return wrap(conn.UDPConn)
 	case *hSourceMessageConn:
-		if socket, ok := conn.PacketConn.(*net.UDPConn); ok {
+		socket, ok := conn.PacketConn.(*net.UDPConn)
+		if named, isNamed := conn.PacketConn.(*proxyproto.PacketConn); isNamed {
+			socket, ok = named.UDPConn, true
+		}
+		if ok {
 			filtered, _ := conn.listener.hFilterSource(wrap(socket), nil)
 			return filtered
 		}

@@ -11,6 +11,7 @@ import (
 	"github.com/sagernet/sing/common/json/badoption"
 	M "github.com/sagernet/sing/common/metadata"
 
+	"github.com/pires/go-proxyproto"
 	"github.com/stretchr/testify/require"
 )
 
@@ -97,4 +98,39 @@ func TestH_SourceFilterKeepsTheSocket(t *testing.T) {
 	n, _, _, _, err := messages.ReadMsgUDPAddrPort(p, nil)
 	require.NoError(t, err)
 	require.Equal(t, "127.0.0.2", string(p[:n]))
+}
+
+// The same behind a relay that names its clients: the filter is for them, and OpenVPN still gets the socket itself.
+func TestH_SourceFilterOfNamedClients(t *testing.T) {
+	socket, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+	defer socket.Close()
+	l := &Listener{listenOptions: option.ListenOptions{ProxyProtocol: true, AllowedSourceIPs: &badoption.Listable[netip.Prefix]{netip.MustParsePrefix("198.51.100.0/24")}}}
+	conn, err := l.hFilterSource(l.hAnnounced(socket), nil)
+	require.NoError(t, err)
+	for _, client := range []string{"203.0.113.1:5", "198.51.100.1:5"} {
+		relay, err := net.DialUDP("udp4", nil, socket.LocalAddr().(*net.UDPAddr))
+		require.NoError(t, err)
+		defer relay.Close()
+		header, err := (&proxyproto.Header{
+			Version: 2, Command: proxyproto.PROXY, TransportProtocol: proxyproto.UDPv4,
+			SourceAddr: net.UDPAddrFromAddrPort(netip.MustParseAddrPort(client)), DestinationAddr: socket.LocalAddr(),
+		}).Format()
+		require.NoError(t, err)
+		for _, packet := range [][]byte{header, []byte(client), []byte(client)} {
+			_, err = relay.Write(packet)
+			require.NoError(t, err)
+		}
+	}
+	p := make([]byte, 100)
+	n, _, err := conn.ReadFrom(p)
+	require.NoError(t, err)
+	require.Equal(t, "198.51.100.1:5", string(p[:n]))
+	n, _, _, _, err = conn.(hMessageConn).ReadMsgUDPAddrPort(p, nil)
+	require.NoError(t, err)
+	require.Equal(t, "198.51.100.1:5", string(p[:n]))
+
+	given := HWrapUDP(conn, func(inner *net.UDPConn) net.PacketConn { require.Same(t, socket, inner); return inner })
+	require.IsType(t, &hSourceMessageConn{}, given)
+	require.Same(t, socket, HWrapUDP(l.hAnnounced(socket), func(inner *net.UDPConn) net.PacketConn { return inner }))
 }

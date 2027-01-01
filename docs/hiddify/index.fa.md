@@ -13,7 +13,7 @@
 - [ترفندهای TLS](features/tls-tricks.fa.md): نام سرور با حروف بزرگ و کوچک درهم و یک افزونهٔ padding در ClientHello.
 - [جعل SNI بدون root](features/sni-spoof-fake-ttl.fa.md): روش جعل `fake-ttl` و ماسک finalmask با همین نام، یک ClientHello جعلی با TTL کمتر از فاصله تا سرور می‌فرستند؛ روی لینوکس و اندروید بدون root.
 - [REALITY در هیدیفای](features/reality-hiddify.fa.md): key share پساکوانتومی، گزینهٔ `key_share`، امضای ML-DSA-65 و تکه‌تکه کردن روی REALITY.
-- [پروتکل PROXY](features/proxy-protocol.fa.md): ورودی‌ها هدر PROXY protocol را می‌خوانند و خروجی direct آن را می‌فرستد.
+- [پروتکل PROXY](features/proxy-protocol.fa.md): ورودی‌ها هدر PROXY protocol را می‌خوانند، روی UDP هم، و خروجی direct آن را می‌فرستد.
 - [ساعت پس‌زمینه](features/background-clock.fa.md): ساعت نادرست دستگاه از روی سرور ساعت جبران می‌شود، بدون معطل کردن شروع، و مقدار آن برای اجرای بعد می‌ماند.
 - [پردازنده‌های تطبیقی](features/adaptive-processors.fa.md): هسته تا وقتی کار کمی دارد روی یک پردازندهٔ Go اجرا می‌شود و زیر بار پردازندهٔ بیشتری می‌گیرد؛ این کار مصرف CPU تونل‌های QUIC، WireGuard و OpenVPN را در macOS نصف می‌کند.
 - [پخش روی شبکه‌ها](features/network-spread.fa.md): اتصال‌های TCP به سرورها هم‌زمان روی همهٔ شبکه‌های دستگاه (وای‌فای، دادهٔ موبایل، اترنت) پخش می‌شوند، و شبکه‌ای که به سروری نمی‌رسد کنار گذاشته می‌شود.
