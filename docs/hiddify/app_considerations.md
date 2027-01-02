@@ -132,6 +132,13 @@ do about it. Items marked **Required** break or misbehave until they are handled
   like the other forks. An OpenVPN server's client is counted as its auth-user-pass user name (upstream's `AuthenticatedUsername`;
   the certificate common name fallback of earlier Hiddify builds is gone); a panel that gives users one shared client certificate sets
   `duplicate_cn`, or each new client replaces another's session.
+- **sing-ikev2 fork.** `replace/sing-ikev2` (module `github.com/sagernet/sing-ikev2`, fork `github.com/hiddify/sing-ikev2`) changes the
+  users of a running server. **Required:** hiddify-core's `go.mod` needs
+  `replace github.com/sagernet/sing-ikev2 => ./hiddify-sing-box/replace/sing-ikev2`, and ray2sing's, for a build with `with_ikev2`,
+  `replace github.com/sagernet/sing-ikev2 => ../hiddify-sing-box/replace/sing-ikev2`. Without it such a build stops with
+  `s.server.PrepareUsers undefined`.
+- **A hot reload tells what does not run.** A server that does not start makes it an error now; it said that all went well. What cannot be
+  created from its options is in `HotReloadResult.Invalid`. hiddify-core's `srun` writes both to its state file.
 - **sing-sstp fork.** `replace/sing-sstp` (module `github.com/sagernet/sing-sstp`, fork
   `github.com/hiddify/sing-sstp`, branch `hiddify`) adds the custom `path` and the server without TLS.
   **Required:** hiddify-core's `go.mod` needs
@@ -373,7 +380,7 @@ do about it. Items marked **Required** break or misbehave until they are handled
   the logs page no longer restart the core and the VPN. The rest of `log` (output, timestamp,
   disabled) still needs a restart.
 - **Users are hot reloaded without cutting the others.** A config that changes only the `users` of an
-  inbound or of an `openvpn-server`, or the `peers` of a `wireguard` or `awg` server, keeps it running
+  inbound or of an `openvpn-server`, `sstp-server`, `ikev2-server` or `masque-server`, or the `peers` of a `wireguard` or `awg` server, keeps it running
   (`HotReloadResult.Users`; before, it was in `Inbounds.Replaced` or `Outbounds.Replaced`). For
   a server: send the whole config again with `HotReload`, or `SIGHUP` to `srun`, and set
   `experimental.v2ray_api.stats.all_users`, as a changed `stats.users` still needs a restart. Which

@@ -37,6 +37,7 @@ type ServerOptions struct {
 	AdvertiseRoutes   []netip.Prefix
 	Resolve           func(ctx context.Context, domain string) ([]netip.Addr, error)
 	Handler           ServerHandler
+	HSecret           func(ctx context.Context, user string) string //H: what the user of a request signed in with; nil without users. See h_users.go
 }
 
 type Server struct {
@@ -53,6 +54,8 @@ type Server struct {
 	access          sync.RWMutex
 	addresses       map[netip.Addr]*serverSession
 	advertisements  []*serverSession
+	hOptions        ServerOptions     //H
+	hSecrets        map[string]string //H: of the users of now, with access; nil until they change
 }
 
 type serverSession struct {
@@ -65,6 +68,8 @@ type serverSession struct {
 	advertisedRoutes []AddressRange
 	peerRoutes       []AddressRange
 	released         chan struct{} //H: closed when its addresses are free
+	secret           string        //H: what its user signed in with
+	ended            bool          //H: its user is gone; with access of the server
 }
 
 func NewServer(options ServerOptions) (*Server, error) {
@@ -83,6 +88,7 @@ func NewServer(options ServerOptions) (*Server, error) {
 		resolve:       options.Resolve,
 		handler:       options.Handler,
 		addresses:     make(map[netip.Addr]*serverSession),
+		hOptions:      options, //H
 	}
 	var reservedBuilder netipx.IPSetBuilder
 	for _, prefixes := range options.UserAddressPools {
@@ -188,6 +194,9 @@ func (s *Server) serveTunnel(ctx context.Context, request transportHTTP.TunnelRe
 		released: make(chan struct{}), //H
 	}
 	current.user, _ = auth.UserFromContext[string](ctx)
+	if s.hOptions.HSecret != nil { //H
+		current.secret = s.hOptions.HSecret(ctx, current.user) //H
+	} //H
 	for _, pool := range s.pools {
 		address, allocated := pool.allocate(current.user)
 		if !allocated && cloudflare { //H: the tunnel before, which the client left
@@ -242,7 +251,11 @@ func (s *Server) serveTunnel(ctx context.Context, request transportHTTP.TunnelRe
 		}
 	})
 	s.access.Lock()
+	s.hEndUnlessCurrent(current) //H: the users may have changed since it signed in
 	for _, address := range current.addresses {
+		if current.ended { //H
+			break //H
+		} //H
 		s.addresses[address] = current
 	}
 	s.access.Unlock()
@@ -449,8 +462,12 @@ func (s *serverSession) handleAddressRequest(addresses []AssignedAddress) error 
 }
 
 func (s *serverSession) handleRouteAdvertisement(routes []AddressRange) error {
-	acceptedRoutes := intersectRoutes(routes, s.server.allowedRoutes[s.user])
 	s.server.access.Lock()
+	acceptedRoutes := intersectRoutes(routes, s.server.allowedRoutes[s.user]) //H: after the lock
+	if s.ended {                                                              //H
+		s.server.access.Unlock() //H
+		return net.ErrClosed     //H
+	} //H
 	s.peerRoutes = acceptedRoutes
 	s.server.advertisements = slices.DeleteFunc(s.server.advertisements, func(it *serverSession) bool {
 		return it == s
@@ -474,7 +491,12 @@ func (s *serverSession) handlePacket(buffer *buf.Buffer) {
 	}
 	s.server.access.RLock()
 	peerRoutes := s.peerRoutes
+	ended := s.ended //H
 	s.server.access.RUnlock()
+	if ended { //H
+		buffer.Release() //H
+		return           //H
+	} //H
 	errorType := tun.ICMPErrorNoRoute
 	switch {
 	case !slices.Contains(s.addresses, source) && !rangesContain(peerRoutes, source):

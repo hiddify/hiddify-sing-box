@@ -11,6 +11,7 @@ import (
 	"github.com/sagernet/sing-box/adapter/endpoint"
 	"github.com/sagernet/sing-box/common/iponly"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/hiddify/vpnuser" //H
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/service/oomkiller"
@@ -153,9 +154,9 @@ func (e *endpointBase) JudgeFlow(network uint8, source netip.AddrPort, destinati
 		if e.system {
 			return tun.FlowVerdict{Action: tun.ActionAccept}
 		}
-		return adapter.JudgeInboundHostFlow(e.ctx, e.router, e.handler.inboundContext(source.Addr()), e.network, e.logger, network, source, destination) //H
+		return e.hEnterFlow(source, adapter.JudgeInboundHostFlow(e.ctx, e.router, e.handler.inboundContext(source.Addr()), e.network, e.logger, network, source, destination)) //H
 	}
-	return adapter.JudgeFlow(e.router, e.handler.inboundContext(source.Addr()), network, source, destination, firstPacket)
+	return e.hEnterFlow(source, adapter.JudgeFlow(e.router, e.handler.inboundContext(source.Addr()), network, source, destination, firstPacket)) //H
 }
 
 func (e *endpointBase) NewDNSPacket(payload []byte, source M.Socksaddr, destination M.Socksaddr, writer N.PacketWriter) {
@@ -185,6 +186,11 @@ func (e *endpointBase) connectionContext(source, destination M.Socksaddr) adapte
 }
 
 func (e *endpointBase) NewConnectionEx(ctx context.Context, conn net.Conn, source, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
+	onClose, loaded := e.hEnter(source, conn, onClose) //H
+	if !loaded {                                       //H
+		N.CloseOnHandshakeFailure(conn, onClose, vpnuser.ErrRemoved) //H
+		return                                                       //H
+	} //H
 	metadata := e.connectionContext(source, destination)
 	e.logger.InfoContext(ctx, "inbound connection from ", source)
 	e.logger.InfoContext(ctx, "inbound connection to ", metadata.Destination)
@@ -192,6 +198,11 @@ func (e *endpointBase) NewConnectionEx(ctx context.Context, conn net.Conn, sourc
 }
 
 func (e *endpointBase) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, source, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
+	onClose, loaded := e.hEnter(source, conn, onClose) //H
+	if !loaded {                                       //H
+		N.CloseOnHandshakeFailure(conn, onClose, vpnuser.ErrRemoved) //H
+		return                                                       //H
+	} //H
 	metadata := e.connectionContext(source, destination)
 	if metadata.OriginDestination.IsValid() {
 		conn = bufio.NewNATPacketConn(bufio.NewNetPacketConn(conn), destination, metadata.Destination)

@@ -14,6 +14,7 @@ import (
 	"github.com/sagernet/sing-box/common/iponly"
 	"github.com/sagernet/sing-box/common/listener"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/hiddify/vpnuser" //H
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/service/oomkiller"
@@ -48,6 +49,7 @@ type ServerEndpoint struct {
 	device         device.Device
 	localAddresses []netip.Prefix
 	started        atomic.Bool
+	hUsers         *vpnuser.Users //H: see h_live_users.go
 }
 
 func NewServerEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.IKEv2ServerEndpointOptions) (adapter.Endpoint, error) {
@@ -65,6 +67,7 @@ func NewServerEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		options:        options,
 		dnsRouter:      service.FromContext[adapter.DNSRouter](ctx),
 		localAddresses: options.Address,
+		hUsers:         vpnuser.New(vpnuser.FromOptions(options.Users)), //H
 	}
 	success := false
 	defer func() {
@@ -324,7 +327,8 @@ func (s *ServerEndpoint) DetachReturn(returnPath tun.Return) error {
 }
 
 func (s *ServerEndpoint) JudgeFlow(network uint8, source netip.AddrPort, destination netip.AddrPort, firstPacket []byte) tun.FlowVerdict {
-	return s.judgeFlow(s.ctx, s.server.AuthenticatedUsername(source.Addr()), s.localAddresses, network, source, destination, firstPacket)
+	user, otherwise := s.server.Account(source.Addr())                                                                                //H
+	return s.hUsers.EnterFlow(user, otherwise, s.judgeFlow(s.ctx, user, s.localAddresses, network, source, destination, firstPacket)) //H
 }
 
 func (s *ServerEndpoint) NewDNSPacket(payload []byte, source M.Socksaddr, destination M.Socksaddr, writer N.PacketWriter) {
@@ -360,11 +364,23 @@ func (s *ServerEndpoint) writePacketBuffersByDestination(packetBuffers []*buf.Bu
 }
 
 func (s *ServerEndpoint) NewConnectionEx(ctx context.Context, conn net.Conn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
-	s.newConnection(ctx, s.server.AuthenticatedUsername(source.Addr), s.localAddresses, conn, source, destination, onClose)
+	user, otherwise := s.server.Account(source.Addr)                  //H
+	onClose, loaded := s.hUsers.Enter(user, otherwise, conn, onClose) //H
+	if !loaded {                                                      //H
+		N.CloseOnHandshakeFailure(conn, onClose, vpnuser.ErrRemoved) //H
+		return                                                       //H
+	} //H
+	s.newConnection(ctx, user, s.localAddresses, conn, source, destination, onClose) //H
 }
 
 func (s *ServerEndpoint) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
-	s.newPacketConnection(ctx, s.server.AuthenticatedUsername(source.Addr), s.localAddresses, conn, source, destination, onClose)
+	user, otherwise := s.server.Account(source.Addr)                  //H
+	onClose, loaded := s.hUsers.Enter(user, otherwise, conn, onClose) //H
+	if !loaded {                                                      //H
+		N.CloseOnHandshakeFailure(conn, onClose, vpnuser.ErrRemoved) //H
+		return                                                       //H
+	} //H
+	s.newPacketConnection(ctx, user, s.localAddresses, conn, source, destination, onClose) //H
 }
 
 func (s *ServerEndpoint) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {

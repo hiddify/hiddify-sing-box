@@ -17,6 +17,7 @@ import (
 	"github.com/sagernet/sing-box/common/listener"
 	"github.com/sagernet/sing-box/common/tls"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/hiddify/vpnuser" //H
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/service/oomkiller"
@@ -25,7 +26,6 @@ import (
 	"github.com/sagernet/sing-box/transport/masque"
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common"
-	"github.com/sagernet/sing/common/auth"
 	"github.com/sagernet/sing/common/buf"
 	"github.com/sagernet/sing/common/bufio"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -56,6 +56,9 @@ type ServerEndpoint struct {
 	device         device.Device
 	localAddresses []netip.Prefix
 	started        atomic.Bool
+	hTakesKeys     bool                      //H: a user has a key, so clients are asked for a certificate
+	hUsers         *vpnuser.Users            //H: see h_live_users.go
+	hLogins        atomic.Pointer[loginList] //H
 }
 
 func NewServerEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.MASQUEServerEndpointOptions) (adapter.Endpoint, error) {
@@ -93,7 +96,11 @@ func NewServerEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		http3:          serveHTTP3,
 		quicOptions:    options.HTTP3Options,
 		localAddresses: options.Address,
+		hTakesKeys:     len(keys) > 0, //H
 	}
+	logins := newLoginList(options.Users, keys)         //H
+	serverEndpoint.hLogins.Store(logins)                //H
+	serverEndpoint.hUsers = vpnuser.New(logins.users()) //H
 	userAddressPools, err := option.BuildVPNAddressPools(common.Map(options.Users, func(user option.MASQUEServerUser) option.VPNServerUser {
 		return user.VPNServerUser
 	}), options.Address)
@@ -114,27 +121,26 @@ func NewServerEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		AdvertiseRoutes:   options.AdvertiseRoutes,
 		Resolve:           serverEndpoint.resolve,
 		Handler:           serverEndpoint,
+		HSecret:           usedSecret, //H
 	})
 	if err != nil {
 		return nil, err
 	}
 	serverEndpoint.server = server
-	tunnels := map[string]http.TunnelHandler{"connect-ip": server} //H
-	var tlsUser func(state *stdTLS.ConnectionState) (string, bool) //H
-	if len(keys) > 0 {                                             //H
+	tunnels := map[string]http.TunnelHandler{"connect-ip": server}                      //H
+	var tlsUser func(ctx context.Context, state *stdTLS.ConnectionState) (string, bool) //H
+	if len(keys) > 0 {                                                                  //H
 		tunnels[http.CloudflareProtocol] = server.Cloudflare() //H
-		tlsUser = keys.user                                    //H
+		tlsUser = keyUser                                      //H
 	} //H
 	serverEndpoint.httpServer = http.NewServer(http.ServerOptions{
-		HTLSUser: tlsUser, //H
-		Authenticator: auth.NewAuthenticator(common.Map(passwordUsers(options.Users), func(user option.MASQUEServerUser) auth.User {
-			return auth.User{Username: user.Username, Password: user.Password}
-		})),
-		Logger:       logger,
-		HTTP1:        serveHTTP1,
-		HTTP2:        serveHTTP2,
-		HTTP2Options: options.HTTP2Options,
-		Tunnels:      tunnels, //H
+		HTLSUser:      tlsUser,                      //H
+		HAuthenticate: serverEndpoint.hAuthenticate, //H: in place of Authenticator, for a list that changes
+		Logger:        logger,
+		HTTP1:         serveHTTP1,
+		HTTP2:         serveHTTP2,
+		HTTP2Options:  options.HTTP2Options,
+		Tunnels:       tunnels, //H
 	})
 	if options.TLS != nil {
 		tlsConfig, tlsErr := tls.NewServerWithOptions(tls.ServerOptions{
@@ -309,7 +315,8 @@ func (s *ServerEndpoint) DetachReturn(returnPath tun.Return) error {
 }
 
 func (s *ServerEndpoint) JudgeFlow(network uint8, source netip.AddrPort, destination netip.AddrPort, firstPacket []byte) tun.FlowVerdict {
-	return s.judgeFlow(s.ctx, s.server.AuthenticatedUsername(source.Addr()), s.localAddresses, network, source, destination, firstPacket)
+	user := s.server.AuthenticatedUsername(source.Addr())                                                                         //H
+	return s.hUsers.EnterFlow(user, false, s.judgeFlow(s.ctx, user, s.localAddresses, network, source, destination, firstPacket)) //H
 }
 
 func (s *ServerEndpoint) NewDNSPacket(payload []byte, source M.Socksaddr, destination M.Socksaddr, writer N.PacketWriter) {
@@ -333,11 +340,23 @@ func (s *ServerEndpoint) writePacketBuffers(packetBuffers []*buf.Buffer) error {
 }
 
 func (s *ServerEndpoint) NewConnectionEx(ctx context.Context, conn net.Conn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
-	s.newConnection(ctx, s.server.AuthenticatedUsername(source.Addr), s.localAddresses, conn, source, destination, onClose)
+	user := s.server.AuthenticatedUsername(source.Addr)           //H
+	onClose, loaded := s.hUsers.Enter(user, false, conn, onClose) //H
+	if !loaded {                                                  //H
+		N.CloseOnHandshakeFailure(conn, onClose, vpnuser.ErrRemoved) //H
+		return                                                       //H
+	} //H
+	s.newConnection(ctx, user, s.localAddresses, conn, source, destination, onClose) //H
 }
 
 func (s *ServerEndpoint) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
-	s.newPacketConnection(ctx, s.server.AuthenticatedUsername(source.Addr), s.localAddresses, conn, source, destination, onClose)
+	user := s.server.AuthenticatedUsername(source.Addr)           //H
+	onClose, loaded := s.hUsers.Enter(user, false, conn, onClose) //H
+	if !loaded {                                                  //H
+		N.CloseOnHandshakeFailure(conn, onClose, vpnuser.ErrRemoved) //H
+		return                                                       //H
+	} //H
+	s.newPacketConnection(ctx, user, s.localAddresses, conn, source, destination, onClose) //H
 }
 
 func (s *ServerEndpoint) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {

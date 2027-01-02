@@ -28,15 +28,18 @@ and its connections, and takes the new list:
 - **A changed password, UUID, key or flow** makes another user: connections with the old one are closed.
 - **A changed name** with the same secret is the same user. The open connections are closed, so the rules
   for the new name count at once, and the client goes on with the session it has. With `mieru`, `naive`,
-  `ssh`, `socks`, `http`, `mixed` and `openvpn-server` the client signs in with the name, so there it is
-  another user.
+  `ssh`, `socks`, `http`, `mixed`, `openvpn-server`, `sstp-server`, `ikev2-server` and `masque-server` the client
+  signs in with the name, so there it is another user.
 - **The others** notice nothing. The order of the list does not matter, and traffic is still counted for
   the right user.
 
 When more than that changes, the inbound or endpoint is replaced and its connections end, as before.
 `HotReloadResult.Users` names those that took a new list; the replaced ones are in
 `HotReloadResult.Inbounds.Replaced` and `HotReloadResult.Outbounds.Replaced`, the latter with everything
-that goes through the endpoint.
+that goes through the endpoint. Of everything that listens the old ones close first, so the new ones can have their
+ports. One that does not start, for example because another program has its port, makes the hot reload an error, and
+the next one asks for a restart. One that cannot be created from its options (a broken certificate) blocks, as after
+a start, and `HotReloadResult.Invalid` says why.
 
 | Inbound | A change of `users` |
 |---|---|
@@ -53,8 +56,9 @@ that goes through the endpoint.
 | Endpoint | A change of its users |
 |---|---|
 | `wireguard`, `awg` with `listen_port` | live (`peers`), see below. Replaced with `system` or `useIntegratedTun`, whose routes are of the peers, with a `tag`, a `fallback_address`, a domain as `address` or no `allowed_ips` in a peer, and when a peer that has an `address` comes, goes or changes; with `awg` when any peer has an `address` or `reserved`, or when two share an address |
-| `openvpn-server` | live (`users`), see below. Replaced between no users and some users, and when a name has two passwords |
-| `ikev2-server`, `sstp-server`, `masque-server`, `tunnel_server` | replaced |
+| `openvpn-server`, `ikev2-server`, `sstp-server` | live (`users`), see below. Replaced between no users and some users, and when a name is empty or there twice |
+| `masque-server` | live (`users`), see below. Replaced as those above, and when a user gets a `public_key` and nobody had one: the server does not ask its clients for a certificate then |
+| `tunnel_server` | replaced |
 | every client | replaced: its peers are its way out |
 
 ### WireGuard and AmneziaWG
@@ -73,6 +77,20 @@ that goes through the endpoint.
   connect again (`RESTART`), as OpenVPN does with `client-kill`, and is refused then.
 - Another password or `address` ends the sessions of that user. When the new `address` of one user is in use
   by another, that one's session ends too, and its client gets another address.
+
+### SSTP, IKEv2 and MASQUE
+
+- The tunnel of a removed user ends, in the middle of a download too: nothing passes through it from that moment. The
+  client is told, SSTP with a disconnect, IKEv2 with the deletion of the IKE SA and MASQUE with the end of the
+  request. It connects again and is refused. Its addresses are free once the tunnel is closed: at once, or after a few
+  seconds when the client does not read any more.
+- Another password or `address` ends the tunnels of that user, and with MASQUE another `public_key` or `allowed_routes` too.
+  When the new `address` of one user is in use by another, that one's tunnel ends too, and its client gets another
+  address. All others keep their addresses.
+- IKEv2 goes on renewing its keys. It needs no password for that, so this is no second login either.
+- Who came with a pre-shared key or a certificate (IKEv2, `eap_tls` of SSTP) is none of `users` and stays.
+- With MASQUE over HTTP/2 and HTTP/3 the connection below the tunnel may stay open until it is idle. Every request on it
+  is checked with the users of now.
 
 ## Configuration
 

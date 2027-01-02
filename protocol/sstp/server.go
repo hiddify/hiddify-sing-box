@@ -3,6 +3,7 @@ package sstp
 import (
 	"context"
 	"net/netip"
+	"sync/atomic" //H
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -11,6 +12,7 @@ import (
 	"github.com/sagernet/sing-box/common/listener"
 	"github.com/sagernet/sing-box/common/tls"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/hiddify/vpnuser" //H
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-sstp"
@@ -32,6 +34,9 @@ type ServerEndpoint struct {
 	server    *sstp.Server
 	listener  *listener.Listener
 	tlsConfig tls.ServerConfig
+	hAddress  []netip.Prefix //H
+	hUsers    *vpnuser.Users //H: see h_live_users.go
+	hStarted  atomic.Bool    //H
 }
 
 func NewServerEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.SSTPServerEndpointOptions) (adapter.Endpoint, error) {
@@ -55,6 +60,8 @@ func NewServerEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 	}
 	identity := endpoint.NewAdapter(C.TypeSSTPServer, tag, []string{N.NetworkTCP, N.NetworkUDP, N.NetworkICMP}, nil)
 	s := &ServerEndpoint{
+		hAddress:  options.Address,                                 //H
+		hUsers:    vpnuser.New(vpnuser.FromOptions(options.Users)), //H
 		tlsConfig: tlsConfig,
 		listener: listener.New(listener.Options{
 			Context: ctx,
@@ -136,6 +143,7 @@ func (s *ServerEndpoint) Start(stage adapter.StartStage, scope *adapter.Scope) e
 			return err
 		}
 		s.startReading(scope, s.server)
+		s.hStarted.Store(true) //H
 	}
 	return nil
 }

@@ -40,8 +40,8 @@ type Handler interface {
 
 type ServerOptions struct {
 	Authenticator *auth.Authenticator
-	HTLSUser      func(state *stdTLS.ConnectionState) (string, bool)               //H: the user a client certificate is of
-	HAuthenticate func(ctx context.Context) (context.Context, *auth.Authenticator) //H: for each request, in place of Authenticator
+	HTLSUser      func(ctx context.Context, state *stdTLS.ConnectionState) (string, bool) //H: the user a client certificate is of
+	HAuthenticate func(ctx context.Context) (context.Context, *auth.Authenticator)        //H: for each request, in place of Authenticator
 	Logger        logger.ContextLogger
 	HTTP1         bool
 	HTTP2         bool
@@ -52,8 +52,8 @@ type ServerOptions struct {
 
 type Server struct {
 	authenticator *auth.Authenticator
-	hTLSUser      func(state *stdTLS.ConnectionState) (string, bool)               //H
-	hAuthenticate func(ctx context.Context) (context.Context, *auth.Authenticator) //H
+	hTLSUser      func(ctx context.Context, state *stdTLS.ConnectionState) (string, bool) //H
+	hAuthenticate func(ctx context.Context) (context.Context, *auth.Authenticator)        //H
 	logger        logger.ContextLogger
 	http1         bool
 	http2Server   *http2.Server

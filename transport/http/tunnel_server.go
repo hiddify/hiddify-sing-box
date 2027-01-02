@@ -26,17 +26,17 @@ type TunnelRequest interface {
 }
 
 func (s *Server) authenticate(ctx context.Context, request *http.Request, headerName string) (context.Context, error) {
-	if s.hTLSUser != nil { //H
-		if username, known := s.hTLSUser(request.TLS); known { //H
-			return auth.ContextWithUser(ctx, username), nil //H
-		} //H
-		if s.authenticator == nil { //H: nobody has a password
-			return nil, E.New("authentication failed: the client has no known key") //H
-		} //H
-	} //H
 	authenticator := s.authenticator //H
 	if s.hAuthenticate != nil {      //H
 		ctx, authenticator = s.hAuthenticate(ctx) //H
+	} //H
+	if s.hTLSUser != nil { //H
+		if username, known := s.hTLSUser(ctx, request.TLS); known { //H
+			return auth.ContextWithUser(ctx, username), nil //H
+		} //H
+		if authenticator == nil { //H: nobody has a password
+			return nil, E.New("authentication failed: the client has no known key") //H
+		} //H
 	} //H
 	if authenticator == nil { //H
 		return ctx, nil

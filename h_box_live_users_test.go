@@ -32,6 +32,7 @@ import (
 	boxInbound "github.com/sagernet/sing-box/adapter/inbound"
 	"github.com/sagernet/sing-box/experimental/v2rayapi"
 	"github.com/sagernet/sing-box/hiddify/peeruser"
+	"github.com/sagernet/sing-box/hiddify/vpnuser"
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/option"
 	sJSON "github.com/sagernet/sing/common/json"
@@ -81,7 +82,7 @@ type hLiveProtocol struct {
 // namesLogin says that the client signs in with the name.
 func (p hLiveProtocol) namesLogin() bool {
 	kind, _, _ := strings.Cut(p.name, " ")
-	return slices.Contains([]string{"mieru", "ssh", "socks", "http", "mixed", "openvpn"}, kind)
+	return slices.Contains([]string{"mieru", "ssh", "socks", "http", "mixed", "openvpn", "sstp", "ikev2", "masque"}, kind)
 }
 
 func hWith(base hObject, more ...hObject) hObject {
@@ -95,6 +96,9 @@ func hWith(base hObject, more ...hObject) hObject {
 }
 
 const hServerKey = "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE="
+
+// hLiveVPNs are more protocols, in a build that has them.
+var hLiveVPNs = func(*testing.T) []hLiveProtocol { return nil }
 
 func hLiveProtocols(t *testing.T) []hLiveProtocol {
 	certificate, key := hSelfSignedPEM(t)
@@ -263,7 +267,7 @@ func hLiveProtocols(t *testing.T) []hLiveProtocol {
 	hostKey := hSSHKey(t)
 	handshake := hTLSEchoServer(t, certificate, key)
 	handshakeHost, handshakePort, _ := net.SplitHostPort(handshake)
-	return []hLiveProtocol{
+	return append([]hLiveProtocol{
 		v2ray("vless", "vless", uuidUser, nil, nil),
 		v2ray("vless vision", "vless", func(u hLiveUser) hObject {
 			return hObject{"name": u.name, "uuid": u.uuid, "flow": "xtls-rprx-vision"}
@@ -362,7 +366,7 @@ func hLiveProtocols(t *testing.T) []hLiveProtocol {
 				return to("ssh", port, hObject{"user": u.name, "password": u.uuid})
 			},
 		},
-	}
+	}, hLiveVPNs(t)...)
 }
 
 func hPeerKey(seed string) wgtypes.Key {
@@ -588,6 +592,8 @@ func (s *hLiveServer) openConnections() int {
 			return (*boxInbound.Logins)(users.UnsafePointer()).Count()
 		case reflect.TypeFor[*peeruser.Users]():
 			return (*peeruser.Users)(users.UnsafePointer()).Count()
+		case reflect.TypeFor[*vpnuser.Users]():
+			return (*vpnuser.Users)(users.UnsafePointer()).Count()
 		}
 	}
 	require.Fail(s, "no users in the server")
