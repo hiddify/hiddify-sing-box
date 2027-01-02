@@ -15,6 +15,9 @@ import (
 )
 
 func registerSSTPEndpoints(registry *endpoint.Registry) {
+	endpoint.Register[option.PPPoEClientEndpointOptions](registry, C.TypePPPoEClient, func(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.PPPoEClientEndpointOptions) (adapter.Endpoint, error) { //H
+		return nil, E.New(`PPPoE is not included in this build, rebuild with -tags with_sstp`) //H
+	}) //H
 	endpoint.Register[option.SSTPClientEndpointOptions](registry, C.TypeSSTPClient, func(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.SSTPClientEndpointOptions) (adapter.Endpoint, error) {
 		return nil, E.New(`SSTP is not included in this build, rebuild with -tags with_sstp`)
 	})

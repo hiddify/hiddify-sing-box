@@ -7058,6 +7058,105 @@
           "type": "object",
           "properties": {
             "type": {
+              "const": "pppoe-client"
+            },
+            "tag": {
+              "type": "string"
+            },
+            "interface": {
+              "type": "string"
+            },
+            "mac_address": {
+              "type": "string"
+            },
+            "service_name": {
+              "type": "string",
+              "x-sensitive": true
+            },
+            "ac_name": {
+              "type": "string"
+            },
+            "username": {
+              "type": "string",
+              "x-sensitive": true
+            },
+            "password": {
+              "type": "string",
+              "x-sensitive": true
+            },
+            "auth_methods": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "mschapv2",
+                    "eap-mschapv2",
+                    "mschap",
+                    "chap",
+                    "pap",
+                    "eap-md5"
+                  ]
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "mschapv2",
+                      "eap-mschapv2",
+                      "mschap",
+                      "chap",
+                      "pap",
+                      "eap-md5"
+                    ]
+                  }
+                }
+              ]
+            },
+            "mtu": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "udp_mapping": {
+              "type": "string",
+              "enum": [
+                "",
+                "endpoint_independent",
+                "address_dependent",
+                "address_and_port_dependent"
+              ]
+            },
+            "udp_filtering": {
+              "type": "string",
+              "enum": [
+                "",
+                "endpoint_independent",
+                "address_dependent",
+                "address_and_port_dependent"
+              ]
+            },
+            "udp_nat_max": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "udp_timeout": {
+              "$ref": "#/$defs/Duration"
+            },
+            "on_demand": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
               "const": "sstp-client"
             },
             "tag": {
@@ -26984,6 +27083,52 @@
                     }
                   },
                   "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "dhcp-server"
+            },
+            "tag": {
+              "type": "string"
+            },
+            "interface": {
+              "type": "string"
+            },
+            "address": {
+              "$ref": "#/$defs/IPPrefix",
+              "x-sensitive": true
+            },
+            "range_start": {
+              "$ref": "#/$defs/IPAddress"
+            },
+            "max_clients": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            },
+            "lease_time": {
+              "$ref": "#/$defs/Duration"
+            },
+            "dns": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IPAddress"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/IPAddress"
+                  }
                 }
               ]
             }

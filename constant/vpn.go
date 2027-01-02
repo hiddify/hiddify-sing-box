@@ -6,6 +6,7 @@ const (
 	VPNIKEv2       = "IKEv2"
 	VPNSSTP        = "SSTP"
 	VPNNetBird     = "NetBird"
+	VPNPPPoE       = "PPPoE" //H
 )
 
 const (

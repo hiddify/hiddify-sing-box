@@ -95,6 +95,7 @@ var hCheckEndpoints = map[string][]string{
 	C.TypeMASQUEClient: {`{` + hCheckTo + `, ` + hCheckTLS + `}`},
 	C.TypeOpenConnect:  {`{"server": "https://127.0.0.1:4", "username": "u", "password": "p"}`},
 	C.TypeSSTPClient:   {`{` + hCheckTo + `, "username": "u", "password": "p", ` + hCheckTLS + `}`},
+	C.TypePPPoEClient:  {`{"interface": "lo", "username": "u", "password": "p"}`},
 	C.TypeTunnelClient: {`{"uuid": "` + hCheckUUID + `", "key": "` + hCheckUUID + `", "outbound": {"type": "mieru", "server": "127.0.0.1", "portBindings": [{"protocol": "TCP", "port": 4}], "username": "u", "password": "p"}}`},
 }
 

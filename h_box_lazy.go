@@ -76,6 +76,10 @@ func lazyEndpointOptions(endpointType string, options any) (any, bool) {
 		onDemand := *options
 		onDemand.OnDemand = true
 		return &onDemand, true
+	case *option.PPPoEClientEndpointOptions:
+		onDemand := *options
+		onDemand.OnDemand = true
+		return &onDemand, true
 	case *option.MASQUEClientEndpointOptions:
 		onDemand := *options
 		onDemand.OnDemand = true

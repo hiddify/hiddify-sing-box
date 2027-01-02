@@ -23,6 +23,8 @@ func InsecureReason(options any) string {
 		return InsecureReason(o.Options)
 	case *SOCKSOutboundOptions:
 		return C.InsecurePlaintext
+	case *PPPoEClientEndpointOptions: // the bare line to the provider
+		return C.InsecurePlaintext
 	case *HTTPOutboundOptions:
 		return tlsInsecureReason(o.TLS)
 	case *ShadowsocksOutboundOptions:

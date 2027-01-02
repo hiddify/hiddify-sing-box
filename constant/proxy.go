@@ -31,6 +31,7 @@ const (
 	TypeIKEv2Server        = "ikev2-server"
 	TypeSSTPClient         = "sstp-client"
 	TypeSSTPServer         = "sstp-server"
+	TypePPPoEClient        = "pppoe-client" //H
 	TypeOpenConnect        = "openconnect"
 	TypeOpenVPNClient      = "openvpn-client"
 	TypeOpenVPNServer      = "openvpn-server"
@@ -43,6 +44,7 @@ const (
 	TypeDERP               = "derp"
 	TypeResolved           = "resolved"
 	TypeSSMAPI             = "ssm-api"
+	TypeDHCPServer         = "dhcp-server" //H
 	TypeAPI                = "api"
 	TypeCCM                = "ccm"
 	TypeOCM                = "ocm"
@@ -151,6 +153,8 @@ func ProxyDisplayName(proxyType string) string {
 		return VPNSSTP + " Client"
 	case TypeSSTPServer:
 		return VPNSSTP + " Server"
+	case TypePPPoEClient: //H
+		return VPNPPPoE + " Client" //H
 	case TypeOpenConnect:
 		return VPNOpenConnect
 	case TypeOpenVPNClient:

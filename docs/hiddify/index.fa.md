@@ -49,6 +49,8 @@
 - [SSH](features/protocols/ssh.fa.md): یک ورودی سرور SSH برای port forwarding، به‌علاوهٔ UDP روی TCP و اتصال پس‌زمینه برای خروجی SSH.
 - [OpenConnect](features/protocols/openconnect.fa.md): کلاینت سرورهای Cisco AnyConnect، ‏ocserv، ‏GlobalProtect، ‏Fortinet، ‏F5، ‏Pulse و Juniper از بالادستی، که دلیل وارد نشدن را می‌گوید، با لینک `openconnect://` در hiddify-core
 - [SSTP](features/protocols/sstp.fa.md): endpoint کلاینت SSTP (VPN داخل HTTPS) از بالادستی، با تگ `with_sstp` و لینک `sstp://` در hiddify-core؛ `path` دلخواه و سرور بدون TLS برای پشت پروکسی HTTPS.
+- [سرور DHCP](features/dhcp-server.fa.md): سرویس `dhcp-server` به دستگاه‌های پشت یک روتر لینوکسی آدرس می‌دهد.
+- [PPPoE](features/protocols/pppoe.fa.md): endpoint با نوع `pppoe-client` روی لینوکس و روتر خط اینترنت را خودش وصل می‌کند، بدون `pppd`.
 - [سایفون](features/protocols/psiphon.fa.md): بدون سرور شخصی از راه شبکهٔ سایفون وصل شوید، کشور خروجی را انتخاب کنید، و از راه لبه‌های CDN که اسکنر در شبکهٔ شما پیدا می‌کند fronting کنید.
 - [DNSTT](features/protocols/dnstt.fa.md): ترافیک را درون پرس‌وجوهای DNS از راه resolverهای عمومی می‌برد و خودش آن‌ها را پیدا می‌کند.
 - [MasterDNS](features/protocols/masterdns.fa.md): تونل MasterDnsVPN از راه resolverهای عمومی، با سربار کم، تکرار بسته‌ها روی چند resolver و آزمایش MTU؛ سرور خودش به مقصد وصل می‌شود.

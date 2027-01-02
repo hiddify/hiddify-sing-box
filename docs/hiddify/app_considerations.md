@@ -932,6 +932,12 @@ do about it. Items marked **Required** break or misbehave until they are handled
 - A successful probe under 1 ms is reported as 1 ms; 0 still means pending or failed.
 - The IPv6 check of `verify_ipv6` is not changed: it still accepts any HTTP answer.
 
+## PPPoE
+
+- New endpoint `pppoe-client`, built with `with_sstp`, which is already in the tags. Linux only, not Android; elsewhere the
+  endpoint is there as an invalid one that says so. It needs root or `CAP_NET_RAW`: on a desktop it works only where the core
+  itself runs as root, as the VPN service does. Keep top must not make it lazy: that would hang up the line.
+
 ## Deferred, needs the app
 
 - **Android auto-redirect rework** (from reF1nd 74f12fb8) is not ported: it changes the gomobile

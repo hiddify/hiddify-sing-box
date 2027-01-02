@@ -30,6 +30,7 @@ import (
 func RegisterEndpoint(registry *endpoint.Registry) {
 	endpoint.Register[option.SSTPClientEndpointOptions](registry, C.TypeSSTPClient, NewClientEndpoint)
 	endpoint.Register[option.SSTPServerEndpointOptions](registry, C.TypeSSTPServer, NewServerEndpoint)
+	registerPPPoE(registry) //H
 }
 
 type endpointHandler interface {

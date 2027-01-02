@@ -21,6 +21,7 @@ func TestH_InsecureReason(t *testing.T) {
 	}{
 		{"socks", &SOCKSOutboundOptions{}, C.InsecurePlaintext},
 		{"http", &HTTPOutboundOptions{}, C.InsecurePlaintext},
+		{"pppoe", &PPPoEClientEndpointOptions{}, C.InsecurePlaintext},
 		{"https", &HTTPOutboundOptions{OutboundTLSOptionsContainer: verified}, ""},
 		{"vless plain", &VLESSOutboundOptions{}, C.InsecurePlaintext},
 		{"vless tls", &VLESSOutboundOptions{OutboundTLSOptionsContainer: verified}, ""},

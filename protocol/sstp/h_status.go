@@ -12,6 +12,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/monitoring"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-sstp"
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
@@ -64,6 +65,9 @@ func (c *ClientEndpoint) StatusError() error {
 	}
 	if status.TerminalError != nil {
 		return status.TerminalError
+	}
+	if c.pppoe && errors.Is(status.LastError, sstp.ErrAuthenticationFailed) {
+		return status.LastError // tried again, but most likely the user has to correct it
 	}
 	if status.LastError != nil {
 		return untrustedCertificateError(status.LastError)

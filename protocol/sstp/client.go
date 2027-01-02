@@ -44,6 +44,7 @@ type ClientEndpoint struct {
 	deviceStarted bool
 	configuration common.TypedValue[tunnelConfiguration]
 	tracker       adapter.StatusTracker //H
+	pppoe         bool                  //H
 }
 
 type tunnelConfiguration struct {
@@ -189,6 +190,9 @@ func (c *ClientEndpoint) configureTunnel(configuration sstp.TunnelConfiguration)
 }
 
 func (c *ClientEndpoint) InterfaceUpdated(ctx context.Context) {
+	if c.pppoe { //H: a session stays on its own interface; its echo notices a dead line
+		return //H
+	} //H
 	c.client.UpdateNetwork()
 }
 

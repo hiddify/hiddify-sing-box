@@ -2,7 +2,6 @@ package sstp
 
 import (
 	"github.com/sagernet/sing-box/adapter"
-	C "github.com/sagernet/sing-box/constant"
 )
 
 var _ adapter.VPNEndpoint = (*ClientEndpoint)(nil)
@@ -10,7 +9,7 @@ var _ adapter.VPNEndpoint = (*ClientEndpoint)(nil)
 func (c *ClientEndpoint) VPNStatus() adapter.VPNStatus {
 	clientStatus := c.client.Status()
 	status := adapter.VPNStatus{
-		ProtocolName: C.VPNSSTP,
+		ProtocolName: c.protocolName(), //H
 		Suspended:    c.suspended.Load(),
 	}
 	if clientStatus.TerminalError != nil {

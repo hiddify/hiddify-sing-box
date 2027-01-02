@@ -53,6 +53,7 @@ its changes small and close to upstream so it can follow every sing-box release.
   [SSH](docs/hiddify/features/protocols/ssh.en.md),
   [OpenConnect (AnyConnect)](docs/hiddify/features/protocols/openconnect.en.md),
   [SSTP](docs/hiddify/features/protocols/sstp.en.md) with a custom path and behind an HTTPS proxy,
+  [PPPoE](docs/hiddify/features/protocols/pppoe.en.md) and a [DHCP server](docs/hiddify/features/dhcp-server.en.md) on Linux and routers,
   [Psiphon](docs/hiddify/features/protocols/psiphon.en.md),
   [DNSTT](docs/hiddify/features/protocols/dnstt.en.md),
   [MasterDNS](docs/hiddify/features/protocols/masterdns.en.md),
