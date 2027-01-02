@@ -71,3 +71,7 @@
 	path = replace/sing-quic
 	url = https://github.com/hiddify/sing-quic.git
 	branch = hiddify
+[submodule "replace/sing-ikev2"]
+	path = replace/sing-ikev2
+	url = https://github.com/hiddify/sing-ikev2.git
+	branch = main

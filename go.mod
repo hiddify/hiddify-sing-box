@@ -340,6 +340,8 @@ replace github.com/sagernet/sing-openconnect => ./replace/sing-openconnect
 
 replace github.com/sagernet/sing-sstp => ./replace/sing-sstp
 
+replace github.com/sagernet/sing-ikev2 => ./replace/sing-ikev2
+
 tool github.com/sagernet/sing-ffi/cmd/sing-ffi
 
 replace github.com/xtls/xray-core => github.com/hiddify/xray-core v0.0.0-20270101150148-3313d70167b6
