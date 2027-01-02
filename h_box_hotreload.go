@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"net"
 	"slices"
 	"sort"
@@ -58,6 +59,9 @@ type HotReloadResult struct {
 	// connection-test-url header): set on the running monitoring, which tests every outbound again
 	MonitoringURLs bool
 	LogLevel       bool // the log level changed: set on the running log, nothing rebuilt
+	// Invalid says why outbounds and endpoints of the new config cannot be used: each has a stand-in that blocks. Everything
+	// else of the config runs. A server that does not start is not here, but an error.
+	Invalid []error
 }
 
 // IsEmpty says that nothing has to be rebuilt; a new log level is set either way.
@@ -746,18 +750,22 @@ func (s *Box) applyHotReload(ctx context.Context, plan *hotReloadPlan) error {
 			}
 		}
 	}
-	for _, tag := range outbounds.order {
-		// an endpoint that listens goes first, as an inbound does: its replacement takes the same port
-		if old, existed := outbounds.oldItems[tag]; existed && old.kind == hotReloadEndpoint &&
-			outbounds.newItems[tag].kind == hotReloadEndpoint && endpointListens(old) {
+	// endpoints that listen go first, all of them, as inbounds do: what comes takes their ports
+	closed := make(map[string]bool)
+	for _, tag := range append(append([]string(nil), plan.result.Outbounds.Removed...), plan.result.Outbounds.Replaced...) {
+		old := outbounds.oldItems[tag]
+		if item, kept := outbounds.newItems[tag]; old.kind == hotReloadEndpoint && (!kept || item.kind == old.kind) && endpointListens(old) {
 			s.hotReloadRemove(old)
+			closed[tag] = true
 		}
-		if err := s.hotReloadCreate(outbounds.newItems[tag]); err != nil {
+	}
+	for _, tag := range outbounds.order {
+		if err := s.hotReloadCreate(plan, outbounds.newItems[tag]); err != nil {
 			return err
 		}
 	}
 	for _, tag := range plan.dnsServers.order {
-		if err := s.hotReloadCreate(plan.dnsServers.newItems[tag]); err != nil {
+		if err := s.hotReloadCreate(plan, plan.dnsServers.newItems[tag]); err != nil {
 			return err
 		}
 	}
@@ -791,7 +799,9 @@ func (s *Box) applyHotReload(ctx context.Context, plan *hotReloadPlan) error {
 		}
 	}
 	for _, tag := range plan.result.Outbounds.Removed {
-		s.hotReloadRemove(outbounds.oldItems[tag])
+		if !closed[tag] {
+			s.hotReloadRemove(outbounds.oldItems[tag])
+		}
 	}
 	for _, tag := range plan.result.DNSServers.Removed {
 		s.hotReloadRemove(plan.dnsServers.oldItems[tag])
@@ -815,7 +825,7 @@ func (s *Box) applyHotReload(ctx context.Context, plan *hotReloadPlan) error {
 		if plan.liveInbounds[tag] { // not plan.result.Users: an endpoint in it may have the same tag
 			continue
 		}
-		if err := s.hotReloadCreate(inbounds.newItems[tag]); err != nil {
+		if err := s.hotReloadCreate(plan, inbounds.newItems[tag]); err != nil {
 			return err
 		}
 	}
@@ -867,8 +877,9 @@ func endpointListens(item *hotReloadItem) bool {
 }
 
 // hotReloadCreate creates (or replaces) an item the way New does, including the invalid
-// placeholder for an outbound/endpoint that fails.
-func (s *Box) hotReloadCreate(item *hotReloadItem) error {
+// placeholder for an outbound/endpoint that fails. A server that does not start, because its port is
+// taken, is an error, as at the start.
+func (s *Box) hotReloadCreate(plan *hotReloadPlan, item *hotReloadItem) error {
 	name := F.ToString(item.kind, "/", item.typ, "[", item.tag, "]")
 	logger := s.logFactory.NewLogger(name)
 	var err error
@@ -897,7 +908,12 @@ func (s *Box) hotReloadCreate(item *hotReloadItem) error {
 	if err == nil {
 		return nil
 	}
-	s.logger.Error(E.Cause(err, "hot reload ", name))
+	if item.kind == hotReloadEndpoint && endpointListens(item) && errors.As(err, new(*adapter.HStartError)) {
+		return E.Cause(err, "hot reload ", name)
+	}
+	invalid := E.Cause(err, "hot reload ", name)
+	s.logger.Error(invalid)
+	plan.result.Invalid = append(plan.result.Invalid, invalid)
 	err = create(ctx, s.router, logger, item.tag, C.TypeHInvalidConfig,
 		&option.HInvalidOptions{InvalidConfig: item.options, OriginalType: item.typ, Err: E.Cause(err, "initialize ", name)})
 	if err != nil {

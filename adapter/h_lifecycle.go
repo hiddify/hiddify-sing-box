@@ -50,6 +50,11 @@ func (c legacyLifecycle) Start(stage StartStage, scope *Scope) error {
 	return nil
 }
 
+// HStartError says that a component was created from its options, and then did not start.
+type HStartError struct{ error }
+
+func (e *HStartError) Unwrap() error { return e.error }
+
 // StartLate runs a component created after its manager started through every start stage.
 // A component that fails to start is closed again.
 func StartLate(scope *Scope, name string, component any) error {
@@ -61,7 +66,7 @@ func StartLate(scope *Scope, name string, component any) error {
 		err := scope.Start(name, lifecycle, stage)
 		if err != nil {
 			_ = CloseLate(scope, component)
-			return err
+			return &HStartError{err}
 		}
 	}
 	return nil

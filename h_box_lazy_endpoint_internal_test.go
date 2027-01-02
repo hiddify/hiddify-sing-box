@@ -40,6 +40,8 @@ func TestH_LazyEndpointOptions(t *testing.T) {
 	}{
 		{C.TypeOpenVPNServer, &option.OpenVPNServerEndpointOptions{}},
 		{C.TypeMASQUEServer, &option.MASQUEServerEndpointOptions{}},
+		{C.TypeSSTPServer, &option.SSTPServerEndpointOptions{}},
+		{C.TypeIKEv2Server, &option.IKEv2ServerEndpointOptions{}},
 		{C.TypeTunnelServer, &option.TunnelServerEndpointOptions{}},
 		{C.TypeTunnelClient, &option.TunnelClientEndpointOptions{}},
 		{C.TypeTailscale, &option.TailscaleEndpointOptions{}},

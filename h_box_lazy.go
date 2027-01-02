@@ -56,7 +56,7 @@ func lazyEndpoint(ctx context.Context, endpoint option.Endpoint) (string, any) {
 
 // lazyEndpointOptions are the options a lazy endpoint creates its real one from, and whether the
 // endpoint can be lazy at all. Only a client can: an endpoint in server mode (a WireGuard that
-// listens, an OpenVPN or MASQUE server, a tunnel, a Tailscale node, which peers reach) is there for
+// listens, an OpenVPN, MASQUE, IKEv2 or SSTP server, a tunnel, a Tailscale node, which peers reach) is there for
 // what comes in, which nothing would create it for. A client that connects in the background is
 // made on demand, so that the first dial waits for its tunnel instead of failing: the real one is
 // created right before that dial.
@@ -81,9 +81,11 @@ func lazyEndpointOptions(endpointType string, options any) (any, bool) {
 		onDemand.OnDemand = true
 		return &onDemand, true
 	}
+	if _, listens := options.(option.ListenOptionsWrapper); listens { // every server of a VPN
+		return nil, false
+	}
 	switch endpointType {
-	case C.TypeOpenVPNServer, C.TypeMASQUEServer, C.TypeTunnelServer, C.TypeTunnelClient, C.TypeTailscale,
-		C.TypeHInvalidConfig, C.TypeHLazy:
+	case C.TypeTunnelServer, C.TypeTunnelClient, C.TypeTailscale, C.TypeHInvalidConfig, C.TypeHLazy:
 		return nil, false
 	}
 	return options, options != nil
