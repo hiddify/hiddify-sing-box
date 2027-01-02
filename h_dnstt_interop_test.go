@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -119,4 +120,99 @@ func TestH_DnsttServerInterop(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A connection goes on after the resolver was silent for 40 seconds, with the pool and without it.
+// The servers of HIDDIFY_VAYDNS_SERVER have to be v0.4.1 or later for it; older ones are left out.
+func TestH_DnsttSurvivesOutage(t *testing.T) {
+	paths := os.Getenv("HIDDIFY_VAYDNS_SERVER")
+	if paths == "" {
+		t.Skip("HIDDIFY_VAYDNS_SERVER is not set")
+	}
+	for _, path := range filepath.SplitList(paths) {
+		if help, _ := exec.Command(path, "-h").CombinedOutput(); !bytes.Contains(help, []byte("-max-silent-memory")) {
+			continue
+		}
+		for _, pooled := range []bool{true, false} {
+			t.Run(fmt.Sprint(filepath.Base(path), ", pool ", pooled), func(t *testing.T) {
+				t.Parallel()
+				server, pubKey := hVayDNSServer(t, path)
+				var silent atomic.Bool
+				resolver := hDNSRelay(t, server, &silent)
+				ctx, cancel := context.WithTimeout(include.Context(context.Background()), 3*time.Minute)
+				defer cancel()
+				instance, err := box.New(box.Options{Context: ctx, Options: hParseOptions(t, ctx, fmt.Sprintf(`{"log": {"disabled": true}, "outbounds": [{"type": "dnstt", "tag": "tunnel", "domain": "t.example.com",
+					"pubkey": "%s", "resolvers": ["%s"], "smart_pool": %t}]}`, pubKey, resolver, pooled))})
+				require.NoError(t, err)
+				defer instance.Close()
+				require.NoError(t, instance.Start())
+				outbound, _ := instance.Outbound().Outbound("tunnel")
+				conn, err := outbound.DialContext(ctx, N.NetworkTCP, M.ParseSocksaddr("1.1.1.1:80"))
+				require.NoError(t, err)
+				defer conn.Close()
+				echo := func(text string) {
+					_, err := conn.Write([]byte(text))
+					require.NoError(t, err)
+					_ = conn.SetReadDeadline(time.Now().Add(time.Minute))
+					received := make([]byte, len(text))
+					_, err = io.ReadFull(conn, received)
+					require.NoError(t, err)
+					require.Equal(t, text, string(received))
+				}
+				echo("before")
+				silent.Store(true)
+				time.Sleep(40 * time.Second)
+				silent.Store(false)
+				start := time.Now()
+				echo("after")
+				t.Log("went on after ", time.Since(start).Round(time.Millisecond))
+			})
+		}
+	}
+}
+
+// hDNSRelay passes DNS messages on to server and back, and drops all of them while silent is set.
+func hDNSRelay(t *testing.T, server string, silent *atomic.Bool) string {
+	relay, err := net.ListenPacket("udp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { relay.Close() })
+	go func() {
+		upstreams := make(map[string]net.Conn)
+		defer func() {
+			for _, upstream := range upstreams {
+				upstream.Close()
+			}
+		}()
+		buffer := make([]byte, 4096)
+		for {
+			n, client, err := relay.ReadFrom(buffer)
+			if err != nil {
+				return
+			}
+			if silent.Load() {
+				continue
+			}
+			upstream := upstreams[client.String()]
+			if upstream == nil {
+				if upstream, err = net.Dial("udp", server); err != nil {
+					return
+				}
+				upstreams[client.String()] = upstream
+				go func() {
+					answer := make([]byte, 4096)
+					for {
+						n, err := upstream.Read(answer)
+						if err != nil {
+							return
+						}
+						if !silent.Load() {
+							_, _ = relay.WriteTo(answer[:n], client)
+						}
+					}
+				}()
+			}
+			_, _ = upstream.Write(buffer[:n])
+		}
+	}()
+	return relay.LocalAddr().String()
 }

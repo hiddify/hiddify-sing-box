@@ -21,10 +21,9 @@ import (
 // The outbound's resolver pool (common/dnspool), which the tunnel sees as its one resolver.
 //
 // VayDNS itself takes the first answer without an error code for the resolver's, so the empty
-// answers a filter injects before the real ones cost it the real ones; it opens its DoH and DoT
-// connections past the platform's socket protection, which on a VPN loops them into the tunnel; and
-// it spreads its queries over several resolvers in turns, whatever each of them drops. The pool does
-// none of that, so it carries the queries unless the config turns it off.
+// answers a filter injects before the real ones cost it the real ones; and it opens its DoH and DoT
+// connections past the platform's socket protection, which on a VPN loops them into the tunnel. The
+// pool does neither, so it carries the queries unless the config turns it off.
 
 const (
 	poolMaxResolvers = 10

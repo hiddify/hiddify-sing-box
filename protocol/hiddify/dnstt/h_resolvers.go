@@ -10,8 +10,9 @@ import (
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
-// One tunnel over several resolvers without the smart pool (smart_pool: false). VayDNS takes one
-// resolver for a tunnel, or a connection of ours that carries its DNS messages.
+// One tunnel over several resolvers without the smart pool (smart_pool: false). VayDNS can
+// use several itself since v0.4.1 (Tunnel.Resolvers); this group is from before that, a connection of
+// ours that carries the tunnel's DNS messages.
 
 const (
 	// resolverMaxUnanswered is how many queries in a row may stay without an answer before a

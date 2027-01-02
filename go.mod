@@ -256,7 +256,7 @@ require (
 	github.com/sagernet/sing-ffi v0.1.0-beta.10 // indirect
 	github.com/sergeyfrolov/bsbuffer v0.0.0-20180903213811-94e85abb8507 // indirect
 	github.com/shadowsocks/go-shadowsocks2 v0.1.5 // indirect
-	github.com/sirupsen/logrus v1.9.4 // indirect
+	github.com/sirupsen/logrus v1.10.2 // indirect
 	github.com/smallstep/pkcs7 v0.1.1 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/syndtr/gocapability v0.0.0-20200815063812-42c35b437635 // indirect
@@ -310,7 +310,7 @@ replace github.com/sagernet/sing-quic => ./replace/sing-quic
 
 replace github.com/Psiphon-Labs/psiphon-tls => ./replace/psiphon-tls
 
-replace github.com/net2share/vaydns => github.com/hiddify/vaydns v0.3.1-0.20261230175144-81f264cbf3b7
+replace github.com/net2share/vaydns => github.com/hiddify/vaydns v0.3.1-0.20270102162321-22e604d5fdda
 
 replace github.com/kianmhz/GooseRelayVPN => github.com/hiddify/GooseRelayVPN v1.3.1-0.20261224080511-55c8a01862d3
 

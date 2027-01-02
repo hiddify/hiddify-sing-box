@@ -100,7 +100,7 @@ connection goes.
 | `max-num-labels` | int | `0` (no limit) | Most data labels in a query name. |
 | `rps` | number | `0` (no limit) | Most queries per second. |
 | `mtu` | int | computed | Packet size inside the tunnel. When unset, it is computed from the domain and the two limits above. |
-| `idle-timeout` | duration | `10s` (`2m` with `dnstt-compat`) | The session is given up after about one and a half times this without data from the server. Not shorter than `keepalive`; with only a `keepalive` above 10s, it is `60s`. |
+| `idle-timeout` | duration | `10s` (`2m` with `dnstt-compat`) | The session is given up after about one and a half times this without data from the server. When the server answers nothing at all, as in an outage, the session waits 12 times this, at most `2m` but at least twice this, and its connections can go on afterwards (with a server since VayDNS v0.4.1). Not shorter than `keepalive`; with only a `keepalive` above 10s, it is `60s`. |
 | `keepalive` | duration | `2s` (`10s` with `dnstt-compat`) | Interval between keep-alive messages. |
 | `open-stream-timeout` | duration | `30s` (also the most) | How long opening a connection in the tunnel may take. |
 | `max-streams` | int | `0` (no limit) | Most connections at once in one tunnel. |

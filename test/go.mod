@@ -22,7 +22,7 @@ replace github.com/Psiphon-Labs/psiphon-tunnel-core => github.com/hiddify/psipho
 
 replace github.com/xtls/xray-core => github.com/hiddify/xray-core v0.0.0-20270101150148-3313d70167b6
 
-replace github.com/net2share/vaydns => github.com/hiddify/vaydns v0.3.1-0.20261230175144-81f264cbf3b7
+replace github.com/net2share/vaydns => github.com/hiddify/vaydns v0.3.1-0.20270102162321-22e604d5fdda
 
 replace github.com/kianmhz/GooseRelayVPN => github.com/hiddify/GooseRelayVPN v1.3.1-0.20261224080511-55c8a01862d3
 
@@ -274,7 +274,7 @@ require (
 	github.com/sagernet/ws v0.0.0-20231204124109-acfe8907c854 // indirect
 	github.com/sergeyfrolov/bsbuffer v0.0.0-20180903213811-94e85abb8507 // indirect
 	github.com/shadowsocks/go-shadowsocks2 v0.1.5 // indirect
-	github.com/sirupsen/logrus v1.9.4 // indirect
+	github.com/sirupsen/logrus v1.10.2 // indirect
 	github.com/smallstep/pkcs7 v0.1.1 // indirect
 	github.com/songgao/water v0.0.0-20200317203138-2b4b6d7c09d8 // indirect
 	github.com/syndtr/gocapability v0.0.0-20200815063812-42c35b437635 // indirect
